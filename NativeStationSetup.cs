@@ -25,7 +25,7 @@ public partial class Tool {
         stationSetupWindow.Show();
     }
 
-    sealed class StationSetupWorkspace {
+    sealed partial class StationSetupWorkspace {
         readonly Tool tool;
         readonly ComboBox adapters=new ComboBox{MinWidth=230,DisplayMemberPath="Label"};
         readonly ComboBox reachable=new ComboBox{MinWidth=145};
@@ -77,7 +77,7 @@ public partial class Tool {
             nic.Children.Add(tool.SLText("网卡"));
             nic.Children.Add(adapters);
             nic.Children.Add(tool.SLButton("刷新网卡",RefreshAdapters));
-            nic.Children.Add(tool.SLButton("查找可达地址",()=>Run(Scan),true));
+            nic.Children.Add(tool.SLButton("检查并自动连接",()=>Run(Scan),true));
             network.Children.Add(tool.SLCard(nic));
             var found=Bar();
             StationSetupAppearance.Field(reachable);
@@ -105,9 +105,25 @@ public partial class Tool {
             operations.Children.Add(tool.SLButton("读取 PLC 标识",()=>Run(Identify)));
             operations.Children.Add(tool.SLButton("登记 PLC",()=>Register("plc",plc)));
             operations.Children.Add(tool.SLButton("登记机器人",()=>Register("robot",robot)));
+            operations.Children.Add(tool.SLButton("撤回",UndoDraft));
+            operations.Children.Add(tool.SLButton("恢复",RedoDraft));
             endpoints.Children.Add(operations);
             network.Children.Add(tool.SLCard(endpoints));
-            network.Children.Add(Table(devices,"role:设备","ip:地址","protocol:协议"));
+            var deviceTable=Table(devices,"kind:设备种类","ip:地址","protocol:协议");
+            network.Children.Add(deviceTable);
+            var deviceActions=Bar();
+            deviceActions.Children.Add(tool.SLButton("移除所选设备",()=>{
+                var selected=deviceTable.SelectedItem as Dictionary<string,object>;
+                if(selected!=null)ChangeDraft(()=>devices.Remove(selected));
+            }));
+            network.Children.Add(deviceActions);
+            network.Children.Add(tool.SLText("本轮检查结果",true));
+            var scanTable=Table(discovered,"kind:设备种类","ip:地址","protocol:协议","evidence:识别依据","state:连接状态");
+            scanTable.SelectionChanged+=(s,e)=>{
+                var selected=scanTable.SelectedItem as Dictionary<string,object>;
+                if(selected!=null)reachable.SelectedItem=Json.Str(selected,"ip");
+            };
+            network.Children.Add(scanTable);
             tabs.Items.Add(Page("网络与设备",network));
 
             var signals=new StackPanel();
@@ -123,11 +139,16 @@ public partial class Tool {
             actions.Children.Add(tool.SLButton("停止观察",()=>StopReading("已停止观察。")));
             actions.Children.Add(tool.SLButton("新一轮观察",ResetObservation));
             actions.Children.Add(tool.SLButton("打开 IO 总表",OpenOverview));
+            actions.Children.Add(tool.SLButton("查看机器人信号",()=>{
+                tool.ShowIoSource(true,"robot",true);
+                Window.WindowState=WindowState.Minimized;
+            }));
             actions.Children.Add(tool.SLButton("AB PLC · IO 直连配置",OpenDirectIo));
             signals.Children.Add(actions);
             sampleStatus=tool.SLText("未连接。Modbus TCP 读取 DI 与线圈。");
             sampleStatus.Margin=new Thickness(1,2,0,10);
             signals.Children.Add(sampleStatus);
+            signals.Children.Add(tool.SLText("来源 · PLC / Modbus TCP"));
             inputGrid=tool.DirectGrid(inputs);
             outputGrid=tool.DirectGrid(outputs);
             StyleTable(inputGrid);StyleTable(outputGrid);
@@ -173,8 +194,10 @@ public partial class Tool {
             var mappingActions=Bar();
             mappingActions.Children.Add(tool.SLButton("删除选中映射",()=>{
                 var item=mappingTable.SelectedItem as Dictionary<string,object>;
-                if(item!=null)mappings.Remove(item);
+                if(item!=null)ChangeDraft(()=>mappings.Remove(item));
             }));
+            mappingActions.Children.Add(tool.SLButton("撤回",UndoDraft));
+            mappingActions.Children.Add(tool.SLButton("恢复",RedoDraft));
             mappingActions.Children.Add(tool.SLButton("保存工站草稿",SaveDraft,true));
             mappingActions.Children.Add(tool.SLButton("去 Viz 侧核对",OpenOverview));
             mapping.Children.Add(mappingActions);
@@ -312,18 +335,10 @@ public partial class Tool {
             try{await action();}catch(Exception error){if(!closed)status.Text=error.GetBaseException().Message;}
             finally{busy=false;}
         }
-        async Task Scan(){
-            var adapter=Adapter();uint local=NetworkAddress.Parse(adapter.ip);
-            var range=NetworkAddress.Range(local,adapter.prefix);
-            status.Text="正在检查 "+NetworkAddress.Format(range[0])+" ～ "+NetworkAddress.Format(range[1]);
-            var found=await Task.Run(()=>Enumerable.Range(0,(int)(range[1]-range[0]+1)).AsParallel().WithDegreeOfParallelism(24)
-                .Select(i=>range[0]+(uint)i).Where(ip=>ip!=local&&NetworkAddress.Echo(local,ip).HasValue).OrderBy(ip=>ip)
-                .Select(NetworkAddress.Format).ToArray());
-            if(closed)return;
-            reachable.ItemsSource=found;reachable.SelectedIndex=found.Length==0?-1:0;
-            status.Text="发现 "+found.Length+" 个响应 Ping 的地址。请选择设备地址。";
+        void PickAddress(TextBox field){
+            var address=reachable.SelectedItem as string;
+            if(address!=null&&field.Text!=address)ChangeDraft(()=>field.Text=address);
         }
-        void PickAddress(TextBox field){if(reachable.SelectedItem!=null)field.Text=reachable.SelectedItem.ToString();}
         void Recommend(){
             Run(async ()=>{
                 var adapter=Adapter();uint local=NetworkAddress.Parse(adapter.ip);
@@ -370,10 +385,12 @@ public partial class Tool {
         void Register(string role,TextBox field){
             try{
                 var address=NetworkAddress.Format(NetworkAddress.Parse(field.Text.Trim()));
-                var existing=devices.FirstOrDefault(item=>Json.Str(item,"role")==role&&Json.Str(item,"ip")==address);
-                if(existing!=null)devices.Remove(existing);
-                devices.Add(new Dictionary<string,object>{{"role",role},{"ip",address},{"protocol",role=="plc"?protocol.Text:""}});
-                SaveDraft();
+                ChangeDraft(()=>{
+                    var existing=devices.FirstOrDefault(item=>Json.Str(item,"ip")==address);
+                    if(existing!=null)devices.Remove(existing);
+                    devices.Add(new Dictionary<string,object>{{"role",role},{"kind",KindLabel(role)},{"ip",address},
+                        {"protocol",role=="plc"?protocol.Text:""}});
+                });
             }catch(Exception error){status.Text=error.GetBaseException().Message;}
         }
         void StartReading(){
@@ -390,10 +407,13 @@ public partial class Tool {
             }catch(Exception error){sampleStatus.Text=error.GetBaseException().Message;}
         }
         void StopReading(string message){
+            string address=plc.Text.Trim();
             polling=false;connectionEpoch++;timer.Stop();
             endpoints.IsEnabled=rangeBar.IsEnabled=adapters.IsEnabled=true;
             foreach(var row in inputs.Concat(outputs))row.Unknown();
             sampleStatus.Text=message;
+            var found=discovered.FirstOrDefault(item=>Json.Str(item,"ip")==address&&Json.Str(item,"role")=="plc");
+            if(found!=null)SetDiscoveryState(found,message);
         }
         bool reading;
         async void ReadSample(){
@@ -483,8 +503,8 @@ public partial class Tool {
                 int number=Number(vizNumber,0,65535,"Viz 点号");
                 if(mappings.Any(x=>Json.Str(x,"direction")==kind&&Json.Str(x,"number")==number.ToString()))
                     throw new InvalidOperationException(kind+" "+number+" 已在草稿中使用。");
-                mappings.Add(new Dictionary<string,object>{{"direction",kind},{"number",number},{"name",String.IsNullOrWhiteSpace(signalName.Text)?row.Name:signalName.Text.Trim()},
-                    {"address",row.Address},{"device",ab?tool.directHost.Text:readIdentity},{"level",level.SelectedItem},{"read_value",row.Value.Value}});
+                ChangeDraft(()=>mappings.Add(new Dictionary<string,object>{{"direction",kind},{"number",number},{"name",String.IsNullOrWhiteSpace(signalName.Text)?row.Name:signalName.Text.Trim()},
+                    {"address",row.Address},{"device","PLC · "+(ab?tool.directHost.Text:readIdentity)},{"level",level.SelectedItem},{"read_value",row.Value.Value}}));
                 mappingStatus.Text=row.Code+" 读回 "+row.Value+"，已选作 Viz "+kind+" "+number+"。待 Viz 侧核对。";
             }catch(Exception error){mappingStatus.Text=error.GetBaseException().Message;}
         }
@@ -510,7 +530,10 @@ public partial class Tool {
                 unit.Text=Json.Str(draft,"unit","1");start.Text=Json.Str(draft,"offset","0");count.Text=Json.Str(draft,"count","16");
                 readInputs.IsChecked=Json.Bool(draft,"read_inputs",true);
                 readCoils.IsChecked=Json.Bool(draft,"read_coils",true);
-                foreach(var row in Json.Rows(Json.Value(draft,"devices")))devices.Add(row);
+                foreach(var row in Json.Rows(Json.Value(draft,"devices"))){
+                    row["kind"]=KindLabel(Json.Str(row,"role"));
+                    devices.Add(row);
+                }
                 foreach(var row in Json.Rows(Json.Value(draft,"mappings")))mappings.Add(row);
                 var names=Json.Value(draft,"names") as Dictionary<string,object>;
                 if(names!=null)foreach(var name in names)pointNames[name.Key]=Convert.ToString(name.Value);
