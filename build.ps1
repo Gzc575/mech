@@ -2,6 +2,8 @@ $taskApp=$PSScriptRoot
 $taskFx=Join-Path $env:WINDIR 'Microsoft.NET/Framework64/v4.0.30319'
 $taskRefs=@('System.dll','System.Core.dll','System.Security.dll','System.Web.Extensions.dll','System.Numerics.dll','System.Windows.Forms.dll','System.Drawing.dll','System.Xaml.dll','System.IO.Compression.dll','System.IO.Compression.FileSystem.dll','WPF/PresentationFramework.dll','WPF/PresentationCore.dll','WPF/WindowsBase.dll') | ForEach-Object {'/reference:'+(Join-Path $taskFx $_)}
 $taskRefs += @('Microsoft.Web.WebView2.Core.dll','Microsoft.Web.WebView2.Wpf.dll') | ForEach-Object {'/reference:'+(Join-Path $taskApp $_)}
+$taskRefs += @('System.Runtime.WindowsRuntime.dll','System.Runtime.dll','System.Threading.Tasks.dll','System.ObjectModel.dll') | ForEach-Object {'/reference:'+(Join-Path $taskFx $_)}
+$taskRefs += @('Windows.Foundation.winmd','Windows.Graphics.winmd','Windows.Storage.winmd') | ForEach-Object {'/reference:'+(Join-Path "$env:WINDIR/System32/WinMetadata" $_)}
 $taskSources=Get-ChildItem -LiteralPath $taskApp -Filter '*.cs' | Where-Object Name -NotIn @('EyeCapture.cs','VizNativeSelection.cs') | ForEach-Object FullName
 & "$taskFx/csc.exe" /nologo /target:winexe /platform:x64 /codepage:65001 /main:MechMindExportTool.Tool /optimize+ "/out:$taskApp/MECH-GZC.exe" "/win32icon:$taskApp/app-icon.ico" $taskRefs $taskSources
 if($LASTEXITCODE -ne 0){throw 'Build failed'}

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -36,8 +37,41 @@ internal static class GzcDesktopWallpaper {
     static DateTime refreshed=DateTime.MinValue;
     static Color solid=Color.FromRgb(58,81,99);
     static int position=4;
+    static DateTime nextShellProbe=DateTime.MinValue, shellFrameTime=DateTime.MinValue;
+    static GzcShellWallpaperCapture.Layer[] shellLayers=new GzcShellWallpaperCapture.Layer[0];
+    static Task<GzcShellWallpaperCapture.Layer[]> pendingCapture;
+    static bool hasLiveDesktop;
+    internal static bool UsesLiveShell {get{return PreviewImage==null&&shellLayers.Length>0&&DateTime.UtcNow-shellFrameTime<TimeSpan.FromSeconds(12);}}
     internal static BitmapSource PreviewImage;
     internal static Rect PreviewDesktop;
+
+    static void RefreshShell(){
+        var now=DateTime.UtcNow;
+        if(pendingCapture!=null&&pendingCapture.IsCompleted){
+            if(pendingCapture.Status==TaskStatus.RanToCompletion){
+                var result=pendingCapture.Result;
+                if(result.Length==0||result.Any(layer=>layer.Image!=null)){
+                    shellLayers=result;
+                    shellFrameTime=now;
+                }
+            }else{var observed=pendingCapture.Exception;}
+            pendingCapture=null;
+        }
+        if(pendingCapture!=null||now<nextShellProbe)return;
+        nextShellProbe=now.AddSeconds(3);
+        var layers=GzcShellWallpaperCapture.FindLayers();
+        hasLiveDesktop=layers.Length>0;
+        if(!hasLiveDesktop){shellLayers=layers;return;}
+        if(shellLayers.Any(frame=>!layers.Any(layer=>layer.Window==frame.Window)))shellLayers=new GzcShellWallpaperCapture.Layer[0];
+        pendingCapture=Task.Run(()=>{
+            foreach(var layer in layers){
+                try{layer.Image=GzcShellWallpaperCapture.Capture(layer.Window);}
+                catch(COMException){}catch(ArgumentException){}catch(NotSupportedException){}
+                catch(TypeLoadException){}catch(MissingMethodException){}catch(InvalidOperationException){}
+            }
+            return layers;
+        });
+    }
 
     static void Load(){
         if(DateTime.UtcNow-refreshed<TimeSpan.FromSeconds(10))return;
@@ -118,8 +152,11 @@ internal static class GzcDesktopWallpaper {
 
     internal static Brush ForWindow(Window window){
         if(window.ActualWidth<=0||window.ActualHeight<=0||!window.IsLoaded)return null;
-        if(PreviewImage==null)Load();
-        var sources=PreviewImage==null?screens:new[]{new ScreenImage{Screen=PreviewDesktop,Image=PreviewImage}};
+        if(PreviewImage==null){RefreshShell();Load();}
+        bool live=UsesLiveShell;
+        var sources=PreviewImage!=null?new[]{new ScreenImage{Screen=PreviewDesktop,Image=PreviewImage}}
+            :hasLiveDesktop?shellLayers.Select(layer=>new ScreenImage{Screen=layer.Screen,Image=live?layer.Image:null}).ToArray():screens;
+        if(hasLiveDesktop&&PreviewImage==null&&sources.Length==0)return new SolidColorBrush(GzcTheme.Dark?Color.FromRgb(39,57,74):Color.FromRgb(231,242,250));
         if(sources.Length==0)return null;
         var logicalTop=window.PointToScreen(new Point());
         var logicalEnd=window.PointToScreen(new Point(1,1));
@@ -135,7 +172,7 @@ internal static class GzcDesktopWallpaper {
                 var clip=Rect.Intersect(local(source.Screen),viewport);
                 if(clip.IsEmpty||source.Image==null)continue;
                 layer.PushClip(new RectangleGeometry(clip));
-                if(PreviewImage!=null)layer.DrawImage(source.Image,local(source.Screen));
+                if(PreviewImage!=null||live)layer.DrawImage(source.Image,local(source.Screen));
                 else if(position==1){
                     var image=new ImageBrush(source.Image){TileMode=TileMode.Tile,Stretch=Stretch.Fill,ViewportUnits=BrushMappingMode.Absolute,
                         Viewport=local(new Rect(source.Screen.TopLeft,new Size(source.Image.PixelWidth,source.Image.PixelHeight)))};
