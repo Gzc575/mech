@@ -1,0 +1,465 @@
+<!doctype html>
+<html lang="zh-CN" data-type="software">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="page-type" content="software">
+<meta name="site-kind" content="software">
+<meta name="description" content="MECH-GZC 工作站初始化独立工站初始化工具">
+<title>工作站初始化 · MECH-GZC</title>
+<style>
+:root{color-scheme:light;--ink:#17324c;--muted:#49647e;--line:#a1b9d288;--blue:#215ba7;--lift:0 14px 40px #294d7620;font:14px "Segoe UI","Microsoft YaHei",sans-serif}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;color:var(--ink);background:radial-gradient(ellipse at 16% 4%,#bfdbf9 0,transparent 53%),radial-gradient(ellipse at 93% 18%,#d0e9e5 0,transparent 56%),linear-gradient(147deg,#dae6f1,#edf4f8 70%);padding:clamp(12px,4vw,58px)}
+button,input{font:inherit}
+button{color:inherit;cursor:pointer}
+button:focus-visible,input:focus-visible{outline:3px solid #3379be;outline-offset:3px}
+[hidden]{display:none!important}
+.glass{background:#f9fcffe0;border:1px solid #ffffffa3;border-radius:18px;box-shadow:var(--lift);backdrop-filter:blur(20px)}
+.shell{max-width:1320px;margin:0 auto;overflow:hidden;animation:appear .32s ease-out}
+@keyframes appear{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:translateY(0)}}
+.top,.headline,.foot,.dialog-head,.devices-head{display:flex;align-items:center;justify-content:space-between;gap:14px}
+.top{height:60px;padding:0 clamp(15px,3vw,32px);background:#e6f0fbad;border-bottom:1px solid var(--line)}
+.brand,.preview,.station{display:flex;gap:10px;align-items:center}.brand{font-weight:760;letter-spacing:.08em}.brand img{height:31px;width:31px;object-fit:contain}
+.preview{color:var(--muted);white-space:nowrap}.preview::before{content:"";width:7px;height:7px;background:#288978;border-radius:50%}
+.body{padding:clamp(16px,3vw,32px)}
+.headline{margin-bottom:24px;align-items:flex-end}
+h1,h2,p{margin:0}
+h1{font-size:clamp(26px,4vw,40px);letter-spacing:-.035em;line-height:1.15}
+h2{font-size:23px;letter-spacing:-.02em}
+.muted{color:var(--muted);line-height:1.6}
+.station{margin-top:11px;color:var(--muted);font-size:13px}
+.station strong{color:var(--ink);font-weight:650}
+.button,.step{transition:background .16s ease,box-shadow .16s ease,transform .16s ease}
+.button{min-height:42px;border-radius:10px;border:1px solid #9eb8d2;background:#f7faffdf;padding:0 15px;font-weight:650;white-space:nowrap}
+.button:hover,.step:hover{transform:translateY(-1px);background:#e9f3ff;box-shadow:0 4px 12px #23578119}
+.button:active,.step:active{transform:translateY(1px)}
+.button.primary{background:var(--blue);color:#fff;border-color:#164986}
+.button.primary:hover{background:#184b91}
+.layout{display:grid;grid-template-columns:minmax(165px,220px) minmax(0,1fr);gap:18px;min-width:0}
+.steps,.main{border:1px solid var(--line);border-radius:14px;background:#f3f9ffb8;min-width:0}
+.steps{padding:10px;display:grid;align-content:start;gap:5px}
+.step{min-height:49px;text-align:left;border:1px solid transparent;background:none;border-radius:9px;padding:0 12px;display:flex;align-items:center;gap:11px;font-weight:650}
+.step[aria-current="step"]{background:#d9e9fa;border-color:#98b9db;color:#1b4a7b}
+.step-icon{color:#40668a;min-width:26px;font-size:13px;font-variant-numeric:tabular-nums}
+.main{min-height:395px;display:flex;flex-direction:column;overflow:hidden}
+.devices-head{padding:19px 22px;border-bottom:1px solid var(--line);background:#f8fbffee}
+.hint{margin-top:4px;font-size:13px}
+.work{padding:22px;display:grid;gap:14px;flex:1;align-content:start}
+.device{display:grid;grid-template-columns:minmax(100px,2fr) minmax(96px,1fr);gap:8px;align-items:center;min-height:57px;padding:12px 14px;border:1px solid #a1b9d279;border-radius:10px;background:#ffffffa6}
+.device span:last-child{color:var(--muted);text-align:right}
+.device strong{font-weight:675}
+.foot{padding-top:19px;flex-wrap:wrap}
+.controls{display:flex;gap:8px;flex-wrap:wrap}
+dialog{border:1px solid #91b3d9;padding:0;border-radius:16px;box-shadow:0 26px 78px #183f7052;color:var(--ink);background:linear-gradient(130deg,#e5f1ff,#f5fbffeF);width:min(790px,calc(100vw - 32px));height:min(510px,calc(100dvh - 32px));max-width:calc(100vw - 18px);max-height:calc(100dvh - 18px);min-width:min(410px,calc(100vw - 18px));min-height:min(285px,calc(100dvh - 18px));resize:both;overflow:auto}
+dialog::backdrop{background:#1c355466;backdrop-filter:blur(7px)}
+dialog.maximized{width:calc(100vw - 18px);height:calc(100dvh - 18px);resize:none}
+.dialog-head{padding:12px 18px;border-bottom:1px solid var(--line);background:#e6f2fff4;position:sticky;top:0;z-index:1;flex-wrap:wrap}
+.dialog-head strong{font-size:18px}
+.dialog-body{padding:clamp(12px,3vw,23px);display:grid;gap:16px}
+.dialog-body .main{min-height:245px}
+.dialog-body .steps{grid-template-columns:repeat(4,minmax(0,1fr))}
+@media(max-width:680px){
+ .layout{grid-template-columns:1fr}.steps{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .dialog-body .steps{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .headline{align-items:flex-start;flex-direction:column;margin-bottom:14px}
+ .devices-head,.work{padding:13px}.device{padding:9px}.main{min-height:280px}
+}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+.mode-switch{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;padding:5px;border:1px solid var(--line);border-radius:12px;background:#e6f0fa}
+.mode-switch button{white-space:normal;width:100%;padding:6px 10px;border-color:transparent;background:transparent}
+.mode-switch button[aria-pressed=true]{background:#fbfdff;border-color:#9cb9d7;color:#1b4b81;box-shadow:0 2px 6px #24578d19}
+.plc-block{display:grid;gap:15px}
+.form-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:13px}
+.field{display:grid;gap:6px;min-width:0;align-content:start}
+.field span,.field label{font-size:13px;font-weight:650}
+.field input,.field select{width:100%;min-width:0;min-height:42px;padding:7px 10px;border:1px solid #a1b9d2;border-radius:8px;color:var(--ink);background:#fbfdff;font:inherit}
+.field input::placeholder{color:#627c96}
+.plc-lane{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:9px}
+.plc-caption{font-size:13px;line-height:1.55;color:var(--muted);min-width:0}
+.plc-caption:not(:empty){padding:8px 10px;background:#e1eefb;border-radius:8px}
+.plc-caption[data-error=true]{background:#fff1e9;color:#854127}
+.plc-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.empty-state{padding:16px 15px;background:#f8fcffe6;border:1px solid var(--line);border-radius:10px;display:grid;gap:8px}
+.empty-state strong{font-size:16px}
+.example,.example[open]{padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:#f8fbff}
+.example summary{cursor:pointer;font-weight:650}
+.example p{margin-top:9px}
+@media(max-width:590px){.form-grid,.plc-lane{grid-template-columns:1fr}.plc-lane .button{justify-self:start}}
+
+
+.readback{display:grid;gap:10px;padding:14px;border:1px solid var(--line);border-radius:11px;background:#edf5ffb5}
+.readback h3,.monitor h3{font-size:16px;margin:0}
+.device-choice{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;padding:8px 0}
+.key-values{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:0}
+.key-values div{min-width:0}
+.key-values dt{font-size:12px;color:var(--muted)}
+.key-values dd{margin:4px 0 0;font-weight:650;overflow-wrap:anywhere}
+.table-scroll{overflow:auto;border:1px solid var(--line);border-radius:10px;background:#fbfdff}
+.signal-table{width:100%;border-collapse:collapse;white-space:nowrap;text-align:left}
+.signal-table th,.signal-table td{padding:9px 12px;border-bottom:1px solid #a1b9d250;font-size:13px}
+.signal-table th{background:#e9f2fc;color:#34526d}
+.signal-table tr:last-child td{border:0}
+.monitor{display:grid;gap:13px}
+.monitor .button{max-width:100%;white-space:normal}
+.signal-controls{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.signal-value{font-variant-numeric:tabular-nums;color:#125482;font-weight:700}
+.reachable{display:grid;gap:9px;padding:12px;border:1px solid var(--line);border-radius:11px;background:#edf5ffb5}
+.reachable h3{margin:0;font-size:16px}
+.reachable-item{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;padding-top:8px;border-top:1px solid #a1b9d250}
+.reachable-item strong{font-variant-numeric:tabular-nums}
+.reachable-item .button{min-height:36px;font-size:13px}
+@media(max-width:590px){.key-values,.signal-controls{grid-template-columns:1fr}.device-choice{grid-template-columns:1fr}}
+
+:root{
+ --glass-alpha:.85;--wall:#eaf2f9;--shell-tint:249 252 255;--panel:#f3f9ffb8;
+ --top:#e6f0fbad;--surface:#f8fbffee;--field:#fbfdff;--control:#f7faffdf;
+ --hover:#e9f3ff;--selected:#d9e9fa;--selected-ink:#1b4a7b;--note:#e1eefb;
+ --accent-ink:#125482;--placeholder:#627c96;--error-bg:#fff1e9;--error-ink:#854127
+}
+:root[data-theme=dark]{
+ color-scheme:dark;--ink:#e9f2fb;--muted:#a4bbd2;--line:#546d8766;--blue:#275fae;
+ --lift:0 14px 40px #030a144d;--wall:#101724;--shell-tint:19 28 42;
+ --panel:#162235c2;--top:#1e2d43b3;--surface:#1b2a3e;--field:#101b2b;
+ --control:#1d2d43;--hover:#263d59;--selected:#254465;--selected-ink:#dceeff;
+ --note:#1d354c;--accent-ink:#84d7df;--placeholder:#9bb1cb;
+ --error-bg:#502b29;--error-ink:#ffcfbe
+}
+:root[data-theme=dark] body{background:radial-gradient(ellipse at 16% 4%,#25425d 0,transparent 53%),radial-gradient(ellipse at 93% 18%,#20373d 0,transparent 56%),linear-gradient(147deg,#131d2a,#101724 70%)}
+.glass{background:rgb(var(--shell-tint) / var(--glass-alpha));border-color:var(--line)}
+.top,.dialog-head,.mode-switch,.signal-table th{background:var(--top);color:var(--muted)}
+.top .brand{color:var(--ink)}
+.steps,.main,.readback,.reachable{background:var(--panel)}
+.devices-head,.device,.empty-state,.example,.example[open],dialog{background:var(--surface)}
+.button{background:var(--control);border-color:var(--line)}
+.button:hover,.step:hover{background:var(--hover)}
+.step[aria-current="step"],.mode-switch button[aria-pressed=true]{background:var(--selected);color:var(--selected-ink);border-color:var(--line)}
+.step-icon{color:var(--muted)}
+.field input,.field select,.table-scroll{background:var(--field);border-color:var(--line)}
+.field input::placeholder{color:var(--placeholder)}
+.plc-caption:not(:empty){background:var(--note)}
+.plc-caption[data-error=true]{background:var(--error-bg);color:var(--error-ink)}
+.signal-value{color:var(--accent-ink)}
+:root[data-material=plain] body{background:var(--wall)}
+:root[data-material=plain] .glass{background:rgb(var(--shell-tint));backdrop-filter:none}
+:root[data-material=plain] dialog::backdrop{backdrop-filter:none}
+</style>
+</head>
+
+<body>
+<main class="glass shell">
+ <header class="top"><div class="brand">MECH-GZC</div><div class="preview">独立工具</div></header>
+ <div class="body">
+  <div class="headline"><div><h1>工作站初始化</h1><p class="muted">从网卡和设备地址开始建立工站配置。</p></div><button class="button primary" id="save" type="button">保存草稿</button></div>
+  <div class="layout">
+   <nav class="steps" aria-label="初始化步骤">
+    <button class="step" data-page="network" aria-current="step">网络与设备</button>
+    <button class="step" data-page="signals">信号读取</button>
+    <button class="step" data-page="mapping">Viz 映射草稿</button>
+   </nav>
+   <section class="main" id="network">
+    <header class="devices-head"><h2>网络与设备</h2><button class="button" id="refresh">刷新网卡</button></header>
+    <div class="work">
+     <label class="field"><span>部署电脑的 IPv4 网卡</span><select id="adapter"></select></label>
+     <div class="controls"><button class="button" id="choose">按已知地址推荐网卡</button><button class="button" id="scan">检查所选网段的可达地址</button></div>
+     <p class="muted" id="scope">扫描会用所选网卡发送 Ping。首次打开时只读取本机网卡。</p>
+     <div id="results"></div>
+     <div class="mode-switch" role="group" aria-label="PLC 地址情况">
+      <button class="button" id="existing" aria-pressed="true">PLC 已有地址</button><button class="button" id="first" aria-pressed="false">PLC 首次设地址</button>
+     </div>
+     <div class="form-grid">
+      <label class="field"><span id="plc-label">PLC 当前地址</span><input id="plc" placeholder="例如 192.168.1.10"></label>
+      <label class="field"><span>机器人地址（可手填）</span><input id="robot" placeholder="例如 192.168.1.223"></label>
+      <label class="field"><span>PLC 品牌 / 型号（可手填）</span><input id="brand"></label>
+      <label class="field"><span>PLC 协议</span><input id="protocol" list="protocols" placeholder="请选择或填写"><datalist id="protocols"><option value="Modbus TCP"><option value="S7"><option value="EtherNet/IP"><option value="SLMP"></datalist></label>
+     </div>
+     <div class="controls" id="first-actions" hidden><button class="button" id="recommend">建议一个计划地址</button></div>
+     <p class="muted" id="address-note"></p>
+     <div class="controls"><button class="button" id="ping-plc">Ping PLC 地址</button><button class="button" id="ping-robot">Ping 机器人地址</button><button class="button primary" id="identity">读设备身份</button></div>
+     <div id="identity-data"></div>
+     <div class="controls"><button class="button" id="add-plc">加入 PLC 清单</button><button class="button" id="add-robot">加入机器人清单</button></div>
+     <div id="devices"></div>
+    </div>
+   </section>
+   <section class="main" id="signals" hidden>
+    <header class="devices-head"><h2>信号读取</h2></header>
+    <div class="work">
+     <p class="muted">当前可读取 Modbus TCP 离散输入和线圈。选择 PLC、地址区和范围后，连续采样可看到两次读回之间的变化。</p>
+     <div class="form-grid">
+      <label class="field"><span>端口</span><input id="port" inputmode="numeric" value="502"></label>
+      <label class="field"><span>单元号</span><input id="unit" inputmode="numeric" value="1"></label>
+      <label class="field"><span>地址区</span><select id="area"><option value="input">离散输入</option><option value="coil">线圈</option></select></label>
+      <label class="field"><span>起始地址（从 0 计）</span><input id="offset" inputmode="numeric" value="0"></label>
+      <label class="field"><span>数量</span><input id="count" inputmode="numeric" value="16"></label>
+     </div>
+     <div class="controls"><button class="button primary" id="read">读取一帧</button><button class="button" id="watch">连续读回</button></div>
+     <div id="observations"></div>
+     <div id="samples"><p class="muted">等待读回 PLC。</p></div>
+    </div>
+   </section>
+   <section class="main" id="mapping" hidden>
+    <header class="devices-head"><h2>Viz 映射草稿</h2></header>
+    <div class="work">
+     <p class="muted">保存信号、设备地址和 Viz 点号。建议号仅根据本草稿分配，应用前须核对工程实际点号。</p>
+     <div class="form-grid">
+      <label class="field"><span>信号名称</span><input id="signal-name" maxlength="50"></label>
+      <label class="field"><span>设备点地址</span><input id="device-address" placeholder="可从读回结果带入"></label>
+      <label class="field"><span>相对 Viz 的方向</span><select id="direction"><option>DI</option><option>DO</option></select></label>
+      <label class="field"><span>Viz 点号</span><input id="viz-number" inputmode="numeric"></label>
+      <label class="field"><span>有效电平</span><select id="level"><option value="1">1</option><option value="0">0</option></select></label>
+     </div>
+     <div class="controls"><button class="button" id="recommend-viz">推荐草稿空闲号</button><button class="button primary" id="add">存入映射草稿</button></div>
+     <div id="mapping-data"><p class="muted">当前没有映射。先读取 PLC 信号，或手动录入。</p></div>
+    </div>
+   </section>
+  </div>
+  <footer class="foot"><p class="muted" id="status" role="status"></p></footer>
+ </div>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const bridge=window.chrome?.webview;
+const pending=new Map();
+const draftFields=['adapter','plc','robot','brand','protocol','port','unit','area','offset','count'];
+let counter=0, busy=false, watching=false, timer=null, mode='existing', mappings=[], devices=[], frameKey='', priorRows=[], changes=[], reachable=new Set();
+function rpc(action,params={}){
+ if(!bridge)return Promise.reject(new Error('请通过工站初始化工具打开。'));
+ const request=String(++counter);
+ return new Promise((resolve,reject)=>{
+  pending.set(request,{resolve,reject});
+  bridge.postMessage({action,request,...params});
+ });
+}
+bridge?.addEventListener('message',({data})=>{
+ const task=pending.get(data.request);
+ if(!task)return;
+ pending.delete(data.request);
+ if(data.error)task.reject(new Error(data.error));else task.resolve(data.result);
+});
+function status(message){$('status').textContent=message;}
+async function run(action){
+ if(busy)return;
+ busy=true;
+ try{await action();}catch(error){stopWatch();status(error.message);}
+ finally{busy=false;}
+}
+function openPage(page){
+ for(const id of ['network','signals','mapping'])$(id).hidden=id!==page;
+ document.querySelectorAll('[data-page]').forEach(button=>{
+  if(button.dataset.page===page)button.setAttribute('aria-current','step');else button.removeAttribute('aria-current');
+ });
+}
+function ipv4(ip){
+ if(!/^(\d{1,3}\.){3}\d{1,3}$/.test(ip))return null;
+ const numbers=ip.split('.').map(Number);
+ return numbers.some(value=>value>255)?null:numbers.reduce((left,right)=>left*256+right,0)>>>0;
+}
+const subnet=(ip,prefix)=>(ip&(0xffffffff<<(32-prefix)))>>>0;
+const addr=ip=>[24,16,8,0].map(bits=>(ip>>>bits)&255).join('.');
+const adapter=()=>$('adapter').selectedOptions[0];
+function buildTable(headers,rows){
+ const frame=document.createElement('div');frame.className='table-scroll';
+ const table=document.createElement('table');table.className='signal-table';
+ const head=table.createTHead().insertRow();
+ headers.forEach(label=>{const field=document.createElement('th');field.scope='col';field.textContent=label;head.append(field);});
+ const body=table.createTBody();
+ rows.forEach(values=>{
+  const row=body.insertRow();
+  values.forEach(value=>{const cell=row.insertCell();if(value instanceof Element)cell.append(value);else cell.textContent=value;});
+ });
+ frame.append(table);return frame;
+}
+function action(label,click){
+ const button=document.createElement('button');
+ button.className='button';button.textContent=label;button.type='button';button.addEventListener('click',click);return button;
+}
+async function refresh(){
+ const current=$('adapter').value;
+ const items=await rpc('adapters');
+ $('adapter').replaceChildren(new Option(items.length?'选择网卡':'没有处于连接状态的 IPv4 网卡',''));
+ items.forEach(row=>{
+  const item=new Option(row.name+' · '+row.ip+'/'+row.prefix,row.id);
+  item.dataset.ip=row.ip;item.dataset.prefix=row.prefix;$('adapter').append(item);
+ });
+ if(items.some(row=>row.id===current))$('adapter').value=current;
+ status('已读取 '+items.length+' 个当前连接的 IPv4 网卡地址。');
+}
+function setMode(next){
+ mode=next;
+ $('plc-label').textContent=mode==='first'?'PLC 计划地址':'PLC 当前地址';
+ $('first-actions').hidden=mode!=='first';
+ $('existing').setAttribute('aria-pressed',mode==='existing');
+ $('first').setAttribute('aria-pressed',mode==='first');
+ $('address-note').textContent=mode==='first'?'规划后在 PLC 支持的工具中设地址，再回到本页用新地址核验。':'';
+}
+function choose(){
+ const known=['plc','robot'].map(id=>ipv4($(id).value.trim())).filter(ip=>ip!==null);
+ const cards=Array.from($('adapter').options).filter(option=>option.value);
+ const matches=cards.filter(card=>known.some(ip=>subnet(ip,+card.dataset.prefix)===subnet(ipv4(card.dataset.ip),+card.dataset.prefix)));
+ if(matches.length===1||(!known.length&&cards.length===1)){
+  $('adapter').value=(matches[0]||cards[0]).value;
+  clearConnection();
+  status('已选择 '+adapter().text+'，请确认它接的是工站交换机。');
+ }else status('未找到唯一匹配，请根据接线选网卡。');
+}
+function clearConnection(){
+ stopWatch();reachable.clear();priorRows=[];changes=[];frameKey='';
+ $('results').replaceChildren();
+ $('identity-data').replaceChildren();
+ $('samples').textContent='等待读回 PLC。';
+ $('observations').replaceChildren();
+}
+async function scan(){
+ if(!$('adapter').value)throw new Error('先选接入工站的网卡。');
+ status('正在检查所选网段，请等待读回…');
+ const data=await rpc('ping',{adapter:$('adapter').value});
+ reachable=new Set(data.devices.map(item=>item.ip));
+ $('scope').textContent='已检查 '+data.start+' 至 '+data.end+'，共 '+data.total+' 个地址。';
+ const items=data.devices.map(item=>[item.ip,item.ms+' ms',
+  action('填入 PLC',()=>{$('plc').value=item.ip;clearSignalData();}),
+  action('填入机器人',()=>{$('robot').value=item.ip;})]);
+ $('results').replaceChildren(...(items.length?[buildTable(['可达地址','延时','PLC','机器人'],items)]:[]));
+ status(items.length?'读到 '+items.length+' 个可达地址。选入后再核对设备身份。':'本次没有收到 Ping 回应。可以手填已知设备地址。');
+}
+function clearSignalData(){
+ stopWatch();priorRows=[];changes=[];frameKey='';
+ $('identity-data').replaceChildren();$('samples').textContent='等待读回 PLC。';$('observations').replaceChildren();
+}
+function recommendation(){
+ const card=adapter();
+ if(!card?.value){status('先选接入 PLC 的网卡。');return;}
+ const ip=ipv4(card.dataset.ip), prefix=Math.max(24,+card.dataset.prefix), start=subnet(ip,prefix), end=start+2**(32-prefix)-1;
+ const exclusions=new Set([card.dataset.ip,$('robot').value.trim(),...reachable]);
+ let candidate=0;
+ for(let n=start+(end-start>10?10:1);n<end;n++){if(!exclusions.has(addr(n))){candidate=n;break;}}
+ if(!candidate){status('当前范围内没有候选地址，请手填。');return;}
+ $('plc').value=addr(candidate);
+ clearSignalData();
+ status('已填候选地址 '+addr(candidate)+'。分配前请核对工站地址表。');
+}
+function requestParams(target){
+ return {adapter:$('adapter').value,target,端口:$('port').value,单元号:$('unit').value};
+}
+async function probe(field){
+ const text=$(field).value.trim();
+ if(!text)throw new Error('先填写要核对的设备 IP。');
+ const result=await rpc('probe',{adapter:$('adapter').value,target:text});
+ status(result.milliseconds===null?'地址 '+result.ip+' 未收到 Ping 回应。':'地址 '+result.ip+' 可达，延时 '+result.milliseconds+' ms。');
+}
+function modbusParams(){
+ if($('protocol').value.trim().toLowerCase()!=='modbus tcp')
+  throw new Error('请选择 Modbus TCP 进行本机协议读回。其他协议可登记地址并核对 Ping。');
+ return requestParams($('plc').value.trim());
+}
+async function identity(){
+ const data=await rpc('identify',modbusParams());
+ const labels={0:'厂商',1:'产品代码',2:'版本'};
+ $('identity-data').replaceChildren(buildTable(['标识','读回值'],data.map(row=>[labels[row.id]||row.id,row.value])));
+ status('已通过 Modbus TCP 读回设备标识。');
+}
+async function sample(){
+ const params={...modbusParams(),area:$('area').value,起始地址:$('offset').value,数量:$('count').value};
+ const key=JSON.stringify(params);
+ const rows=await rpc('read',params);
+ if(key!==frameKey){frameKey=key;changes=[];priorRows=[];}
+ const previous=new Map(priorRows.map(row=>[row.address,row.value]));
+ rows.forEach(row=>{
+  if(previous.has(row.address)&&previous.get(row.address)!==row.value)
+   changes.push([new Date().toLocaleTimeString('zh-CN'),row.address,previous.get(row.address)+' → '+row.value]);
+ });
+ priorRows=rows;changes=changes.slice(-14);
+ $('samples').replaceChildren(buildTable(['位置','当前值','操作'],rows.map(row=>[row.address,row.value,action('带入映射草稿',()=>{
+  $('device-address').value=params.target+' · '+(params.area==='coil'?'线圈 ':'离散输入 ')+row.address;
+  openPage('mapping');
+ })])));
+ $('observations').replaceChildren(...(changes.length?[buildTable(['时刻','位置','变化'],changes)]:[]));
+ status('已读回 '+rows.length+' 个点，记录 '+changes.length+' 条变化。');
+}
+function stopWatch(){watching=false;clearInterval(timer);timer=null;$('watch').textContent='连续读回';}
+function updateMapping(){
+ $('mapping-data').replaceChildren(...(mappings.length?[buildTable(['名称','设备点','Viz 编号','有效电平','操作'],mappings.map((row,i)=>[row.name,row.address,row.direction+' '+row.number,row.level,action('移除',()=>{mappings.splice(i,1);updateMapping()})]))]:[]));
+}
+function addMapping(){
+ const name=$('signal-name').value.trim(), address=$('device-address').value.trim();
+ const direction=$('direction').value, numberText=$('viz-number').value.trim(), number=Number(numberText);
+ if(!name||!address||!/^\d{1,5}$/.test(numberText)||number>65535){status('请填写名称、设备点地址和有效的 Viz 点号。');return;}
+ if(mappings.some(item=>item.direction===direction&&item.number===number)){status(direction+' '+number+' 已在草稿中使用。');return;}
+ mappings.push({name,address,direction,number,level:$('level').value});
+ updateMapping();status('已加入映射草稿。');
+}
+function renderDevices(){
+ $('devices').replaceChildren(...(devices.length?[buildTable(['设备角色','IP','品牌 / 型号','协议','操作'],devices.map((device,index)=>[
+  device.role==='plc'?'PLC':'机器人',device.ip,device.brand||'—',device.protocol||'—',
+  action('使用',()=>{
+   $(device.role).value=device.ip;
+   if(device.role==='plc'){
+    $('brand').value=device.brand;
+    $('protocol').value=device.protocol;
+    clearSignalData();
+   }
+   status('已填入 '+device.ip+'。');
+  })
+ ]))]:[]));
+}
+function addDevice(role){
+ const ip=$(role).value.trim();
+ if(ipv4(ip)===null){status('请先填写设备 IPv4 地址。');return;}
+ const device={role,ip,brand:role==='plc'?$('brand').value.trim():'',protocol:role==='plc'?$('protocol').value.trim():''};
+ const index=devices.findIndex(item=>item.role===role&&item.ip===ip);
+ if(index>=0)devices[index]=device;else devices.push(device);
+ renderDevices();status('已加入设备清单，可以继续登记其他设备。');
+}
+document.querySelectorAll('[data-page]').forEach(button=>button.addEventListener('click',()=>openPage(button.dataset.page)));
+$('refresh').onclick=()=>run(refresh);
+$('choose').onclick=choose;
+$('adapter').onchange=clearConnection;
+$('scan').onclick=()=>run(scan);
+$('plc').onchange=clearSignalData;
+$('protocol').onchange=clearSignalData;
+$('first').onclick=()=>setMode('first');
+$('existing').onclick=()=>setMode('existing');
+$('recommend').onclick=recommendation;
+$('ping-plc').onclick=()=>run(()=>probe('plc'));
+$('ping-robot').onclick=()=>run(()=>probe('robot'));
+$('identity').onclick=()=>run(identity);
+$('read').onclick=()=>run(sample);
+$('watch').onclick=()=>{
+ if(watching){stopWatch();return;}
+ watching=true;$('watch').textContent='停止读回';
+ run(sample);
+ timer=setInterval(()=>run(sample),650);
+};
+$('add').onclick=addMapping;
+$('add-plc').onclick=()=>addDevice('plc');
+$('add-robot').onclick=()=>addDevice('robot');
+$('recommend-viz').onclick=()=>{
+ let n=0;while(mappings.some(item=>item.direction===$('direction').value&&item.number===n))n++;
+ $('viz-number').value=n;status('已推荐草稿空闲号，请核对 Viz 实际占用。');
+};
+$('save').onclick=()=>run(async()=>{
+ const draft=Object.fromEntries(draftFields.map(id=>[id,$(id).value]));
+ const data=await rpc('save',{draft:{...draft,mappings,devices,mode}});
+ status('已保存到 '+data.file);
+});
+run(async()=>{
+ try{
+  const theme=await rpc('appearance');
+  if(theme){
+   const root=document.documentElement;
+   root.dataset.theme=theme.dark?'dark':'light';
+   root.dataset.material=theme.material;
+   root.style.setProperty('--glass-alpha',(1-theme.transparency*.28).toFixed(3));
+  }
+ }catch{}
+ await refresh();
+ const draft=await rpc('load');
+ if(!draft)return;
+ for(const id of draftFields)if(typeof draft[id]==='string')$(id).value=draft[id];
+ if(Array.isArray(draft.mappings)){mappings=draft.mappings;updateMapping();}
+ if(Array.isArray(draft.devices)){devices=draft.devices;renderDevices();}
+ setMode(draft.mode==='first'?'first':'existing');
+});
+</script>
+</body>
+</html>
