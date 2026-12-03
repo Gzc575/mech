@@ -1,11 +1,8 @@
-using System;using System.Collections.Generic;using System.Diagnostics;using System.Linq;using System.IO;using System.Security.Cryptography;using System.Text;using System.Windows;using System.Windows.Controls;using System.Windows.Controls.Primitives;using System.Windows.Input;using System.Windows.Media;using System.Windows.Threading;
+﻿using System;using System.Collections.Generic;using System.Diagnostics;using System.Linq;using System.IO;using System.Security.Cryptography;using System.Text;using System.Windows;using System.Windows.Controls;using System.Windows.Controls.Primitives;using System.Windows.Input;using System.Windows.Media;using System.Windows.Threading;
 namespace MechMindExportTool {public partial class Tool {
  bool applicationAccessRequired;readonly Stopwatch applicationAccessClock=Stopwatch.StartNew();double applicationAccessDeadline;
  DispatcherTimer applicationAccessTimer;Window applicationAccessWindow;TextBlock applicationAccessLabel;DockPanel applicationAccessBar;readonly HashSet<Window> applicationAccessWindows=new HashSet<Window>();
- static readonly string[] ApplicationAdminHashes=(Environment.GetEnvironmentVariable("GZC_ADMIN_PASSWORD_SHA256")??"")
-   .Split(new[]{','},StringSplitOptions.RemoveEmptyEntries)
-   .Select(value=>value.Trim().ToLowerInvariant())
-   .Where(value=>System.Text.RegularExpressions.Regex.IsMatch(value,@"\A[0-9a-f]{64}\z")).ToArray();
+ static readonly string[] ApplicationAdminHashes={"729c237e53437917effe4e5580ef032808c3701bec131dbe58e25988a3c3a4b6","e42727d092e75d19f1e408df2e79672c094d7eee2e44930912786ee3158b4474","a526766666cd3b50ce75492df2c57e8f4f9c525b89145ef3b3bd794d61869a72"};
  bool ApplicationAccessValid{get{return !applicationAccessRequired||applicationAccessClock.Elapsed.TotalSeconds<applicationAccessDeadline;}}
  object ApplicationAccessSnapshot(){return new{enabled=applicationAccessRequired,valid=ApplicationAccessValid,remaining=ApplicationAccessValid&&applicationAccessRequired?Math.Max(0,applicationAccessDeadline-applicationAccessClock.Elapsed.TotalSeconds):0,duration=7200};}
 
@@ -32,14 +29,14 @@ namespace MechMindExportTool {public partial class Tool {
  StackPanel ApplicationAccessSettingsPanel(){
   var panel=new StackPanel();
   var toggle=new CheckBox{Content="启用软件使用密码",IsChecked=applicationAccessRequired,Margin=new Thickness(0,8,0,8)};
-  var message=SLText("启用后，下次打开软件需要验证。");
+  var message=SLText("");message.Visibility=Visibility.Collapsed;
   toggle.Click+=(s,e)=>{
    try{
     SetApplicationAccessRequired(toggle.IsChecked==true);
-    message.Text=applicationAccessRequired?"已启用。下次打开软件需要验证。":"已关闭。下次打开软件直接进入。";
+    message.Visibility=Visibility.Collapsed;
    }catch(Exception error){
     toggle.IsChecked=applicationAccessRequired;
-    message.Text=error.GetBaseException().Message;
+    message.Text=error.GetBaseException().Message;message.Visibility=Visibility.Visible;
    }
   };
   panel.Children.Add(toggle);panel.Children.Add(message);

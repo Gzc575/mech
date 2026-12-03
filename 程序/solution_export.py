@@ -873,7 +873,7 @@ class Exporter:
                 'status':'blocked' if required else 'review_needed' if review else 'ready',
                 'verification':'文件依赖与路径静态检查；未启动 Vision/Viz 或运行机器人'}
 
-    def export(self, output, make_zip=True, allow_missing=False, force_export=False, include_report=True):
+    def export(self, output, make_zip=True, allow_missing=False, force_export=False, include_report=True, progress=None):
         required,review = self.review_dependency_issues()
         if required and not force_export and (not allow_missing or any(p.get('kind')!='missing_dependency' for p in required)):
             raise ValueError('依赖检查未通过，详见检查报告。')
@@ -885,6 +885,8 @@ class Exporter:
         os.makedirs(io_path(partial))
         total = len(self.files)
         for index, (path, destination) in enumerate(self.files.values(),1):
+            if progress:
+                progress("复制与更新路径", str(destination), index-1, total)
             to = partial/destination
             os.makedirs(io_path(to.parent), exist_ok=True)
             if identity(path) in self.documents:
@@ -901,13 +903,22 @@ class Exporter:
                     raise ValueError('导出期间资源发生变化：'+str(path))
             if index % 100 == 0 or index == total:
                 print('已复制 %d / %d' % (index,total),flush=True)
+        if progress:
+            progress("校验副本", "", total, total)
         for directory in self.new_dirs: os.makedirs(io_path(partial/directory),exist_ok=True)
         # Parse every rewritten document again, then verify copied dependencies before publishing.
         for path,destination in self.files.values():
-            if identity(path) in self.documents: Document(partial/destination)
+            if identity(path) in self.documents:
+                if progress:
+                    progress("校验副本", str(destination), total, total)
+                Document(partial/destination)
         for ref in self.references:
             if not exists(partial/Path(ref['dependency'])):
+                if progress:
+                    progress("校验副本", ref['dependency'], total, total)
                 raise ValueError('复制后依赖丢失：'+ref['dependency'])
+        if progress:
+            progress("写入转移报告", "", total, total)
         report = self.report()
         report['export'] = str(output)
         report['status']='incomplete' if required else 'review_needed' if review else 'ready'

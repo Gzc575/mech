@@ -124,10 +124,10 @@ public partial class Tool {
   bool dark=true;try{var saved=Json.Read(File.ReadAllText(AppearanceFile));dark=Json.Bool(saved,"dark",true);pressFeedback=Json.Bool(saved,"press_feedback",true);ReadPageAppearance(saved);}catch{}
   var root=E<Grid>("MainLayout");root.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});root.RowDefinitions.Add(new RowDefinition{Height=new GridLength(1,GridUnitType.Star)});foreach(UIElement child in root.Children){if(Grid.GetColumn(child)==1)Grid.SetRow(child,1);else Grid.SetRowSpan(child,2);}
   var bar=new DockPanel{Margin=new Thickness(22,9,22,0)};Grid.SetColumn(bar,1);root.Children.Add(bar);var controls=new StackPanel{Orientation=Orientation.Horizontal};DockPanel.SetDock(controls,Dock.Right);bar.Children.Add(controls);
-  mobileLauncher=SLButton("手机 · 未开启",ShowMobileControl);controls.Children.Add(mobileLauncher);
+  mobileLauncher=SLButton("手机 · 未开启",ShowMobileControl);
   var settings=SLButton("设置",ShowApplicationSettings);
   settings.Name="SettingsShortcut";
-  settings.ToolTip="打开显示、实时画面与缓存设置";
+  settings.ToolTip="打开设置";
   controls.Children.Add(settings);
   window.RegisterName(settings.Name,settings);
   bar.Children.Add(new TextBlock{Text="MECH-GZC / 工作站",Foreground=GzcTheme.Brush("Foreground","#718198"),FontSize=11,VerticalAlignment=VerticalAlignment.Center});
@@ -143,7 +143,7 @@ public partial class Tool {
   foreach(var channel in doChannels.Concat(diChannels).Concat(homeDo).Concat(homeDi).Concat(ioLinkDiCards).Concat(ioTrialDiCards).Distinct())channel.ThemeChanged();foreach(var card in ioLinkCards)card.ThemeChanged();
   if(vizCanvas!=null)vizCanvas.Background=CanvasGrid();
   if(dayModeButton!=null){dayModeButton.BorderBrush=GzcTheme.Brush("Border",dark?"#D7E2ED":"#3488CF");nightModeButton.BorderBrush=GzcTheme.Brush("Border",dark?"#3488CF":"#D7E2ED");}
-  ApplyGlassMaterial();UpdateAmbientGlass();if(glassModeStatus!=null)glassModeStatus.Text=GzcDesktopGlass.Status+"。透明程度只影响背景；文字、实时状态和模型保持原值。";
+  ApplyGlassMaterial();UpdateAmbientGlass();if(glassModeStatus!=null)glassModeStatus.Text=GzcDesktopGlass.Status;
   if(save)SaveAppearance();
  }
  void SaveAppearance(){

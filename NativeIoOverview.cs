@@ -93,22 +93,22 @@ public partial class Tool {
 
     void BuildIoOverview() {
         var root = new DockPanel { Margin = new Thickness(0,8,0,0) };
-        var toolbar=new DockPanel();
-        var writes=new WrapPanel { HorizontalAlignment=HorizontalAlignment.Right };
+        var toolbar=new WrapPanel { Margin=new Thickness(0,0,0,2) };
+
         ioNameRead=ActionButton("读取 Viz",ReadIoNames);
         ioNameRead.ToolTip="工程已打开时读取 Viz 当前名称；未打开时读取工程文件。读取后可撤回。";
-        ioNameSave=ActionButton("保存全部写入 Viz",SaveAllIoNames,true);
+        ioNameSave=ActionButton("写入 Viz",SaveAllIoNames,true);
         ioNameSave.ToolTip="默认只写本次名称并保留 Viz 其它未保存修改。有未保存的 IO 结构变化时，先明确确认保存范围。";
         ioNameUndo=ActionButton("撤回",UndoIoNames);
         ioNameRedo=ActionButton("恢复",RedoIoNames);ioNameUndo.ToolTip="撤回名称操作 · Ctrl+Z";ioNameRedo.ToolTip="恢复误撤回的名称操作 · Ctrl+Y / Ctrl+Shift+Z";
-        writes.Children.Add(ioNameRead);writes.Children.Add(ioNameSave);writes.Children.Add(ioNameUndo);writes.Children.Add(ioNameRedo);
-        DockPanel.SetDock(writes,Dock.Right);toolbar.Children.Add(writes);
-        var tools = new WrapPanel();
-        toolbar.Children.Add(tools);
-        tools.Children.Add(ActionButton("选择 Viz 工程",ChooseIoOverviewProject));
+
+
+
+
+        toolbar.Children.Add(ActionButton("选 Viz 工程",ChooseIoOverviewProject));toolbar.Children.Add(ioNameRead);toolbar.Children.Add(ioNameSave);toolbar.Children.Add(ioNameUndo);toolbar.Children.Add(ioNameRedo);
         ioOverviewChanges=ActionButton("查看名称变化",ShowIoOverviewDifferences);
         ioOverviewChanges.IsEnabled=false;
-        tools.Children.Add(ioOverviewChanges);
+        toolbar.Children.Add(ioOverviewChanges);
         var advanced = Reg("IoOverviewAdvanced",ActionButton("高级菜单 ▾",()=>{}));
         var menu = new ContextMenu { PlacementTarget = advanced, Placement = PlacementMode.Bottom };
         foreach (var entry in new[] {
@@ -121,28 +121,33 @@ public partial class Tool {
         }) menu.Items.Add(new MenuItem { Header=entry.Key, Command=new UiActionCommand(entry.Value) });
         advanced.ContextMenu=menu;
         advanced.Click+=(s,e)=>menu.IsOpen=true;
-        tools.Children.Add(advanced);
-        DockPanel.SetDock(tools,Dock.Top);
+        toolbar.Children.Add(advanced);
+        SizeOverviewActions(toolbar);
         DockPanel.SetDock(toolbar,Dock.Top);
         root.Children.Add(toolbar);
 
-        ioOverviewSource=Label("尚未绑定 Viz 工程。选择工程后可离线查看点位名称。");
+        ioOverviewSource=Label("未绑定 Viz 工程");
         DockPanel.SetDock(ioOverviewSource,Dock.Top);
         root.Children.Add(ioOverviewSource);
-        ioNameStatus=Label("修改名称后，点击右上角保存全部写入 Viz。");DockPanel.SetDock(ioNameStatus,Dock.Top);root.Children.Add(ioNameStatus);
+        ioNameStatus=Label("");DockPanel.SetDock(ioNameStatus,Dock.Top);root.Children.Add(ioNameStatus);var pendingStyle=new Style(typeof(TextBlock),ioNameStatus.Style);var noPending=new Trigger{Property=TextBlock.TextProperty,Value="无待写入名称"};noPending.Setters.Add(new Setter(UIElement.VisibilityProperty,Visibility.Collapsed));pendingStyle.Triggers.Add(noPending);ioNameStatus.Style=pendingStyle;
         var search = new WrapPanel { Margin = new Thickness(0,0,0,7) };
         search.Children.Add(new TextBlock { Text="搜索点位",VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(0,0,8,0) });
-        ioOverviewSearch=Reg("IoOverviewSearch",new TextBox { Width=220,ToolTip="输入编号、名称、设备位号或 Viz 步骤",Margin=new Thickness(0,0,8,0) });
-        ioOverviewFilter=new ComboBox { Width=115,ItemsSource=new[]{"全部","DO","DI","常用","待核对","名称冲突","正在等待"},SelectedIndex=0 };
+        ioOverviewSearch=Reg("IoOverviewSearch",new TextBox { Width=170,Padding=new Thickness(9,3,9,3),ToolTip="输入编号、名称、设备位号或 Viz 步骤",Margin=new Thickness(0,0,8,0) });
+        ioOverviewFilter=new ComboBox { Width=92,ItemsSource=new[]{"全部","DO","DI","常用","待核对","名称冲突","正在等待"},SelectedIndex=0 };
+        ioOverviewSearch.MinHeight=34;
+        ioOverviewSearch.VerticalAlignment=VerticalAlignment.Center;
+        ioOverviewFilter.MinHeight=34;
+        ioOverviewFilter.VerticalAlignment=VerticalAlignment.Center;
+        ioOverviewFilter.Margin=new Thickness(0,0,8,0);
         search.Children.Add(ioOverviewSearch);
         search.Children.Add(ioOverviewFilter);
         DockPanel.SetDock(search,Dock.Top);
-        root.Children.Add(search);
+
 
         ioOverviewTry=Reg("IoOverviewTry",ActionButton("试点",TryIoOverviewOutput));
         ioOverviewTry.ToolTip="选中一个有读回的 DO，开启手动使能后试点。";
         ToolTipService.SetShowOnDisabled(ioOverviewTry,true);
-        ioOverviewMerge=Reg("IoOverviewMerge",ActionButton("合并为联动",MergeIoOverviewOutputs,true));
+        ioOverviewMerge=Reg("IoOverviewMerge",ActionButton("合并为联动",MergeIoOverviewOutputs));
         ioOverviewMerge.ToolTip="勾选当前 IO 配置中至少两个已确认映射的 DO。";
         ToolTipService.SetShowOnDisabled(ioOverviewMerge,true);
         ioOverviewRename=Reg("IoOverviewRename",ActionButton("编辑名称",()=>BeginIoNameCell(ioOverviewGrid.SelectedItem as GzcIoOverviewRow)));
@@ -153,20 +158,27 @@ public partial class Tool {
             search.Children.Add(control);
         }
 
-        ioOverviewDetails=Label("选择一个点位查看 Viz 来源和状态。");
+        SizeOverviewActions(search,86);
+        ioOverviewDetails=Label("未选择点位");
         var details = new DockPanel { Margin = new Thickness(0) };
         var heading=Label("试点与点位详情",true);
         DockPanel.SetDock(heading,Dock.Top);
         details.Children.Add(heading);
         var feedbackHeading=Label("本轮 DI 变化",true);
-        DockPanel.SetDock(feedbackHeading,Dock.Top);
-        details.Children.Add(feedbackHeading);
+
+
         var detailBody=new StackPanel();
         ioOverviewRunState=Label("");
         detailBody.Children.Add(ioOverviewRunState);
         ioOverviewFeedback=Label("");
-        detailBody.Children.Add(ioOverviewFeedback);
         detailBody.Children.Add(ioOverviewDetails);
+        var noFeedback=new DataTrigger{Binding=new Binding("Text"){Source=ioOverviewFeedback},Value=""};
+        noFeedback.Setters.Add(new Setter(UIElement.VisibilityProperty,Visibility.Collapsed));
+        var feedbackStyle=new Style(typeof(TextBlock),feedbackHeading.Style);
+        feedbackStyle.Triggers.Add(noFeedback);
+        feedbackHeading.Style=feedbackStyle;
+        detailBody.Children.Add(feedbackHeading);
+        detailBody.Children.Add(ioOverviewFeedback);
         var observation = new WrapPanel();
         foreach (var button in new[]{I<Button>("BeginIndependentDi"),I<Button>("EndIndependentDi")}) {
             var source=button;
@@ -201,7 +213,7 @@ public partial class Tool {
             ioOverviewGrid.Columns.Add(new DataGridTextColumn { Header=field[0],IsReadOnly=field[1]!="Name",Binding=new Binding(field[1]) { Mode=field[1]=="Name"?BindingMode.TwoWay:BindingMode.OneWay,UpdateSourceTrigger=UpdateSourceTrigger.Explicit },
                 Width=field[2]=="*"?new DataGridLength(1,DataGridLengthUnitType.Star):new DataGridLength(Int32.Parse(field[2])) });
         }
-        var nameHeaderStyle=new Style(typeof(DataGridColumnHeader));nameHeaderStyle.Setters.Add(new Setter(FrameworkElement.ToolTipProperty,"点击选择整列名称；Shift 选择连续行；Ctrl+V 按行覆盖，空行可清空名称"));ioOverviewGrid.Columns.Single(c=>Convert.ToString(c.Header)=="名称").HeaderStyle=nameHeaderStyle;
+        var nameHeaderStyle=new Style(typeof(DataGridColumnHeader),window.TryFindResource(typeof(DataGridColumnHeader)) as Style);nameHeaderStyle.Setters.Add(new Setter(FrameworkElement.ToolTipProperty,"点击选择整列名称；Shift 选择连续行；Ctrl+V 按行覆盖，空行可清空名称"));ioOverviewGrid.Columns.Single(c=>Convert.ToString(c.Header)=="名称").HeaderStyle=nameHeaderStyle;
         ioOverviewGrid.SelectionChanged+=(s,e)=>UpdateIoOverviewSelection();
         ioOverviewGrid.SelectedCellsChanged+=(s,e)=>UpdateIoOverviewSelection();
         ioOverviewGrid.CurrentCellChanged+=(s,e)=>UpdateIoOverviewSelection();
@@ -234,10 +246,32 @@ public partial class Tool {
         ioOverviewFilter.SelectionChanged+=(s,e)=>FilterIoOverview();
         var workspace=new Grid();
         ioOverviewGrid.CanUserResizeColumns=true;ioOverviewGrid.CanUserResizeRows=true;
-        var tablePane=Card(ioOverviewGrid);tablePane.Padding=new Thickness(0);workspace.Children.Add(tablePane);
+                ioOverviewGrid.Background=Brushes.Transparent;
+        ioOverviewGrid.BorderThickness=new Thickness(0);
+        ioOverviewGrid.GridLinesVisibility=DataGridGridLinesVisibility.Horizontal;
+        var gridHost=new Grid();
+        gridHost.Children.Add(ioOverviewGrid);
+        var empty=Label("读取 Viz 后显示点位");
+        empty.HorizontalAlignment=HorizontalAlignment.Center;
+        empty.VerticalAlignment=VerticalAlignment.Center;
+        empty.IsHitTestVisible=false;
+        var emptyStyle=new Style(typeof(TextBlock),empty.Style);
+        emptyStyle.Setters.Add(new Setter(UIElement.VisibilityProperty,Visibility.Collapsed));
+        var emptyTrigger=new DataTrigger{Binding=new Binding("Items.Count"){Source=ioOverviewGrid},Value=0};
+        emptyTrigger.Setters.Add(new Setter(UIElement.VisibilityProperty,Visibility.Visible));
+        emptyStyle.Triggers.Add(emptyTrigger);
+        empty.Style=emptyStyle;
+        gridHost.Children.Add(empty);
+        var tableBody=new DockPanel();
+        search.Margin=new Thickness(10,7,6,4);
+        tableBody.Children.Add(search);
+        tableBody.Children.Add(gridHost);
+        var tablePane=Card(tableBody);tablePane.Padding=new Thickness(0);
+        tablePane.CornerRadius=new CornerRadius(16);
+        workspace.Children.Add(tablePane);
         var side=Card(details);
         side.Margin=new Thickness(10,0,0,0);
-        side.Padding=new Thickness(12);
+        side.Padding=new Thickness(12);side.CornerRadius=new CornerRadius(16);
         workspace.Children.Add(side);
         RegisterIoPanePair(workspace,tablePane,side,"io_overview",520);
         menu.Items.Add(new MenuItem{Header="还原 IO 面板大小",Command=new UiActionCommand(()=>{ResetIoAreaLayout();ResetIoPaneSizes();})});
@@ -245,6 +279,13 @@ public partial class Tool {
         ioOverviewTab = new TabItem { Header="IO 总表",Tag="main",Content=root };
         I<TabControl>("Tabs").SelectionChanged+=(s,e)=>{if(e.OriginalSource==s)ResumeIoWorkspace();};
         RebuildIoOverview();
+    }
+
+    static void SizeOverviewActions(Panel row,double width=110){
+        foreach(var button in row.Children.OfType<Button>()){
+            button.Width=width;button.Height=34;button.MinWidth=0;button.MinHeight=0;
+            button.Padding=new Thickness(7,3,7,3);button.Margin=new Thickness(0,0,7,5);
+        }
     }
 
     void InitIoOverviewSource() {
@@ -283,7 +324,7 @@ public partial class Tool {
             ioOverviewSnapshot=null;
             ioOverviewRevision="";
             SetIoOverviewDifferences(new List<string>());
-            ioOverviewSource.Text=selected.Length==0?"尚未绑定 Viz 工程。选择工程后可离线查看点位名称。":"等待读取当前方案的 Viz 工程。";
+            ioOverviewSource.Text=selected.Length==0?"未绑定 Viz 工程":"等待读取当前方案的 Viz 工程。";
             ioOverviewSource.ToolTip=null;
             RebuildIoOverview();
             RefreshIoLinks();
@@ -597,7 +638,7 @@ public partial class Tool {
         ioOverviewTry.IsEnabled=known && connected && ioHealthy && manualArmed && !running && !manualWritePending && !manualEnablePending &&
             !sequenceRequestPending && !probeBusy && !probeCommandPending && ioLinkPending==null;
         string detail=row!=null?row.Code+" · "+row.DisplayStatus+(row.Steps.Length>0?"\n"+row.Steps:""):
-            count==0?"勾选点位查看详情。选择多个已核对的 DO 可合并为联动。":
+            count==0?"未选择点位":
             outputs.Length==count?"已选 "+count+" 个 DO，可以合并为联动。":"已选 "+count+" 个点位。联动需要来自当前 IO 配置且映射唯一的 DO。";
         if (ioOverviewDetails.Text!=detail) ioOverviewDetails.Text=detail;
     }

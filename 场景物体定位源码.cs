@@ -46,13 +46,19 @@ public partial class Tool {
  void SceneInvalidate(){sceneManualEdited=false;sceneConfirmed=false;sceneResult=null;if(sceneSummary!=null)sceneSummary.Text="当前为预摆放 / 初始位姿。请自动定位，或手动调整后确认方向。";sceneCandidateRows.Clear();if(sceneCandidates!=null)sceneCandidates.Items.Clear();SceneUpdateOutput();}
  void SceneBusy(bool value){sceneBusy=value;SceneVizBindingUi();bool idle=!value&&!sceneRepeatRunning;sceneControls.IsEnabled=idle;sceneOutput.IsEnabled=idle;sceneCaptureButton.IsEnabled=idle&&!sceneVizPickView;if(sceneModelButton!=null)sceneModelButton.IsEnabled=idle;if(sceneSolutionButton!=null)sceneSolutionButton.IsEnabled=idle;RefreshSceneWorkspaceState();RefreshActionHierarchy();}
  string SceneRuntimePython(){string p=System.IO.Path.Combine(home,"定位运行环境","python.exe");if(!File.Exists(p))throw new Exception("缺少定位运行环境，请完整解压新版软件。");return p;}
- async Task<Dictionary<string,object>> SceneProcess(string executable,string arguments){
+ async Task<Dictionary<string,object>> SceneProcess(string executable,string arguments,Action<Dictionary<string,object>> progress=null){
   if(sceneWorker!=null)throw new Exception("上一项任务尚未结束。");
   var start=new ProcessStartInfo(executable,arguments){UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardError=true,StandardOutputEncoding=Encoding.UTF8,StandardErrorEncoding=Encoding.UTF8,WorkingDirectory=home};
   var p=new Process{StartInfo=start};sceneWorker=p;var events=new List<Dictionary<string,object>>();
   try{
    p.Start();var errors=p.StandardError.ReadToEndAsync();string line;
-   while((line=await p.StandardOutput.ReadLineAsync())!=null){try{var row=Json.Read(line.TrimStart('\ufeff'));events.Add(row);if(Json.Str(row,"message").Length>0)SLNote(Json.Str(row,"message"));}catch{}}
+   while((line=await p.StandardOutput.ReadLineAsync())!=null){
+    Dictionary<string,object> row;
+    try{row=Json.Read(line.TrimStart('\ufeff'));}catch{continue;}
+    if(Json.Str(row,"type")=="progress"&&progress!=null){progress(row);continue;}
+    events.Add(row);
+    if(progress==null&&Json.Str(row,"message").Length>0)SLNote(Json.Str(row,"message"));
+   }
    await Task.Run(()=>p.WaitForExit());string stderr=await errors;
    var error=events.LastOrDefault(e=>Json.Str(e,"type")=="error");if(error!=null)throw new Exception(Json.Str(error,"message"));
    if(p.ExitCode!=0)throw new Exception("后台任务未完成。"+(stderr.Length>0?stderr.Substring(0,Math.Min(stderr.Length,900)):"已停止或运行环境不可用。"));
