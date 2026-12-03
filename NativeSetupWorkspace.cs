@@ -16,6 +16,13 @@ public partial class Tool {
     TextBlock configurationIoStatus;
     Expander configurationBackup;
     string pendingIoConfiguration;
+    StackPanel schemeChanges,ioChanges;
+    Button configurationSchemeApply;
+    LocalIoDraft savedIoDraft;
+
+    sealed class LocalIoDraft {
+        public string Config="",Mapping="",Hub="";
+    }
 
     void InitSetupWorkspace() {
         setupPage = new Grid { Margin=new Thickness(26,20,26,16), Visibility=Visibility.Collapsed };
@@ -64,7 +71,7 @@ public partial class Tool {
     void BuildConfigurationWorkspace() {
         var station=ConfigurationSection("选择工作站方案");
         var pathBar=new DockPanel { Margin=new Thickness(0,0,0,6) };
-        var apply=SLButton("应用方案",UseConfigurationScheme,true);
+        var apply=configurationSchemeApply=SLButton("应用方案",UseConfigurationScheme,true);
         var browse=SLButton("选择目录…",BrowseConfigurationScheme);
         DockPanel.SetDock(apply,Dock.Right);
         DockPanel.SetDock(browse,Dock.Right);
@@ -84,14 +91,16 @@ public partial class Tool {
         station.Children.Add(pathBar);
         stationSummary=ConfigurationStatus();
         station.Children.Add(stationSummary);
+        schemeChanges=new StackPanel();
+        station.Children.Add(schemeChanges);
         E<TextBox>("Solution").TextChanged+=(s,e)=>{
             configurationSchemePath.Text=E<TextBox>("Solution").Text;
             stationSummary.Text="";
+            RefreshConfigurationChanges();
         };
         configurationSchemePath.TextChanged+=(s,e)=>{
-            bool edited=!String.Equals(configurationSchemePath.Text.Trim(),E<TextBox>("Solution").Text.Trim(),StringComparison.OrdinalIgnoreCase);
-            apply.IsEnabled=edited;
-            stationSummary.Text=edited?"待应用":"";
+            stationSummary.Text="";
+            RefreshConfigurationChanges();
         };
         apply.IsEnabled=false;
 
@@ -138,6 +147,14 @@ public partial class Tool {
             input.Padding=new Thickness(9,3,9,3);
         }
         ioSetup.Children.Add(fields);
+        ioChanges=new StackPanel();
+        ioSetup.Children.Add(ioChanges);
+        savedIoDraft=ReadSavedIoDraft();
+        foreach(string key in new[]{"ConfigPath","MappingPath","IoHubAddress"})
+            I<TextBox>(key).TextChanged+=(s,e)=>{
+                if(pendingIoConfiguration==null&&configurationIoStatus!=null)configurationIoStatus.Text="";
+                RefreshConfigurationChanges();
+            };
         var read=I<Button>("ReadConfig");
         var operationBar=read.Parent as Grid;
         int configColumn=Grid.GetColumn(read);
@@ -157,7 +174,7 @@ public partial class Tool {
             action.VerticalAlignment=VerticalAlignment.Center;
         }
         var readTools=new WrapPanel();
-        read.Content="读取 IO 配置";readTools.Children.Add(read);
+        read.Content="读取并保存 IO";readTools.Children.Add(read);
         readTools.Children.Add(SLButton("打开 IO 总表",()=>{SetupJump("NavIo");ShowIoOverview();}));
         var numbering=I<TextBlock>("NumberingHint");
         Detach(numbering);
@@ -175,6 +192,94 @@ public partial class Tool {
         setupSteps.Children.Add(configurationBackup);
         SizeWorkspaceActions(setupSteps);
         SetupRefresh();
+    }
+
+    static string PreviewSchemePath(string value) {
+        string path=(value??"").Trim().Trim('"');
+        if(path.Length==0)return "";
+        try{
+            path=Path.GetFullPath(path);
+            if(String.Equals(Path.GetFileName(path),".msoln",StringComparison.OrdinalIgnoreCase))
+                path=Path.GetDirectoryName(path);
+            string root=Path.GetPathRoot(path);
+            return path.Length==root.Length?path:path.TrimEnd('\\','/');
+        }catch(ArgumentException){return path;}catch(NotSupportedException){return path;}catch(PathTooLongException){return path;}
+    }
+
+    LocalIoDraft ReadSavedIoDraft() {
+        string file=Path.Combine(settingsFolder,"io_settings.json");
+        try{
+            if(File.Exists(file)){
+                var state=Json.Read(File.ReadAllText(file));
+                return new LocalIoDraft{Config=Json.Str(state,"configPath"),Mapping=Json.Str(state,"mappingPath"),Hub=Json.Str(state,"hubAddress")};
+            }
+        }catch(IOException){}catch(UnauthorizedAccessException){}catch(FormatException){}catch(ArgumentException){}catch(InvalidOperationException){}
+        return new LocalIoDraft();
+    }
+
+    LocalIoDraft ReadIoDraft() {
+        return new LocalIoDraft{Config=I<TextBox>("ConfigPath").Text,Mapping=I<TextBox>("MappingPath").Text,Hub=I<TextBox>("IoHubAddress").Text};
+    }
+
+    static bool SameConfigurationPath(string first,string second) {
+        return String.Equals(first.Trim().Trim('"'),second.Trim().Trim('"'),StringComparison.OrdinalIgnoreCase);
+    }
+
+    void ShowConfigurationChanges(StackPanel host,Tuple<string,string,string>[] rows,Action revert) {
+        host.Children.Clear();
+        host.Visibility=rows.Length==0?Visibility.Collapsed:Visibility.Visible;
+        if(rows.Length==0)return;
+        var header=new DockPanel{Margin=new Thickness(0,4,0,6)};
+        var undo=SLText("");
+        var link=new System.Windows.Documents.Hyperlink(new System.Windows.Documents.Run("撤回草稿"));
+        link.IsEnabled=pendingIoConfiguration==null;
+        link.Click+=(s,e)=>revert();
+        undo.Inlines.Add(link);DockPanel.SetDock(undo,Dock.Right);
+        header.Children.Add(undo);
+        header.Children.Add(SLText(rows.Length+" 项待应用",true));
+        host.Children.Add(header);
+        var grid=new Grid();
+        grid.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(100)});
+        grid.ColumnDefinitions.Add(new ColumnDefinition());
+        grid.ColumnDefinitions.Add(new ColumnDefinition());
+        Action<string,int,int,bool> cell=(text,column,row,bold)=>{
+            var label=SLText(text,bold);
+            label.TextWrapping=TextWrapping.Wrap;
+            label.Margin=new Thickness(column==0?0:9,3,4,5);
+            label.ToolTip=text;
+            Grid.SetColumn(label,column);Grid.SetRow(label,row);grid.Children.Add(label);
+        };
+        grid.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
+        cell("已保存",1,0,true);cell("待应用",2,0,true);
+        for(int i=0;i<rows.Length;i++){
+            grid.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
+            cell(rows[i].Item1,0,i+1,true);
+            cell(String.IsNullOrWhiteSpace(rows[i].Item2)?"未设置":rows[i].Item2,1,i+1,false);
+            cell(String.IsNullOrWhiteSpace(rows[i].Item3)?"清空":rows[i].Item3,2,i+1,false);
+        }
+        host.Children.Add(grid);
+    }
+
+    void RefreshConfigurationChanges() {
+        if(schemeChanges!=null){
+            string current=PreviewSchemePath(E<TextBox>("Solution").Text),next=PreviewSchemePath(configurationSchemePath.Text);
+            bool changed=!SameConfigurationPath(current,next);
+            configurationSchemeApply.IsEnabled=changed;
+            ShowConfigurationChanges(schemeChanges,changed?new[]{Tuple.Create("方案目录",current,next)}:new Tuple<string,string,string>[0],
+                ()=>configurationSchemePath.Text=E<TextBox>("Solution").Text);
+        }
+        if(ioChanges==null||savedIoDraft==null)return;
+        var now=ReadIoDraft();var old=savedIoDraft;
+        var rows=new System.Collections.Generic.List<Tuple<string,string,string>>();
+        if(!SameConfigurationPath(old.Config,now.Config))rows.Add(Tuple.Create("PLC 配置",old.Config,now.Config));
+        if(!SameConfigurationPath(old.Mapping,now.Mapping))rows.Add(Tuple.Create("IO 映射",old.Mapping,now.Mapping));
+        if(!String.Equals(old.Hub.Trim(),now.Hub.Trim(),StringComparison.Ordinal))rows.Add(Tuple.Create("工作站服务",old.Hub,now.Hub));
+        ShowConfigurationChanges(ioChanges,rows.ToArray(),()=>{
+            if(pendingIoConfiguration!=null)return;
+            I<TextBox>("ConfigPath").Text=old.Config;
+            I<TextBox>("MappingPath").Text=old.Mapping;
+            I<TextBox>("IoHubAddress").Text=old.Hub;
+        });
     }
 
     const double WorkspaceActionHeight=38;
@@ -239,7 +344,6 @@ public partial class Tool {
         string chosen=PickFolder("选择工作站方案目录",E<TextBox>("Solution").Text);
         if (chosen==null) return;
         configurationSchemePath.Text=chosen;
-        stationSummary.Text="待应用";
     }
 
     async void CreateStandardStation() {
@@ -261,18 +365,22 @@ public partial class Tool {
     void UseConfigurationScheme() {
         try {
             RequireApplicationAccess();
+            if(pendingIoConfiguration!=null||connectionIoPending)throw new InvalidOperationException("请等 IO 操作结束后再切换方案。");
+            StationRequireSwitch();
             string input=configurationSchemePath.Text.Trim().Trim('"');
             if (input.Length==0) throw new ArgumentException("请输入方案目录，或选择一个方案文件夹。");
             string path=Path.GetFullPath(input);
             if (File.Exists(path) && Path.GetFileName(path).Equals(".msoln",StringComparison.OrdinalIgnoreCase)) path=Path.GetDirectoryName(path);
             if (!File.Exists(Path.Combine(path,".msoln"))) throw new ArgumentException("此目录找不到 .msoln，请选择方案根目录。");
+            SaveSettings(path);
             E<TextBox>("Solution").Text=path;
-            SaveSettings();
+            configurationSchemePath.Text=path;
             stationSummary.Text="方案已保存";
         } catch (Exception error) { stationSummary.Text=error.GetBaseException().Message; }
     }
 
     void SetupRefresh() {
+        if(ioChanges!=null){savedIoDraft=ReadSavedIoDraft();RefreshConfigurationChanges();}
         if (configurationCamera!=null) configurationCamera.Text=sceneVisionName.Length==0?"":sceneVisionName+" · "+sceneCameraModel+
             " · "+(sceneCalibration==null?"外参待配置":"已读取外参");
     }
@@ -290,6 +398,7 @@ public partial class Tool {
 
     void ReadIoConfiguration() {
         if (pendingIoConfiguration!=null) return;
+        if(connected||connectionIoPending){configurationIoStatus.Text="请断开 IO 后再读取配置。";return;}
         if (string.IsNullOrWhiteSpace(I<TextBox>("ConfigPath").Text)) {
             configurationIoStatus.Text="请先选择 PLC 配置文件。";
             I<TextBox>("ConfigPath").Focus();
@@ -297,6 +406,8 @@ public partial class Tool {
         }
         try {
             pendingIoConfiguration=CurrentIoConfiguration();
+            SetIoState();
+            RefreshConfigurationChanges();
             EnsureIo();
             Send(ConfigCommand("config",I<TextBox>("ConfigPath").Text));
             configurationIoStatus.Text="正在读取 IO 配置…";
@@ -307,11 +418,12 @@ public partial class Tool {
         if (pendingIoConfiguration==null) return;
         string original=pendingIoConfiguration;
         pendingIoConfiguration=null;
+        SetIoState();
+        RefreshConfigurationChanges();
         if (error.Length>0) { configurationIoStatus.Text=error; return; }
         if (original!=CurrentIoConfiguration()) { configurationIoStatus.Text="配置已修改，请重新读取。"; return; }
         try {
             SaveLocalIoConfiguration();
-            SaveSettings();
             configurationIoStatus.Text="IO 配置已保存";
         } catch (Exception failure) { configurationIoStatus.Text="保存未完成："+failure.GetBaseException().Message; }
     }

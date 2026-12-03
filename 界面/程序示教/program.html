@@ -190,6 +190,14 @@ button.panel-size-horizontal::after{width:3px;height:40px}
  body .app.resizable-panels>.resizable-inspector{grid-column:2;grid-row:auto}
  .app.resizable-panels>.panel-size-horizontal{display:block}
 }
+.activity .stop-record{display:block;width:100%;text-align:left;padding:8px 10px;border-radius:8px}
+.activity .stop-record strong,.activity .stop-record small{display:block;line-height:1.45}
+.activity .stop-record small{margin-top:3px;color:var(--muted)}
+.stop-detail{padding:10px 12px;margin-top:9px;border:1px solid var(--line);border-left:3px solid #d98a52;border-radius:8px;font-size:12px;line-height:1.55;overflow-wrap:anywhere}
+.stop-detail strong{display:block;margin-bottom:3px}
+.stop-detail p{margin:4px 0}
+.stop-detail code{white-space:pre-wrap}
+.row.stop-location{box-shadow:inset 3px 0 #d98a52;background:#d9874430}
 </style>
 <a class="skip" href="#program">跳到程序正文</a>
 <header class="brand"><span class="mark" aria-hidden="true">GZC</span><strong>MECH-GZC</strong><span>标准接口</span><span class="mode"><i class="dot"></i> 离线预览</span></header>
@@ -255,6 +263,7 @@ button.panel-size-horizontal::after{width:3px;height:40px}
     <aside class="inspector" id="inspector">
       <h2>执行状态</h2>
       <div class="stats" aria-live="polite"><div class="state"><span id="state"></span><span id="counter"></span></div><p class="detail" id="detail"></p></div>
+      <div class="stop-detail" id="stop-detail" aria-live="polite" hidden></div>
       <section class="details">
         <div class="inspect-title"><h2 id="inspect-title">指令参数</h2><span class="motion-line" id="motion-line"></span></div>
         <div class="instruction-meaning" id="instruction-meaning" hidden><strong>指令作用</strong><p id="meaning-text"></p></div>
@@ -573,7 +582,7 @@ function switchProgram(id) {
   if(id===activeProgram||timer||moving||editingText||id==='controller')return;
   if(activeProgram)projectDrafts.set(activeProgram,{sample,entries,selected,active,points,history:history.slice()});
   if(stageReady){sendStage('clear');sendStage('clear-vision');}
-  liveRun=null;selectedTarget=null;showLiveTrack();
+  liveRun=null;selectedTarget=null;clearStop(true);showLiveTrack();
   activeProgram=id;
   pendingStart=null;
   $('brand').value=id==='estun'?'estun':'yask';
@@ -604,6 +613,7 @@ document.querySelectorAll('[data-program]').forEach(button=>button.onclick=()=>s
 
 const projectNames = ['','料盘抓取识别','定位台工件识别'];
 let sample, entries, selected, active, anchor, inserting, motionKind, timer, resultEntry;
+let reviewedStop=null,lastVisionReceipt=null;
 const isYaskawa = () => $('brand').value === 'yask';
 const raw = text => ({kind:'raw',text});
 const lineNumber = line => 'L' + String(line).padStart(3,'0');
@@ -653,6 +663,7 @@ function undo() {
   log('已撤回上一步修改');
 }
 function openSample() {
+  clearStop(true);
   pendingStart=null;
   stopTimer();
   const output = $('sample-type').value;
@@ -685,11 +696,13 @@ function drawSource() {
   const source=$('source');
   const scroll=source.scrollTop;
   const rows=programRows();
+  const stopLine=matchingStopLine(reviewedStop,rows);
   source.replaceChildren(...rows.map(({entry,text,offset},index)=>{
     const row=document.createElement('div');
     row.className='row';
     row.classList.toggle('located',entry===selected);
     row.classList.toggle('current',entry===active && offset===0);
+    row.classList.toggle('stop-location',index===stopLine);
     row.classList.toggle('edited',!!entry.edited && offset===0);
     const gutter=document.createElement('span');
     gutter.className='gutter';
@@ -1106,10 +1119,87 @@ function log(message) {
   const item=document.createElement('li');
   item.textContent=message;
   $('log').prepend(item);
-  if($('log').children.length>3) $('log').lastElementChild.remove();
+  if($('log').children.length>8) $('log').lastElementChild.remove();
+}
+function programFingerprint(rows=programRows()){
+  let hash=2166136261;
+  const text=rows.map(row=>row.text).join('\n');
+  for(let i=0;i<text.length;i++)hash=Math.imul(hash^text.charCodeAt(i),16777619);
+  return text.length+':'+(hash>>>0).toString(16);
+}
+function matchingStopLine(record,rows=programRows()){
+  if(!record||record.program!==activeProgram||record.fingerprint!==programFingerprint(rows))return -1;
+  const index=record.line-1;
+  return rows[index]?.text===record.instruction?index:-1;
+}
+function clearStop(clearReceipt=false){
+  if(reviewedStop&&stageReady)sendStage('target-robot',null);
+  reviewedStop=null;
+  $('stop-detail').hidden=true;
+  $('detail').hidden=false;
+  if(clearReceipt)lastVisionReceipt=null;
+}
+function viewStop(record){
+  if(!record||moving||timer||editingText)return;
+  reviewedStop=record;
+  const index=matchingStopLine(record), rows=programRows();
+  if(index>=0){
+    if($('program-sheet').hidden)document.querySelector('[data-sheet="program-sheet"]')?.click();
+    select(rows[index].entry,index);
+  }
+  drawSource();
+  if(index>=0)reveal(index);
+  const panel=$('stop-detail'), head=document.createElement('strong');
+  head.textContent=(record.actual?'实机读回':'仿真')+' · '+record.state+' · '+(record.pointer||(record.line>0?lineNumber(record.line):'行号未读回'));
+  panel.replaceChildren(head);
+  const add=(content,code=false)=>{
+    if(!content)return;
+    const row=document.createElement('p');
+    if(code){const text=document.createElement('code');text.textContent=content;row.append(text);}
+    else row.textContent=content;
+    panel.append(row);
+  };
+  add(new Date(record.at).toLocaleTimeString('zh-CN',{hour12:false})+' · '+record.file);
+  add(record.reason);
+  add(record.instruction,true);
+  if(index<0&&record.line>0)add(record.actual?'保留控制柜指针，待核对正文行号。':'程序正文已变更，保留当时的记录行。');
+  if(record.vision)add(record.vision);
+  const joints=record.joints;
+  if(Array.isArray(joints)&&joints.length===6&&joints.every(Number.isFinite)){
+    add('最后采样 · J1–J6 '+joints.map(value=>value.toFixed(2)).join(' / ')+'°');
+    if(stageReady&&isYaskawa()&&(!record.actual||record.model==='GP12'))
+      sendStage('target-robot',joints,null,{label:'停位 '+(record.line>0?lineNumber(record.line):'')});
+  }else if(stageReady)sendStage('target-robot',null);
+  if(record.pose)add(record.pose);
+  $('stage-status').textContent=(record.actual?'实机读回':'停位快照')+' · '+
+    (record.pointer||(record.line>0?lineNumber(record.line):'行号未读回'));
+  $('detail').hidden=true;
+  panel.hidden=false;
+}
+function addStopLog(record){
+  const item=document.createElement('li'), button=document.createElement('button');
+  const title=document.createElement('strong'), summary=document.createElement('small');
+  button.type='button';button.className='stop-record';
+  title.textContent=(record.line>0?lineNumber(record.line)+' · ':'')+record.state;
+  summary.textContent=new Date(record.at).toLocaleTimeString('zh-CN',{hour12:false})+' · '+record.reason;
+  button.append(title,summary);button.onclick=()=>viewStop(record);
+  item.append(button);$('log').prepend(item);
+  if($('log').children.length>8)$('log').lastElementChild.remove();
+}
+function simulationStop(state,reason){
+  const line=where(active);
+  const run=ensureTrack();
+  if(run.ended)return;
+  const record={program:activeProgram,file:$('tab').textContent,at:Date.now(),state,reason,line,
+    instruction:programRows()[line-1]?.text||'',fingerprint:programFingerprint(),
+    joints:stagePose?.joints?.slice()||null,vision:lastVisionReceipt?.text||''};
+  run.stop=record;
+  addStopLog(record);
+  finishTrack(state,reason);
 }
 function setState(state,detail='') {
-  if(['已完成','已停止','路径检查暂停','仿真已暂停'].includes(state)&&liveRun)finishTrack(state,detail);
+  if(['已停止','路径检查暂停','仿真已暂停','等待条件'].includes(state)&&liveRun)simulationStop(state,detail);
+  else if(state==='已完成'&&liveRun)finishTrack(state,detail);
   $('state').textContent=state;
   $('detail').textContent=detail;
   if(isYaskawa())sendStage('robot-status',null,null,{state,detail});
@@ -1128,7 +1218,9 @@ function canStartAt(entry){
 function advance() {
   if(moving||editingText)return;
   if(pathBlocked)return;
-  if(isYaskawa()&&!liveRun)ensureTrack();
+  if(reviewedStop)clearStop();
+  if(!liveRun||liveRun.ended)liveRun=null;
+  ensureTrack();
   const next=nextPathEntry(pendingStart||entries[entries.indexOf(active)+1]);
   pendingStart=null;
   if(pathBlocked)return;
@@ -1139,7 +1231,14 @@ function advance() {
     return;
   }
   active=next;
-  if(['capture','result'].includes(next.kind)){next.binding.lastSimTime=Date.now();resultEntry=next;updateResultDrawer();}
+  if(['capture','result'].includes(next.kind)){
+    next.binding.lastSimTime=Date.now();resultEntry=next;updateResultDrawer();
+    const project='工程 '+(next.binding.project||'未选');
+    const values=pathMock();
+    lastVisionReceipt={text:'Vision 示例 · '+project+(next.kind==='capture'?' · 拍照已触发':
+      next.binding.output==='path'&&managedPath()?' · I051='+values.count+' · I052='+values.grasp:
+      ' · 返回 '+pointSpecs(next.binding).length+' 点')};
+  }
   if(next.kind==='wait') {
     const data=next.data;
     const detail=data.source==='di'?'DI'+data.number+' · 目标 '+data.value:'等待 '+data.number+' 秒';
@@ -1201,6 +1300,7 @@ function jumpTo(entry,index){
 }
 $('full-sim').onclick=()=>{location.href='./index.html?openProgram=1&program='+encodeURIComponent(activeProgram);};
 $('run').onclick=()=>{
+  clearStop();
   if(inserting) {inserting=false;drawInspector();}
   if(pathBlocked||!pendingStart&&active===entries.at(-1)) {active=sample.startEntry;liveRun=null;showLiveTrack();resetPathPlayback();resetStage();}
   $('run').disabled=$('step').disabled=$('brand').disabled=$('sample-type').disabled=true;
@@ -1413,7 +1513,7 @@ function renderTracks(){
     const name=document.createElement('strong'),detail=document.createElement('span');
     button.type='button';
     button.setAttribute('aria-pressed',run===viewedRun);
-    button.disabled=!stageReady||!isYaskawa()||!!timer||moving;
+    button.disabled=!!timer||moving||(!run.stop&&(!stageReady||!isYaskawa()));
     name.textContent=run.file;
     detail.textContent=new Date(run.date).toLocaleString('zh-CN',{hour12:false})+' · '+(run.status||'未结束')+' · '+run.segments.length+' 段';
     const reason=document.createElement('em');
@@ -1421,7 +1521,8 @@ function renderTracks(){
     button.append(name,detail,reason);
     button.onclick=()=>{
       viewedRun=run;
-      sendStage('show-history',null,null,{segments:run.segments});
+      if(stageReady&&isYaskawa())sendStage('show-history',null,null,{segments:run.segments});
+      if(run.stop)viewStop(run.stop);
       renderTracks();
     };
     return button;
@@ -1434,6 +1535,7 @@ function renderTracks(){
   list.replaceChildren(...records);
 }
 function showLiveTrack(){
+  clearStop();
   viewedRun=null;
   if(stageReady)sendStage('show-history',null,null,{segments:[]});
   renderTracks();
@@ -1464,6 +1566,7 @@ function recordSegment(positions){
 $('track-current').onclick=showLiveTrack;
 $('track-new').onclick=()=>{
   if(moving||timer)return;
+  clearStop(true);
   liveRun=null;
   active=sample.startEntry;
   pendingStart=null;
@@ -1649,8 +1752,9 @@ function nextPathEntry(wanted){
       pathBlocked=true;
       stopTimer();
       const reason={exact:'路径点数不符',positive:'无可用路径点','grasp-min':'未返回有效抓取序号','grasp-max':'抓取序号超出路径点范围'}[pending.role];
-      setState('路径检查暂停',reason+' · I051='+count+' · I052='+grasp+(path.mode==='fixed'?' · 预计 '+path.count+' 点':''));
       active=wanted;
+      setState('路径检查暂停',reason+' · I051='+count+' · I052='+grasp+(path.mode==='fixed'?' · 预计 '+path.count+' 点':''));
+      $('stage-status').textContent=lineNumber(where(active))+' · 路径检查暂停';
       drawSource();reveal(where(active)-1);
       return null;
     }
@@ -1714,6 +1818,7 @@ function loadDesktopProgram(source){
   if(moving||timer||editingText){log('请结束当前操作，再读取控制柜正文');return;}
   if(activeProgram&&activeProgram!=='controller')projectDrafts.set(activeProgram,{sample,entries,selected,active,points,history:history.slice()});
   activeProgram='controller';
+  clearStop(true);
   $('brand').value='yask';
   desktopProgram=source;
   const {lines,instructions}=prepareText(source.text);
@@ -1742,6 +1847,27 @@ function receiveDesktop(data){
   if(data.kind==='desktop-ready'){desktopReady=true;updateDesktopControls();return;}
   if(data.kind==='controller-connection'){controllerConnection=data.connected;updateDesktopControls();return;}
   if(data.kind==='program-state'){desktopState=data;updateDesktopControls();updateTeach(selected.kind);return;}
+  if(data.kind==='program-preflight'){
+    if(desktopActive()&&plainSource()===data.text.replace(/^\uFEFF/,'').replace(/\r\n?/g,'\n')){
+      const row=programRows()[data.line-1];
+      if(row)select(row.entry,data.line-1);
+    }
+    $('desktop-notice').textContent=data.message;
+    log(data.message);
+    return;
+  }
+  if(data.kind==='program-stop'){
+    const record={actual:true,program:'controller',file:data.module||'控制柜程序',at:data.at,state:data.state,
+      reason:data.reason,line:data.controllerLine,pointer:data.pointer,pose:data.pose,joints:data.joints,model:data.model};
+    // A controller pointer is not a source-file row unless the host has verified it.
+    if(desktopActive()&&data.sourceLine>0&&data.revision===desktopProgram.revision&&
+      plainSource()===prepareText(desktopProgram.text).lines.join('\n')){
+      const row=programRows()[data.sourceLine-1];
+      if(row){record.line=data.sourceLine;record.instruction=row.text;record.fingerprint=programFingerprint();}
+    }
+    addStopLog(record);
+    return;
+  }
   if(data.kind==='program-source'){
     try{loadDesktopProgram(data);}catch(error){log(error.message);}
     return;

@@ -141,9 +141,9 @@ public partial class Tool {
     object ConfigCommand(string action,string path){return new {action=action,path=path,suite=Suite,config_path=I<TextBox>("ConfigPath").Text,mapping_path=I<TextBox>("MappingPath").Text,hub_address=I<TextBox>("IoHubAddress").Text};}
     void CommitRelations(){I<DataGrid>("Relations").CommitEdit(DataGridEditingUnit.Cell,true);I<DataGrid>("Relations").CommitEdit(DataGridEditingUnit.Row,true);}
     void SetIoState(){
-        I<Button>("Connect").IsEnabled=!connected;I<Button>("Disconnect").IsEnabled=connected;
+        I<Button>("Connect").IsEnabled=!connected&&pendingIoConfiguration==null;I<Button>("Disconnect").IsEnabled=connected;
         I<Button>("Run").IsEnabled=connected&&!running;I<Button>("Stop").IsEnabled=running;
-        foreach(string name in new[]{"ConfigPath","BrowseConfig","ReadConfig","MappingPath","BrowseMapping","IoHubAddress"})Find<UIElement>(io,name).IsEnabled=!connected;
+        foreach(string name in new[]{"ConfigPath","BrowseConfig","ReadConfig","MappingPath","BrowseMapping","IoHubAddress"})Find<UIElement>(io,name).IsEnabled=!connected&&pendingIoConfiguration==null;
         foreach(string name in new[]{"AddStep","EditStep","DeleteStep","Up","Down","SaveFlow","LoadFlow","Repeat","Continuous","Interval","ImportViz","AddRelation","DeleteRelation","AddAction","Relations"})Find<UIElement>(io,name).IsEnabled=!running;
         foreach(string name in new[]{"NewBlock","EditBlock","DeleteBlock","InsertBlock","ExportBlock"})B<Button>(name).IsEnabled=!running;
         insertMain.IsEnabled=!running;
@@ -171,7 +171,7 @@ public partial class Tool {
         }finally{EndIoRefresh();IoAuditPacket(ev);}
     }
     object Plan(IEnumerable<Step> selected=null){return new {steps=(selected??steps).ToArray(),blocks=blocks.ToArray(),repeat=Checked(I<CheckBox>("Continuous"))?0:Positive(I<TextBox>("Repeat").Text,"循环次数"),interval=Number(I<TextBox>("Interval").Text,"循环间隔")};}
-    void SaveSettings(){Directory.CreateDirectory(settingsFolder);File.WriteAllText(Path.Combine(settingsFolder,"settings.json"),Json.Write(new{suite=E<TextBox>("Suite").Text,exportMode=CurrentExportMode,solutionProfile=CurrentSolutionProfile,output=E<TextBox>("Output").Text,solution=E<TextBox>("Solution").Text,viz=Checked(E<CheckBox>("Viz")),vision=Checked(E<CheckBox>("Vision")),center=Checked(E<CheckBox>("Center")),includeSolution=Checked(E<CheckBox>("IncludeSolution")),logMode=CurrentLogMode}),new UTF8Encoding(false));}
+    void SaveSettings(string solutionOverride=null){StationWrite(Path.Combine(settingsFolder,"settings.json"),new{suite=E<TextBox>("Suite").Text,exportMode=CurrentExportMode,solutionProfile=CurrentSolutionProfile,output=E<TextBox>("Output").Text,solution=solutionOverride??E<TextBox>("Solution").Text,viz=Checked(E<CheckBox>("Viz")),vision=Checked(E<CheckBox>("Vision")),center=Checked(E<CheckBox>("Center")),includeSolution=Checked(E<CheckBox>("IncludeSolution")),logMode=CurrentLogMode});}
     void LoadSettings(){
         E<TextBox>("Suite").Text="";
         E<TextBox>("Output").Text=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),"MECH-GZC导出");
@@ -265,6 +265,7 @@ public partial class Tool {
         Click(io,"BrowseConfig",()=>{var p=PickFile("PLC配置 (*.json)|*.json");if(p!=null)I<TextBox>("ConfigPath").Text=p;});Click(io,"BrowseMapping",()=>{var p=PickFile("IO映射 (*.json)|*.json");if(p!=null)I<TextBox>("MappingPath").Text=p;});
         Click(io,"ReadConfig",ReadIoConfiguration);
         Click(io,"Connect",()=>{
+            if(pendingIoConfiguration!=null)throw new InvalidOperationException("请等 IO 配置读取完成后再连接。");
             if(directConnected||directBusy)throw new InvalidOperationException("先断开 IO 直连页的设备，再连接 IO 总表。");
             string path=I<TextBox>("ConfigPath").Text;
             if (string.IsNullOrWhiteSpace(path)) {
@@ -289,7 +290,7 @@ public partial class Tool {
         Click(library,"InsertBlock",()=>{var item=B<DataGrid>("Blocks").SelectedItem as Block;if(item==null)throw new Exception("请选择动作块。");steps.Add(new Step{kind="block",name=item.Label,block_id=item.id});SaveWorkspace();OpenComposer("flow",null);});
         Click(library,"ExportBlock",ChooseVizBlocks);SetIoState();
     }
-    void SaveLocalIoConfiguration(){StationWrite(Path.Combine(settingsFolder,"io_settings.json"),new{configPath=I<TextBox>("ConfigPath").Text,mappingPath=I<TextBox>("MappingPath").Text,hubAddress=I<TextBox>("IoHubAddress").Text});}
+    void SaveLocalIoConfiguration(){var draft=ReadIoDraft();StationWrite(Path.Combine(settingsFolder,"io_settings.json"),new{configPath=draft.Config,mappingPath=draft.Mapping,hubAddress=draft.Hub});savedIoDraft=draft;RefreshConfigurationChanges();}
     void TryClose(){if(exportProcess==null&&ioProcess==null)window.Close();}
     public Tool():this(null,true){}
     public Tool(string isolatedSettingsRoot):this(isolatedSettingsRoot,false){}

@@ -1846,7 +1846,7 @@ const emit=(type,payload={})=>{
 };
 const trackFiles=embeddedOnly?null:window.GzcSimulationData.mount(data=>emit('track-data',data),
  nativeHost?(payload)=>nativeHost.postMessage({kind:'simulation-tracks-write',...payload}):null);
-let cachedProgramState=null,cachedControllerConnection=null,pendingProgramExample=null,popupReady=false;
+let cachedProgramState=null,cachedControllerConnection=null,cachedProgramStop=null,pendingProgramExample=null,popupReady=false;
 if(nativeHost&&!embeddedOnly)nativeHost.addEventListener('message',event=>{
  const data=event.data;
  if(data.kind==='program-window-stage'){handleStageMessage(data.data);return;}
@@ -1868,7 +1868,8 @@ if(nativeHost&&!embeddedOnly)nativeHost.addEventListener('message',event=>{
  }
  if(data.kind==='program-state')cachedProgramState=data;
  if(data.kind==='controller-connection')cachedControllerConnection=data;
- if(['controller-connection','program-state','program-source','desktop-message','draft-result'].includes(data.kind))emit('desktop-event',{data});
+ if(data.kind==='program-stop')cachedProgramStop=data;
+ if(['controller-connection','program-state','program-source','program-stop','program-preflight','desktop-message','draft-result'].includes(data.kind))emit('desktop-event',{data});
 });
 const sendPose=()=>{if(renderer)emit('pose',{joints:angles.slice(),flange:currentPose.slice()});};
 const drawTrail=()=>{
@@ -1900,6 +1901,7 @@ function handleStageMessage(message){
    emit('desktop-event',{data:{kind:'desktop-ready'}});
    if(cachedProgramState)emit('desktop-event',{data:cachedProgramState});
    if(cachedControllerConnection)emit('desktop-event',{data:cachedControllerConnection});
+   if(cachedProgramStop)emit('desktop-event',{data:cachedProgramStop});
    if(pendingProgramExample){emit('desktop-event',{data:pendingProgramExample});pendingProgramExample=null;}
    nativeHost.postMessage({kind:'simulation-tracks-read'});
   }else trackFiles?.publish();

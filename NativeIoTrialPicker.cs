@@ -14,7 +14,7 @@ namespace MechMindExportTool {public partial class Tool {
   if(ioTrialCapture!=null)RecordIoRound(ioTrialCapture,"下一轮开始",ioTrialScope);ioTrialCapture=new DiCapture("试点 · DO"+port,lastManualRequestId,baseline);
   ioTrialCapture.Outputs.Add(port);
   ioTrialCapture.Targets[port]=1-expected;
-  ioTrialScope=MobileContext();
+  ioTrialScope=ioTrialCapture.SourceContext=MobileContext();
   ioTrialObserving=true;
   ioTrialDeadline=manualClock.Elapsed.TotalSeconds+seconds;
   ioTrialState="观察中";

@@ -50,6 +50,13 @@ public sealed class GzcIoOverviewRow : INotifyPropertyChanged {
     public bool Favorite { get; set; }
     public string Star { get { return Favorite ? "★" : ""; } }
     public string Value { get; private set; }
+    public string RoundPath { get; private set; }
+    public void SetRoundPath(string value) {
+        if (RoundPath==value) return;
+        RoundPath=value;
+        var changed=PropertyChanged;
+        if (changed!=null) changed(this,new PropertyChangedEventArgs("RoundPath"));
+    }
     public static string ReferenceTitle(Dictionary<string,object> row) {
         string group = Json.Str(row,"group");
         return (group.Length == 0 ? "" : group + " / ") + Json.Str(row,"step");
@@ -68,6 +75,8 @@ public partial class Tool {
     TextBlock ioOverviewSource, ioOverviewDetails;
     TextBox ioOverviewSearch;
     ComboBox ioOverviewFilter;
+    DataGridTextColumn ioOverviewRoundColumn;
+    List<GzcIoOverviewRow> ioOverviewRoundRows;
     Button ioOverviewRename, ioOverviewChanges, ioOverviewMerge, ioOverviewTry, ioOverviewFavorite;
     TextBlock ioOverviewFeedback, ioOverviewRunState;
     DiCapture ioOverviewPreviousTrial;
@@ -133,7 +142,7 @@ public partial class Tool {
         var search = new WrapPanel { Margin = new Thickness(0,0,0,7) };
         search.Children.Add(new TextBlock { Text="搜索点位",VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(0,0,8,0) });
         ioOverviewSearch=Reg("IoOverviewSearch",new TextBox { Width=170,Padding=new Thickness(9,3,9,3),ToolTip="输入编号、名称、设备位号或 Viz 步骤",Margin=new Thickness(0,0,8,0) });
-        ioOverviewFilter=new ComboBox { Width=92,ItemsSource=new[]{"全部","DO","DI","常用","待核对","名称冲突","正在等待"},SelectedIndex=0 };
+        ioOverviewFilter=new ComboBox { Width=92,ItemsSource=new[]{"全部","DO","DI","常用","待核对","名称冲突","正在等待","本轮变化"},SelectedIndex=0 };
         ioOverviewSearch.MinHeight=34;
         ioOverviewSearch.VerticalAlignment=VerticalAlignment.Center;
         ioOverviewFilter.MinHeight=34;
@@ -213,6 +222,9 @@ public partial class Tool {
             ioOverviewGrid.Columns.Add(new DataGridTextColumn { Header=field[0],IsReadOnly=field[1]!="Name",Binding=new Binding(field[1]) { Mode=field[1]=="Name"?BindingMode.TwoWay:BindingMode.OneWay,UpdateSourceTrigger=UpdateSourceTrigger.Explicit },
                 Width=field[2]=="*"?new DataGridLength(1,DataGridLengthUnitType.Star):new DataGridLength(Int32.Parse(field[2])) });
         }
+        ioOverviewRoundColumn=new DataGridTextColumn { Header="本轮变化", Binding=new Binding("RoundPath"),
+            IsReadOnly=true, CanUserSort=false, Width=160, Visibility=Visibility.Collapsed };
+        ioOverviewGrid.Columns.Add(ioOverviewRoundColumn);
         var nameHeaderStyle=new Style(typeof(DataGridColumnHeader),window.TryFindResource(typeof(DataGridColumnHeader)) as Style);nameHeaderStyle.Setters.Add(new Setter(FrameworkElement.ToolTipProperty,"点击选择整列名称；Shift 选择连续行；Ctrl+V 按行覆盖，空行可清空名称"));ioOverviewGrid.Columns.Single(c=>Convert.ToString(c.Header)=="名称").HeaderStyle=nameHeaderStyle;
         ioOverviewGrid.SelectionChanged+=(s,e)=>UpdateIoOverviewSelection();
         ioOverviewGrid.SelectedCellsChanged+=(s,e)=>UpdateIoOverviewSelection();
@@ -243,7 +255,7 @@ public partial class Tool {
             } catch (Exception error) { Message(error.GetBaseException().Message); }
         };
         ioOverviewSearch.TextChanged+=(s,e)=>FilterIoOverview();
-        ioOverviewFilter.SelectionChanged+=(s,e)=>FilterIoOverview();
+        ioOverviewFilter.SelectionChanged+=(s,e)=>{FilterIoOverview();RefreshIoOverviewFeedback();};
         var workspace=new Grid();
         ioOverviewGrid.CanUserResizeColumns=true;ioOverviewGrid.CanUserResizeRows=true;
                 ioOverviewGrid.Background=Brushes.Transparent;
@@ -601,7 +613,10 @@ public partial class Tool {
         var selected=sameContext?new HashSet<string>(ioOverviewGrid.SelectedItems.Cast<GzcIoOverviewRow>().Select(r=>r.Code)):new HashSet<string>();
         ioOverviewSelectionContext=context;
         string term=ioOverviewSearch.Text.Trim(), filter=Convert.ToString(ioOverviewFilter.SelectedItem);
-        var shown=ioOverviewRows.Where(row=>(filter=="全部" || filter==row.Kind || (filter=="常用" && row.Favorite) || (filter=="名称冲突"&&row.Status.Contains("备注冲突")) || (filter=="正在等待"&&IsWaitingIoRow(row)) ||
+        ioOverviewRoundColumn.Visibility=filter=="本轮变化"?Visibility.Visible:Visibility.Collapsed;
+        ioOverviewRoundRows=filter=="本轮变化"?IoOverviewChangedRows(CurrentIoOverviewRound()):null;
+        var candidates=ioOverviewRoundRows??ioOverviewRows;
+        var shown=candidates.Where(row=>(filter=="本轮变化" || filter=="全部" || filter==row.Kind || (filter=="常用" && row.Favorite) || (filter=="名称冲突"&&row.Status.Contains("备注冲突")) || (filter=="正在等待"&&IsWaitingIoRow(row)) ||
             (filter=="待核对" && (row.Pending || row.Status!="已对应" && row.Status!="PLC 直连"))) && (term.Length==0 ||
             (row.Code+" "+row.Kind+" "+row.Port+" "+row.Name+" "+row.Address+" "+row.Steps).IndexOf(term,StringComparison.OrdinalIgnoreCase)>=0)).ToList();
         ioOverviewGrid.ItemsSource=shown;
@@ -672,16 +687,44 @@ public partial class Tool {
         TestIoLinkOutput(row.LivePort,value,MobileContext(),2);
     }
 
+    DiCapture CurrentIoOverviewRound() {
+        if (!IoOverviewHasCurrentRoute()) return null;
+        string context=MobileContext();
+        return new[] { independentCapture, ioTrialCapture==ioOverviewPreviousTrial?null:ioTrialCapture, ioLinkDisplayCapture }
+            .Where(capture=>capture!=null && capture.SourceContext==context)
+            .OrderByDescending(capture=>capture.Started).FirstOrDefault();
+    }
+
+    List<GzcIoOverviewRow> IoOverviewChangedRows(DiCapture capture) {
+        if (capture==null) return new List<GzcIoOverviewRow>();
+        var rows=ioOverviewRows.Where(row=>row.Kind=="DI" && row.LivePort>=0 &&
+            capture.Changes.ContainsKey(row.LivePort)).ToList();
+        foreach (var row in rows) {
+            var path=capture.Changes[row.LivePort];
+            row.SetRoundPath((path.Count>5?"… → ":"")+String.Join(" → ",path.Skip(Math.Max(0,path.Count-5)))+
+                " · "+capture.Times[row.LivePort].ToString("0.00")+" s");
+        }
+        return rows;
+    }
+
     void RefreshIoOverviewFeedback() {
         if (ioOverviewFeedback==null || I<TabControl>("Tabs").SelectedItem!=ioOverviewTab) return;
-        var capture=IoOverviewHasCurrentRoute() && ioTrialCapture!=ioOverviewPreviousTrial?ioTrialCapture:null;
-        string status="", feedback="";
+        bool changesOnly=Convert.ToString(ioOverviewFilter.SelectedItem)=="本轮变化";
+        var capture=changesOnly?CurrentIoOverviewRound():
+            IoOverviewHasCurrentRoute() && ioTrialCapture!=ioOverviewPreviousTrial &&
+                ioTrialScope==MobileContext()?ioTrialCapture:null;
+        if (changesOnly && (ioOverviewRoundRows==null || !ioOverviewRoundRows.SequenceEqual(IoOverviewChangedRows(capture))))
+            FilterIoOverview();
+        string status="", feedback=changesOnly?"请开始独立 DI 观察，或查看试点／联动的本轮变化。":"";
         if (capture!=null) {
             bool waiting=manualWritePending && capture.Id==lastManualRequestId;
-            string phase=waiting?"等待读回":ioTrialObserving?"正在观察 DI":ioTrialState;
+            bool observing=capture==independentCapture?independentObserving:
+                capture==ioLinkDisplayCapture?ioLinkObserving:ioTrialObserving;
+            string phase=waiting?"等待读回":observing?"正在观察 DI":
+                capture==ioTrialCapture?ioTrialState:capture==ioLinkDisplayCapture?ioLinkObservationState:"观察已结束";
             status=capture.Name+" · "+phase;
-            feedback=capture.FormatChanges(DiLabel);
-            if (feedback.Length==0) feedback=waiting||ioTrialObserving?"尚无 DI 变化":"本轮无 DI 变化";
+            feedback=changesOnly&&capture.Changes.Count>0?"":capture.FormatChanges(DiLabel);
+            if (capture.Changes.Count==0) feedback=waiting||observing?"尚无 DI 变化":"本轮无 DI 变化";
         }
         if (ioOverviewRunState.Text!=status) ioOverviewRunState.Text=status;
         if (ioOverviewFeedback.Text!=feedback) ioOverviewFeedback.Text=feedback;

@@ -478,6 +478,17 @@ public partial class Tool {
   actions.Children.Add(preview);actions.Children.Add(submit);
   deploy=SLButton("编译、传输并核验",()=>{
    if(!deploy.IsEnabled)return;
+   var issue=ProgramUploadPreflight.Find(deployment,loadedTask,loadedModule,editor.Text);
+   if(issue!=null){
+    status.Text="上传前检查 · "+loadedModule+" · "+(issue.Line>0?"第 "+issue.Line+" 行 · ":"")+issue.Message;
+    if(issue.Line>0&&issue.Line<=editor.LineCount){
+     int row=issue.Line-1;
+     editor.ScrollToLine(row);
+     editor.Select(editor.GetCharacterIndexFromLineIndex(row),editor.GetLineLength(row));
+    }
+    PostStandardTeaching(new{kind="program-preflight",message=status.Text,line=issue.Line,text=editor.Text});
+    return;
+   }
    if((cycleRevision.Length>0||testDraft)&&MessageBox.Show(owner(),testDraft?
     "将上传并选中 "+loadedModule+"，之后可单步或运行一次。请先核对当前位置到 A、A 到 B 的路径。":
     "将新建并选中柜内作业 "+loadedModule+"。请确认控制柜已停止，所需 Mech-Mind 通信作业和后台模块已安装。",
@@ -512,6 +523,28 @@ public partial class Tool {
   editor.TextChanged+=(s,e)=>{reviewed=null;diff.Clear();refresh();};
   var executionTimer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(850)};
   string lastExecutionSample="";
+  string lastStopKey="";
+  Action<string,string,Dictionary<string,object>> reportStop=(state,reason,snapshot)=>{
+   if(inline==null)return;
+   var pointer=Json.Value(snapshot,"progpointer") as Dictionary<string,object>;
+   var actual=Json.Value(snapshot,"actual_pose") as Dictionary<string,object>;
+   var stopped=Json.Value(snapshot,"stopped_pose") as Dictionary<string,object>;
+   string moduleName=Json.Str(pointer,"module",loadedModule);
+   int line=(int)Json.Num(pointer,"line",0);
+   string location=pointer==null?"控制柜未返回指针":moduleName+" · 行 "+line+
+    (pointer.ContainsKey("step")?" / 步 "+Json.Num(pointer,"step"):"");
+   string key=controlSession+"|"+state+"|"+reason+"|"+location;
+   if(lastStopKey==key)return;
+   lastStopKey=key;
+   int sourceLine=deployment=="compile"&&readSession==controlSession&&revision.Length>0&&
+    editor.Text==original&&Json.Str(pointer,"module")==loadedModule&&line>0&&line<=editor.LineCount?line:0;
+   var poseValues=Numbers(Json.Value(stopped,"values"));
+   string pose=poseValues.Length>0?Json.Str(stopped,"label")+" · "+
+    String.Join(" / ",poseValues.Select(value=>value.ToString("0.###"))):"";
+   PostStandardTeaching(new{kind="program-stop",module=moduleName,revision,sourceLine,controllerLine=line,
+    pointer=location,state,reason,pose,at=DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+    joints=Json.Value(actual,"joints_deg"),model=Json.Str(actual,"model")});
+  };
   executionTimer.Tick+=(s,e)=>{
    if(inline!=null&&!inline.IsVisible&&(!TeachingPosePolling||StandardTargetAdapter()==EstunProgramAdapter)){traceGap=true;return;}
    refresh();
@@ -547,6 +580,8 @@ public partial class Tool {
      traceGap=true;
      if(inline!=null)StandardTeachingActual(readSession+"|"+loadedTask+"|"+loadedModule,null,true);
      executionStatus.Text=Json.Str(data,"message");
+     if(action=="program_online_execute"||lastExecutionSample.Length>0)
+      reportStop(action=="program_online_execute"?"执行未确认":"状态读回中断",executionStatus.Text,null);
      if(action=="program_online_execute")status.Text=executionStatus.Text;
     }else{
      lastExecutionTime=DateTime.UtcNow;
@@ -583,6 +618,12 @@ public partial class Tool {
        (poseText.Length>0?"\n"+poseText:"");
       alarmSnapshot.Tag=true;
      }
+     if(Json.Bool(execution,"alarm")&&state=="stopped"){
+      string code=Json.Str(execution,"alarm_code");
+      reportStop("报警停位",code.Length>0?"报警码 "+code:"控制器返回报警状态",execution);
+     }else if(Json.Bool(execution,"hold")&&state=="stopped")
+      reportStop("保持暂停","控制器返回保持状态",execution);
+     else lastStopKey="";
      if(!Json.Bool(execution,"alarm"))alarmSnapshot.Tag=null;
      if(action=="program_online_execute")status.Text=Json.Str(execution,"requested")=="release_hold"?
       "已读回确认 PC 保持解除。":"控制器已应答。请核对下方实际执行状态。";

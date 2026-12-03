@@ -8,6 +8,27 @@ public sealed class GzcSurfaceGeometry {
  public readonly Point3D[] Vertices;public readonly int[] Triangles;readonly Vector3D[] normals;readonly double[] areas;readonly Point3D[] centers;
  public GzcSurfaceGeometry(Point3D[] points,int[] triangles){Vertices=points;Triangles=triangles;if(triangles.Length%3!=0)throw new ArgumentException("三角片索引无效。");int count=triangles.Length/3;normals=new Vector3D[count];areas=new double[count];centers=new Point3D[count];for(int i=0;i<count;i++){var a=points[triangles[i*3]];var b=points[triangles[i*3+1]];var c=points[triangles[i*3+2]];var n=Vector3D.CrossProduct(b-a,c-a);double length=n.Length;areas[i]=length/2;if(length>1e-15)n/=length;normals[i]=n;centers[i]=new Point3D((a.X+b.X+c.X)/3,(a.Y+b.Y+c.Y)/3,(a.Z+b.Z+c.Z)/3);}}
  public int FindFace(int a,int b,int c){for(int i=0;i<Triangles.Length;i+=3)if(Triangles[i]==a&&Triangles[i+1]==b&&Triangles[i+2]==c||Triangles[i]==b&&Triangles[i+1]==c&&Triangles[i+2]==a||Triangles[i]==c&&Triangles[i+1]==a&&Triangles[i+2]==b||Triangles[i]==a&&Triangles[i+1]==c&&Triangles[i+2]==b||Triangles[i]==c&&Triangles[i+1]==b&&Triangles[i+2]==a||Triangles[i]==b&&Triangles[i+1]==a&&Triangles[i+2]==c)return i/3;throw new ArgumentException("未找到原始三角片。");}
+ public HashSet<int> ConnectedPart(int seed){
+  if(seed<0||seed>=Triangles.Length/3)throw new ArgumentOutOfRangeException("seed");
+  var atVertex=new List<int>[Vertices.Length];
+  for(int index=0;index<Triangles.Length;index++){
+   int vertex=Triangles[index];
+   if(atVertex[vertex]==null)atVertex[vertex]=new List<int>();
+   atVertex[vertex].Add(index/3);
+  }
+  var faces=new HashSet<int>{seed};var queue=new Queue<int>();queue.Enqueue(seed);
+  while(queue.Count>0){
+   int face=queue.Dequeue();
+   for(int corner=0;corner<3;corner++){
+    int vertex=Triangles[face*3+corner];
+    var adjacent=atVertex[vertex];
+    if(adjacent==null)continue;
+    atVertex[vertex]=null;
+    foreach(int other in adjacent)if(faces.Add(other))queue.Enqueue(other);
+   }
+  }
+  return faces;
+ }
  // Remap a pick on the display mesh to the closest original triangle, never reuse reduced indices.
  public int NearestFace(Point3D p){int best=-1;double score=double.PositiveInfinity;for(int i=0;i<areas.Length;i++){if(areas[i]<1e-16)continue;double d=PointTriangleDistance(p,Vertices[Triangles[i*3]],Vertices[Triangles[i*3+1]],Vertices[Triangles[i*3+2]]);if(d<score){score=d;best=i;}}if(best<0)throw new ArgumentException("模型中没有有效表面。");return best;}
  static double PointTriangleDistance(Point3D p,Point3D a,Point3D b,Point3D c){var ab=b-a;var ac=c-a;var ap=p-a;double d1=Vector3D.DotProduct(ab,ap),d2=Vector3D.DotProduct(ac,ap);if(d1<=0&&d2<=0)return ap.LengthSquared;var bp=p-b;double d3=Vector3D.DotProduct(ab,bp),d4=Vector3D.DotProduct(ac,bp);if(d3>=0&&d4<=d3)return bp.LengthSquared;double vc=d1*d4-d3*d2;if(vc<=0&&d1>=0&&d3<=0)return (p-(a+ab*(d1/(d1-d3)))).LengthSquared;var cp=p-c;double d5=Vector3D.DotProduct(ab,cp),d6=Vector3D.DotProduct(ac,cp);if(d6>=0&&d5<=d6)return cp.LengthSquared;double vb=d5*d2-d1*d6;if(vb<=0&&d2>=0&&d6<=0)return (p-(a+ac*(d2/(d2-d6)))).LengthSquared;double va=d3*d6-d5*d4;if(va<=0&&d4-d3>=0&&d5-d6>=0)return (p-(b+(c-b)*((d4-d3)/(d4-d3+d5-d6)))).LengthSquared;double denom=1/(va+vb+vc);return (p-(a+ab*(vb*denom)+ac*(vc*denom))).LengthSquared;}
