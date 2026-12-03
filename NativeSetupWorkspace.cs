@@ -127,6 +127,7 @@ public partial class Tool {
 
         var devices=ConfigurationSection("设备与辅助设置",deviceRow,1);
         var deviceTools=new WrapPanel();
+        deviceTools.Children.Add(SLButton("工作站初始化",OpenStationSetup,true));
         deviceTools.Children.Add(SLButton("机器人控制",ShowRobotControl));
         deviceTools.Children.Add(SLButton("选择 Vision 工程",SceneChooseSolution));
         deviceTools.Children.Add(SLButton("相机与外参",SceneSettings));

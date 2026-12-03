@@ -47,7 +47,7 @@ public partial class Tool {
   directPlcFields=new StackPanel();var plcLine=new DockPanel();var browse=ActionButton("选择 PLC 配置",()=>{var path=PickFile("AB PLC 配置 (*.json)|*.json");if(path!=null){directConfig.Text=path;ReadDirectPlcIp();}});DockPanel.SetDock(browse,Dock.Right);plcLine.Children.Add(browse);directConfig=new TextBox{Text=I<TextBox>("ConfigPath").Text,MinWidth=220,Margin=new Thickness(0,0,8,8),ToolTip="沿用 AB 配置的标签、长度与心跳；不会改写原配置"};plcLine.Children.Add(directConfig);directPlcFields.Children.Add(plcLine);config.Children.Add(directPlcFields);
   directRobotFields=new StackPanel();var ports=new WrapPanel();ports.Children.Add(Label("读回 UDP"));directReadPort=new TextBox{Text="10040",Width=75,Margin=new Thickness(8,0,18,8)};ports.Children.Add(directReadPort);ports.Children.Add(Label("输出 TCP"));directCommandPort=new TextBox{Text="11000",Width=75,Margin=new Thickness(8,0,18,8)};ports.Children.Add(directCommandPort);directRobotFields.Children.Add(new Expander{Header="连接选项",Content=ports,Margin=new Thickness(0,0,0,8)});config.Children.Add(directRobotFields);
   directHint=Label("");config.Children.Add(directHint);directStatus=Label("未连接");config.Children.Add(directStatus);page.Children.Add(Card(config));
-  var actions=new WrapPanel();directArm=new CheckBox{Content="手动使能",VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(0,0,16,6)};directArm.Click+=(s,e)=>{if(directSyncArm)return;try{directArmPending=true;directPending=true;DirectSend(new{action="manual_enable",enabled=directArm.IsChecked==true,idle_seconds=10});DirectAvailability();}catch(Exception ex){DirectError(ex.Message);}};actions.Children.Add(directArm);
+  var actions=new WrapPanel();directArm=new CheckBox{Content="手动使能",VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(0,0,16,6)};directArm.Click+=(s,e)=>{if(!directSyncArm)SetDirectManual(directArm.IsChecked==true);};actions.Children.Add(directArm);
   directLease=Label("输出已锁定");directLease.Margin=new Thickness(0,6,18,0);actions.Children.Add(directLease);
   directZero=ActionButton("选中 DO 置 0",()=>WriteDirectIo(0));directOne=ActionButton("选中 DO 置 1",()=>WriteDirectIo(1));actions.Children.Add(directZero);actions.Children.Add(directOne);directStop=ActionButton("停止并锁定",()=>{DirectSend(new{action="stop"});directArmed=false;DirectAvailability();});actions.Children.Add(directStop);actions.Children.Add(ActionButton("新一轮观察",ResetDirectObservation));actions.Children.Add(ActionButton("测试记录 / 比较",ShowIoRoundComparison));page.Children.Add(actions);
   var panes=new Grid();
@@ -99,7 +99,16 @@ public partial class Tool {
   var row=directOutputs.SelectedItem as DirectIoRow;bool write=directConnected&&directHealthy&&directArmed&&!directPending&&row!=null&&row.Value.HasValue;directZero.IsEnabled=write&&row.Value!=0;directOne.IsEnabled=write&&row.Value!=1;
  }
  void DirectError(string message){directExplicitObserving=false;FinishDirectRound("连接或输出未确认："+message);directHealthy=false;directArmed=false;directPending=false;directArmPending=false;directRequest="";foreach(var row in directDo.Concat(directDi))row.Unknown();directLease.Text="输出已锁定";directStatus.Text=message;DirectAvailability();}
- void ResetDirectObservation(){directExplicitObserving=true;BeginDirectRound("直连 DI 观察");foreach(var row in directDo.Concat(directDi))row.ResetChanges();directChanges.Clear();CollectionViewSource.GetDefaultView(directDi).Refresh();}
+ void ResetDirectObservation(){directExplicitObserving=true;BeginDirectRound("直连 DI 观察");foreach(var row in directDo.Concat(directDi))row.ResetChanges();directChanges.Clear();RefreshDirectInputView();}
+ void RefreshDirectInputView(){
+  var view=CollectionViewSource.GetDefaultView(directDi);
+  var editing=view as IEditableCollectionView;
+  if(editing==null||(!editing.IsEditingItem&&!editing.IsAddingNew))view.Refresh();
+ }
+ void SetDirectManual(bool enabled){
+  try{directArmPending=true;directPending=true;DirectSend(new{action="manual_enable",enabled,idle_seconds=10});DirectAvailability();}
+  catch(Exception error){DirectError(error.Message);}
+ }
  void WriteDirectIo(int value){WriteDirectIoRow(directOutputs.SelectedItem as DirectIoRow,value);}
  void WriteDirectIoRow(DirectIoRow row,int value){
   RequireApplicationAccess();if(value!=0&&value!=1)throw new InvalidOperationException("DO 目标必须是 0 或 1。");if(row==null||!row.Value.HasValue||!directConnected||!directHealthy||!directArmed||directPending||(DateTime.UtcNow-directLastSample).TotalSeconds>1.5)throw new InvalidOperationException("连接设备并开启手动使能后，选择有有效读回的 DO。");
@@ -117,7 +126,7 @@ public partial class Tool {
     if(rows.Count!=length){rows.Clear();for(int index=0;index<length;index++){string code=kind.ToUpper()+index,name;directNames.TryGetValue(directIdentity+"|"+code,out name);string address=directDevice.SelectedIndex==1?(kind=="do"?"OT":"IN")+(index+1):"位 "+index;rows.Add(new DirectIoRow{Port=index,Code=code,Name=name??"",Address=address});}}
     foreach(var row in rows){int old=row.Value??-1;int value=(int)((bits>>row.Port)&BigInteger.One);if(row.Sample(value)&&kind=="di"){directChanges.Insert(0,DateTime.Now.ToString("HH:mm:ss.fff")+"  "+row.Code+(row.Name.Length>0?" · "+row.Name:"")+"  "+old+" → "+value);while(directChanges.Count>500)directChanges.RemoveAt(directChanges.Count-1);}}
    }
-   SampleDirectRound();RefreshDirectSharedNames();CollectionViewSource.GetDefaultView(directDi).Refresh();
+   SampleDirectRound();RefreshDirectSharedNames();RefreshDirectInputView();
   }
   if(type=="manual_status"){directArmed=Json.Bool(packet,"enabled");if(directArmPending){directPending=false;directArmPending=false;}directLease.Text=directArmed?"手动使能 · "+Math.Ceiling(Json.Num(packet,"remaining"))+" 秒":"输出已锁定";}
   if(type=="manual_write"&&Json.Str(packet,"request_id")==directRequest){directPending=!Json.Bool(packet,"confirmed");if(!directPending)directRequest="";directStatus.Text=message;}
