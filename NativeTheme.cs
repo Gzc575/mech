@@ -77,6 +77,7 @@ public static class GzcTheme {
    if(Application.Current!=null)Application.Current.Resources[e.Key]=e.Brush;
   }
   if(Application.Current==null)return;var resources=Application.Current.Resources;
+  StationSetupAppearance.UpdateResources(resources,dark);
   resources["Gzc.PressOffset"]=motion?1.2:0.0;
   resources["Gzc.MotionEnabled"]=motion;
   resources[SystemColors.WindowBrushKey]=Brush("Background","#FFFFFF");resources[SystemColors.ControlBrushKey]=Brush("Background","#F2F5FA");
@@ -88,7 +89,7 @@ public static class GzcTheme {
   if(element.Name=="GzcAmbientBackdrop"||element.Name.StartsWith("GzcUnifiedWindow"))return;
   foreach(var dp in colorProperties){if(BindingOperations.IsDataBound(element,dp))continue;var local=element.ReadLocalValue(dp) as SolidColorBrush;if(local==null)continue;string role=dp.Name=="Foreground"||dp.Name=="Stroke"||dp.Name=="Fill"?"Foreground":dp.Name=="BorderBrush"?"Border":"Background";var mapped=(SolidColorBrush)Map(role,local);Entry entry;if(originals.TryGetValue(mapped,out entry))element.SetResourceReference(dp,entry.Key);}
   var button=element as Button;if(button!=null)SetButtonGlyph(button);
-  var field=element as Control;if((element is TextBoxBase||element is ComboBox||element is DataGrid)&&field.Background is SolidColorBrush&&!BindingOperations.IsDataBound(field,Control.BackgroundProperty)){var color=SourceColor(field.Background);Map("Field",new SolidColorBrush(color));field.SetResourceReference(Control.BackgroundProperty,Key("Field",color));}
+  var field=element as Control;if((element is TextBoxBase||element is ComboBox||element is DataGrid)&&field.Background is SolidColorBrush&&!BindingOperations.IsDataBound(field,Control.BackgroundProperty)&&!(element.TryFindResource("Gzc.SetupWorkspaceAppearance") is bool)){var color=SourceColor(field.Background);Map("Field",new SolidColorBrush(color));field.SetResourceReference(Control.BackgroundProperty,Key("Field",color));}
   GzcGlass.ApplyElement(element);
  }
  public static void SetButtonGlyph(Button b){

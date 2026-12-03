@@ -60,24 +60,27 @@ public partial class Tool {
             this.tool=tool;
             Window=new Window{Owner=tool.window,Title="MECH-GZC · 工作站初始化",Width=1100,Height=780,MinWidth=680,MinHeight=460,
                 WindowStartupLocation=WindowStartupLocation.CenterOwner,ResizeMode=ResizeMode.CanResize};
+            StationSetupAppearance.Apply(Window);
             Window.SetResourceReference(Control.BackgroundProperty,"Gzc.Background.FFF2F5FA");
             var root=new DockPanel{Margin=new Thickness(20)};
             var heading=tool.SLText("工作站初始化",true);heading.FontSize=22;
             heading.Margin=new Thickness(0,0,0,12);DockPanel.SetDock(heading,Dock.Top);root.Children.Add(heading);
             status=tool.SLText("请选择网卡与设备地址。");status.TextWrapping=TextWrapping.Wrap;
             DockPanel.SetDock(status,Dock.Bottom);root.Children.Add(status);
-            var tabs=new TabControl();
+            var tabs=new TabControl{Name="StationSetupTabs"};
             root.Children.Add(tabs);
             Window.Content=root;
 
             var network=new StackPanel();
             var nic=Bar();
+            StationSetupAppearance.Field(adapters);
             nic.Children.Add(tool.SLText("网卡"));
             nic.Children.Add(adapters);
             nic.Children.Add(tool.SLButton("刷新网卡",RefreshAdapters));
             nic.Children.Add(tool.SLButton("查找可达地址",()=>Run(Scan),true));
             network.Children.Add(tool.SLCard(nic));
             var found=Bar();
+            StationSetupAppearance.Field(reachable);
             found.Children.Add(tool.SLText("可达地址"));
             found.Children.Add(reachable);
             found.Children.Add(tool.SLButton("用作 PLC",()=>PickAddress(plc)));
@@ -86,6 +89,7 @@ public partial class Tool {
 
             endpoints=new StackPanel();
             var entry=new ComboBox{ItemsSource=new[]{"PLC 已有地址","PLC 首次设地址"},SelectedIndex=0,MinWidth=170};
+            StationSetupAppearance.Field(entry);
             var first=Bar();
             first.Children.Add(tool.SLButton("推荐 PLC 地址",Recommend));
             first.Children.Add(tool.SLText("在 PLC 厂商工具写入地址，回到本页检查设备。"));
@@ -110,6 +114,8 @@ public partial class Tool {
             rangeBar=Bar();
             AddField(rangeBar,"端口",port);AddField(rangeBar,"单元号",unit);
             AddField(rangeBar,"起始地址",start);AddField(rangeBar,"数量",count);
+            readInputs.Margin=new Thickness(0,0,14,6);readCoils.Margin=new Thickness(0,0,0,6);
+            readInputs.VerticalAlignment=readCoils.VerticalAlignment=VerticalAlignment.Center;
             rangeBar.Children.Add(readInputs);rangeBar.Children.Add(readCoils);
             signals.Children.Add(tool.SLCard(rangeBar));
             var actions=Bar();
@@ -120,10 +126,12 @@ public partial class Tool {
             actions.Children.Add(tool.SLButton("AB PLC · IO 直连配置",OpenDirectIo));
             signals.Children.Add(actions);
             sampleStatus=tool.SLText("未连接。Modbus TCP 读取 DI 与线圈。");
+            sampleStatus.Margin=new Thickness(1,2,0,10);
             signals.Children.Add(sampleStatus);
             inputGrid=tool.DirectGrid(inputs);
             outputGrid=tool.DirectGrid(outputs);
-            inputGrid.Height=outputGrid.Height=255;
+            StyleTable(inputGrid);StyleTable(outputGrid);
+            inputGrid.Height=outputGrid.Height=218;
             inputGrid.CellEditEnding+=(s,e)=>Window.Dispatcher.BeginInvoke(new Action(SaveDraft));
             outputGrid.CellEditEnding+=(s,e)=>Window.Dispatcher.BeginInvoke(new Action(SaveDraft));
             var grid=new Grid();
@@ -133,10 +141,13 @@ public partial class Tool {
             var inputView=CollectionViewSource.GetDefaultView(inputs);
             inputView.Filter=item=>changed.IsChecked!=true||((DirectIoRow)item).Changes>0;
             changed.Click+=(s,e)=>inputView.Refresh();
-            left.Children.Add(tool.SLText("DI · 离散输入",true));left.Children.Add(changed);left.Children.Add(inputGrid);
-            right.Children.Add(tool.SLText("DO · 线圈读回",true));right.Children.Add(outputGrid);
-            grid.Children.Add(tool.SLCard(left));
-            var rightCard=tool.SLCard(right);Grid.SetColumn(rightCard,1);grid.Children.Add(rightCard);
+            var inputHeading=new DockPanel();
+            DockPanel.SetDock(changed,Dock.Right);
+            inputHeading.Children.Add(changed);inputHeading.Children.Add(tool.SLText("DI · 离散输入",true));
+            left.Children.Add(inputHeading);left.Children.Add(SignalTable(inputGrid,"等待离散输入读回"));
+            right.Children.Add(tool.SLText("DO · 线圈读回",true));right.Children.Add(SignalTable(outputGrid,"等待线圈读回"));
+            var leftCard=tool.SLCard(left);leftCard.Margin=new Thickness(0,0,6,10);grid.Children.Add(leftCard);
+            var rightCard=tool.SLCard(right);rightCard.Margin=new Thickness(6,0,0,10);Grid.SetColumn(rightCard,1);grid.Children.Add(rightCard);
             signals.Children.Add(grid);
             signals.Children.Add(new Expander{Header="DI 连续变化记录",Content=new ListBox{ItemsSource=history,MaxHeight=140},IsExpanded=true});
             tabs.Items.Add(Page("PLC 信号",signals));
@@ -177,18 +188,48 @@ public partial class Tool {
 
         static TextBox Field(string value,double width){return new TextBox{Text=value,Width=width,Margin=new Thickness(4,0,14,6),VerticalContentAlignment=VerticalAlignment.Center};}
         static WrapPanel Bar(){return new WrapPanel{Margin=new Thickness(0,6,0,8)};}
-        void AddField(Panel row,string label,FrameworkElement input){row.Children.Add(tool.SLText(label));row.Children.Add(input);}
-        static TabItem Page(string title,FrameworkElement body){
-            body.Margin=new Thickness(10);
-            return new TabItem{Header=title,Content=new ScrollViewer{Content=body,VerticalScrollBarVisibility=ScrollBarVisibility.Auto}};
+        void AddField(Panel row,string label,Control input){
+            var caption=tool.SLText(label);
+            caption.VerticalAlignment=VerticalAlignment.Center;
+            caption.Margin=new Thickness(0,0,0,6);
+            StationSetupAppearance.Field(input);
+            row.Children.Add(caption);row.Children.Add(input);
         }
-        static DataGrid Table(ObservableCollection<Dictionary<string,object>> rows,params string[] columns){
+        static TabItem Page(string title,FrameworkElement body){
+            body.Margin=new Thickness(0,0,9,0);
+            return new TabItem{Header=title,Content=new ScrollViewer{Content=body,Background=System.Windows.Media.Brushes.Transparent,VerticalScrollBarVisibility=ScrollBarVisibility.Auto}};
+        }
+        DataGrid Table(ObservableCollection<Dictionary<string,object>> rows,params string[] columns){
             var grid=new DataGrid{ItemsSource=rows,AutoGenerateColumns=false,IsReadOnly=true,CanUserAddRows=false,MinHeight=110,MaxHeight=265};
             foreach(string column in columns){
                 var parts=column.Split(':');
                 grid.Columns.Add(new DataGridTextColumn{Header=parts[1],Binding=new Binding("["+parts[0]+"]"),Width=new DataGridLength(1,DataGridLengthUnitType.Star)});
             }
+            StyleTable(grid);
             return grid;
+        }
+        void StyleTable(DataGrid grid){
+            var style=tool.window.TryFindResource(typeof(System.Windows.Controls.Primitives.DataGridColumnHeader)) as Style;
+            StationSetupAppearance.Table(grid,style);
+            foreach(var column in grid.Columns){
+                string name=column.Header as string??"";
+                column.MinWidth=name=="名称"?75:Math.Max(40,15+name.Length*13);
+            }
+        }
+        Grid SignalTable(DataGrid grid,string text){
+            var host=new Grid();
+            host.Children.Add(grid);
+            var empty=tool.SLText(text);
+            empty.IsHitTestVisible=false;
+            empty.HorizontalAlignment=HorizontalAlignment.Center;
+            empty.VerticalAlignment=VerticalAlignment.Center;
+            var style=new Style(typeof(TextBlock));
+            style.Setters.Add(new Setter(UIElement.VisibilityProperty,Visibility.Collapsed));
+            var trigger=new DataTrigger{Binding=new Binding("Items.Count"){Source=grid},Value=0};
+            trigger.Setters.Add(new Setter(UIElement.VisibilityProperty,Visibility.Visible));
+            style.Triggers.Add(trigger);empty.Style=style;
+            host.Children.Add(empty);
+            return host;
         }
         StackPanel BuildAbDirectView(){
             var panel=new StackPanel();
@@ -212,6 +253,7 @@ public partial class Tool {
             plcView.Style=triggerStyle;
             var output=abOutputGrid=tool.DirectGrid(tool.directDo);
             var input=abInputGrid=tool.DirectGrid(tool.directDi);
+            StyleTable(output);StyleTable(input);
             output.Height=input.Height=215;
             output.SelectionChanged+=(s,e)=>tool.directOutputs.SelectedItem=output.SelectedItem;
             input.CellEditEnding+=(s,e)=>Window.Dispatcher.BeginInvoke(new Action(tool.SaveDirectSettings));
