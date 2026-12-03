@@ -1,0 +1,40 @@
+GZC robot-control v1（品牌适配服务开发约定）
+
+此协议不会自动生成厂家驱动。服务需自行调用已核实的控制柜官方接口，不能将软件点动倍率冒充示教器档位。
+连接地址可以带服务路径前缀。仅使用 GET /capabilities、GET /state、POST /commands。
+支持 HTTP Digest 账号认证；客户端不保存密码、不跟随重定向，HTTPS 使用系统正常证书校验。
+不要把控制柜模式切换、程序启动、报警复位或安全回路修改隐含在下列操作中。
+
+GET /capabilities 返回：
+{"protocol":"gzc.robot-control.v1","identity":"设备唯一身份/序列号","brand":"厂家","controller":"柜型/版本","capabilities":{
+ "servo":{"supported":true},
+ "manual_speed":{"supported":true,"kind":"levels","levels":[{"value":"slow","label":"低速"},{"value":"fast","label":"高速"}]},
+ "auto_override":{"supported":true,"kind":"percent","minimum":0,"maximum":100,"step":1,"required_mode":"AUTO"}}}
+不支持的项目使用 {"supported":false,"reason":"原因"}，不得返回假能力。
+示教速度也可使用 {"supported":true,"kind":"numeric","unit":"mm/s","minimum":0,"maximum":250,"step":0.1}。
+该数值必须是控制器原生示教器速度；不能是软件点动参数或自动运行倍率。
+档位原生编码必须是非空字符串且唯一。档位超过 12 项时界面使用滚动列表，仍保留全部编码。
+百分比范围、示教速度范围和步长按实际控制柜能力声明。
+
+GET /state 返回：
+{"identity":"同一设备唯一身份","age_ms":0,"servo":false,"manual_speed":"slow","auto_override":25,"mode":"AUTO","alarm":false,"error":false,"running":false,"remote":true}
+age_ms 为服务距最近一次成功读取实际设备状态的时长，不能按 HTTP 响应时间伪造；超过 2000 ms 时客户端拒绝控制。
+无法读取的状态返回 null，不得用 0、OFF 或目标值冒充实际值。
+servo 为布尔值或 null；levels 示教速度为原生编码，numeric 为原生数值；倍率为百分比。
+identity 应在设备更换后改变，不能只用一个固定通用名称。
+
+POST /commands JSON 请求：
+{"protocol":"gzc.robot-control.v1","identity":"当前设备唯一身份","command_id":"本次唯一UUID","operation":"servo","value":true}
+operation 只能为 servo / manual_speed / auto_override。value 分别为明确布尔值、原生档位编码或原生数值、倍率百分比。
+服务必须核对设备身份、权限、当前控制器模式，且按 command_id 去重，不得重复执行。
+应答：{"identity":"同一设备唯一身份","command_id":"请求的原UUID","accepted":true}
+拒绝时返回 accepted:false 与 reason。
+accepted 仅表示受理；客户端继续 GET /state 核对目标。不会因超时自动重发 POST。
+客户端不调用运动、作业运行、复位或模式强制切换方法。
+
+原生适配参考：
+YRC1000micro Ethernet HW1484452，官方文档入口：
+https://knowledge.motoman.com/hc/en-us/articles/4408154769047-Remote-Operations-with-Yaskawa-Motoman-Robots
+ABB RWS 控制状态与倍率：
+https://developercenter.robotstudio.com/api/rwsApi/panel_ctrlstate_set_page.html
+https://developercenter.robotstudio.com/api/rwsApi/panel_speedratio_set_page.html

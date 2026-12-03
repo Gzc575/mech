@@ -1,0 +1,5 @@
+Source: Yaskawa-Global/motoman_ros2_support_packages, motoman_gp12_support.
+Revision: a77f186048bd3c35fc3bb5142f9d9270dbebe69f
+https://github.com/Yaskawa-Global/motoman_ros2_support_packages/tree/a77f186048bd3c35fc3bb5142f9d9270dbebe69f/motoman_gp12_support
+Upstream package.xml declares BSD-3-Clause and lists its author and maintainers.
+gp12.urdf expands the upstream xacro and references the supplied visual STL meshes.

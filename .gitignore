@@ -1,0 +1,9 @@
+MECH-GZC.exe
+运行环境/
+定位运行环境/
+__pycache__/
+*.pyc
+*.pdb
+*.log
+.env
+.env.*

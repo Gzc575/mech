@@ -1,0 +1,818 @@
+{
+  "schema": "gzc-camera-catalog/v1",
+  "suite": "2.2.0-dev-11-25",
+  "installed_count": 14,
+  "official_gl_count": 10,
+  "models": [
+    {
+      "model": "DEEP V4",
+      "kind": "installed_native",
+      "files": {
+        "dae": "D:\\Software\\Mech-Mind\\Mech-Vision & Mech-Viz-2.2.0-dev-11-20\\Mech-Viz-2.2.0-dev-11-25\\resource\\model_library\\cameras\\DEEP V4\\DEEP V4.dae",
+        "obj": "D:\\Software\\Mech-Mind\\Mech-Vision & Mech-Viz-2.2.0-dev-11-20\\Mech-Viz-2.2.0-dev-11-25\\resource\\model_library\\cameras\\DEEP V4\\DEEP V4.obj"
+      },
+      "hashes": {
+        "dae": "bf89547769b4140beca02ddc51e8708dadcba6cb8151fd75f20510d3397a3882",
+        "obj": "325b40c2d42073b0768af2a395239a737b405800b5c00b27466bfc2148c16fc5"
+      },
+      "unit_meter": 1.0,
+      "up_axis": "Z_UP",
+      "optical_relation_status": "requires_model_specific_evidence",
+      "collision_default": true,
+      "installations": {
+        "1120": {
+          "files": {
+            "dae": "D:\\Software\\Mech-Mind\\Mech-Vision & Mech-Viz-2.2.0-dev-11-20\\Mech-Viz\\resource\\model_library\\cameras\\DEEP V4\\DEEP V4.dae",
+            "obj": "D:\\Software\\Mech-Mind\\Mech-Vision & Mech-Viz-2.2.0-dev-11-20\\Mech-Viz\\resource\\model_library\\cameras\\DEEP V4\\DEEP V4.obj"
+          },
+          "hashes": {
+            "dae": "bf89547769b4140beca02ddc51e8708dadcba6cb8151fd75f20510d3397a3882",
+            "obj": "325b40c2d42073b0768af2a395239a737b405800b5c00b27466bfc2148c16fc5"
+          }
+        },
+        "1125": {
+          "files": {
+            "dae": "D:\\Software\\Mech-Mind\\Mech-Vision & Mech-Viz-2.2.0-dev-11-20\\Mech-Viz-2.2.0-dev-11-25\\resource\\model_library\\cameras\\DEEP V4\\DEEP V4.dae",
+            "obj": "D:\\Software\\Mech-Mind\\Mech-Vision & Mech-Viz-2.2.0-dev-11-20\\Mech-Viz-2.2.0-dev-11-25\\resource\\model_library\\cameras\\DEEP V4\\DEEP V4.obj"
+          },
+          "hashes": {
+            "dae": "bf89547769b4140beca02ddc51e8708dadcba6cb8151fd75f20510d3397a3882",
+            "obj": "325b40c2d42073b0768af2a395239a737b405800b5c00b27466bfc2148c16fc5"
+          }
+        },
+        "2.2.2": {
+          "files": {
+            "dae": "D:\\Software\\Mech-Mind\\Mech-Vision & Mech-Viz-2.2.2\\Mech-Viz\\resource\\model_library\\cameras\\DEEP V4\\DEEP V4.dae",
+            "obj": "D:\\Software\\Mech-Mind\\Mech-Vision & Mech-Viz-2.2.2\\Mech-Viz\\resource\\model_library\\cameras\\DEEP V4\\DEEP V4.obj"
+          },
+          "hashes": {
+            "dae": "bf89547769b4140beca02ddc51e8708dadcba6cb8151fd75f20510d3397a3882",
+            "obj": "325b40c2d42073b0768af2a395239a737b405800b5c00b27466bfc2148c16fc5"
+          }
+        }
+      }
+    },
+    {
+      "model": "DEEP V5",
+      "kind": "installed_native",
+      "files": {
+        "dae": "D:\\Software\\Mech-Mind\\Mech-Vision & Mech-Viz-2.2.0-dev-11-20\\Mech-Viz-2.2.0-dev-11-25\\resource\\model_library\\cameras\\DEEP V5\\DEEP V5.dae",
+        "obj": "D:\\Software\\Mech-Mind\\Mech-Vision & Mech-Viz-2.2.0-dev-11-20\\Mech-Viz-2.2.0-dev-11-25\\resource\\model_library\\cameras\\DEEP V5\\DEEP V5.obj"
+      },
+      "hashes": {
+        "dae": "bf89547769b4140beca02ddc51e8708dadcba6cb8151fd75f20510d3397a3882",
+        "obj": "325b40c2d42073b0768af2a395239a737b405800b5c00b27466bfc2148c16fc5"
+      },
+      "unit_meter": 1.0,
+      "up_axis": "Z_UP",
+      "optical_relation_status": "requires_model_specific_evidence",
+      "collision_default": true,
+      "installations": {
+        "1120": {
+          "files": {
+            "dae": "D:\\Software\\Mech-Mind\\Mech-Vision & Mech-Viz-2.2.0-dev-11-20\\Mech-Viz\\resource\\model_library\\cameras\\DEEP V5\\DEEP V5.dae",
+            "obj": "D:\\Software\\Mech-Mind\\Mech-Vision & Mech-Viz-2.2.0-dev-11-20\\Mech-Viz\\resource\\model_library\\cameras\\DEEP V5\\DEEP V5.obj"
+          },
+          "hashes": {
+            "dae": "bf89547769b4140beca02ddc51e8708dadcba6cb8151fd75f20510d3397a3882",
+            "obj": "325b40c2d42073b0768af2a395239a737b405800b5c00b27466bfc2148c16fc5"
+          }
+        },
+        "1125": {
+          "files": {
+            "dae": "D:\\Software\\Mech-Mind\\Mech-Vision & Mech-Viz-2.2.0-dev-11-20\\Mech-Viz-2.2.0-dev-11-25\\resource\\model_library\\cameras\\DEEP V5\\DEEP V5.dae",
+            "obj": "D:\\Software\\Mech-Mind\\Mech-Vision & Mech-Viz-2.2.0-dev-11-20\\Mech-Viz-2.2.0-dev-11-25\\resource\\model_library\\cameras\\DEEP V5\\DEEP V5.obj"
+          },
+          "hashes": {
+            "dae": "bf89547769b4140beca02ddc51e8708dadcba6cb8151fd75f20510d3397a3882",
+            "obj": "325b40c2d42073b0768af2a395239a737b405800b5c00b27466bfc2148c16fc5"
+          }
+        },
+        "2.2.2": {
+          "files": {
+            "dae": "D:\\Software\\Mech-Mind\\Mech-Vision & Mech-Viz-2.2.2\\Mech-Viz\\resource\\model_library\\cameras\\DEEP V5\\DEEP V5.dae",
+            "obj": "D:\\Software\\Mech-Mind\\Mech-Vision & Mech-Viz-2.2.2\\Mech-Viz\\resource\\model_library\\cameras\\DEEP V5\\DEEP V5.obj"
+          },
+          "hashes": {
+            "dae": "bf89547769b4140beca02ddc51e8708dadcba6cb8151fd75f20510d3397a3882",
+            "obj": "325b40c2d42073b0768af2a395239a737b405800b5c00b27466bfc2148c16fc5"
+          }
+        }
+      }
+    },
+    {
+      "model": "Laser L Enhanced V3S",
+      "kind": "installed_native",
+      "files": {
+        "dae": "D:\\Software\\Mech-Mind\\Mech-Vision & Mech-Viz-2.2.0-dev-11-20\\Mech-Viz-2.2.0-dev-11-25\\resource\\model_library\\cameras\\Laser L Enhanced V3S\\Laser L Enhanced V3S.dae",
+        "obj": "D:\\Software\\Mech-Mind\\Mech-Vision & Mech-Viz-2.2.0-dev-11-20\\Mech-Viz-2.2.0-dev-11-25\\resource\\model_library\\cameras\\Laser L Enhanced V3S\\Laser L Enhanced V3S.obj"
+      },
+      "hashes": {
+        "dae": "2701ba0108327617e02bb575aa66b50018ea5a18ce3a5dab5292aae5be775a29",
+        "obj": "e3dc3b31716c9d4c56b30587d80f6fe1a8c019ebb5539332e58c92983592e8ae"
+      },
+      "unit_meter": 1.0,
+      "up_axis": "Z_UP",
+      "optical_relation_status": "requires_model_specific_evidence",
+      "collision_default": true,
+      "installations": {
+        "1120": {
+          "files": {
+            "dae": "D:\\Software\\Mech-Mind\\Mech-Vision & Mech-Viz-2.2.0-dev-11-20\\Mech-Viz\\resource\\model_library\\cameras\\Laser L Enhanced V3S\\Laser L Enhanced V3S.dae",
+            "obj": "D:\\Software\\Mech-Mind\\Mech-Vision & Mech-Viz-2.2.0-dev-11-20\\Mech-Viz\\resource\\model_library\\cameras\\Laser L Enhanced V3S\\Laser L Enhanced V3S.obj"
+          },
+          "hashes": {
+            "dae": "2701ba0108327617e02bb575aa66b50018ea5a18ce3a5dab5292aae5be775a29",
+            "obj": "e3dc3b31716c9d4c56b30587d80f6fe1a8c019ebb5539332e58c92983592e8ae"
+          }
+        },
+        "1125": {
+          "files": {
+            "dae": "D:\\Software\\Mech-Mind\\Mech-Vision & Mech-Viz-2.2.0-dev-11-20\\Mech-Viz-2.2.0-dev-11-25\\resource\\model_library\\cameras\\Laser L Enhanced V3S\\Laser L Enhanced V3S.dae",
+            "obj": "D:\\Software\\Mech-Mind\\Mech-Vision & Mech-Viz-2.2.0-dev-11-20\\Mech-Viz-2.2.0-dev-11-25\\resource\\model_library\\cameras\\Laser L Enhanced V3S\\Laser L Enhanced V3S.obj"
+          },
+          "hashes": {
+            "dae": "2701ba0108327617e02bb575aa66b50018ea5a18ce3a5dab5292aae5be775a29",
+            "obj": "e3dc3b31716c9d4c56b30587d80f6fe1a8c019ebb5539332e58c92983592e8ae"
+          }
+        },
+        "2.2.2": {
+          "files": {
+            "dae": "D:\\Software\\Mech-Mind\\Mech-Vision & Mech-Viz-2.2.2\\Mech-Viz\\resource\\model_library\\cameras\\Laser L Enhanced V3S\\Laser L Enhanced V3S.dae",
+            "obj": "D:\\Software\\Mech-Mind\\Mech-Vision & Mech-Viz-2.2.2\\Mech-Viz\\resource\\model_library\\cameras\\Laser L Enhanced V3S\\Laser L Enhanced V3S.obj"
+          },
+          "hashes": {
+            "dae": "2701ba0108327617e02bb575aa66b50018ea5a18ce3a5dab5292aae5be775a29",
+            "obj": "e3dc3b31716c9d4c56b30587d80f6fe1a8c019ebb5539332e58c92983592e8ae"
+          }
+        }
+      }
+    },
+    {
+      "model": "LSR L",
+      "kind": "installed_native",
+      "files": {
+        "dae": "D:\\Software\\Mech-Mind\\Mech-Vision & Mech-Viz-2.2.0-dev-11-20\\Mech-Viz-2.2.0-dev-11-25\\resource\\model_library\\cameras\\LSR L\\LSR L.dae",
+        "obj": "D:\\Software\\Mech-Mind\\Mech-Vision & Mech-Viz-2.2.0-dev-11-20\\Mech-Viz-2.2.0-dev-11-25\\resource\\model_library\\cameras\\LSR L\\LSR L.obj"
+      },
+      "hashes": {
+        "dae": "2701ba0108327617e02bb575aa66b50018ea5a18ce3a5dab5292aae5be775a29",
+        "obj": "e3dc3b31716c9d4c56b30587d80f6fe1a8c019ebb5539332e58c92983592e8ae"
+      },
+      "unit_meter": 1.0,
+      "up_axis": "Z_UP",
+      "optical_relation_status": "requires_model_specific_evidence",
+      "collision_default": true,
+      "installations": {
+        "1120": {
+          "files": {
+            "dae": "D:\\Software\\Mech-Mind\\Mech-Vision & Mech-Viz-2.2.0-dev-11-20\\Mech-Viz\\resource\\model_library\\cameras\\LSR L\\LSR L.dae",
+            "obj": "D:\\Software\\Mech-Mind\\Mech-Vision & Mech-Viz-2.2.0-dev-11-20\\Mech-Viz\\resource\\model_library\\cameras\\LSR L\\LSR L.obj"
+          },
+          "hashes": {
+            "dae": "2701ba0108327617e02bb575aa66b50018ea5a18ce3a5dab5292aae5be775a29",
+            "obj": "e3dc3b31716c9d4c56b30587d80f6fe1a8c019ebb5539332e58c92983592e8ae"
+          }
+        },
+        "1125": {
+          "files": {
+            "dae": "D:\\Software\\Mech-Mind\\Mech-Vision & Mech-Viz-2.2.0-dev-11-20\\Mech-Viz-2.2.0-dev-11-25\\resource\\model_library\\cameras\\LSR L\\LSR L.dae",
+            "obj": "D:\\Software\\Mech-Mind\\Mech-Vision & Mech-Viz-2.2.0-dev-11-20\\Mech-Viz-2.2.0-dev-11-25\\resource\\model_library\\cameras\\LSR L\\LSR L.obj"
+          },
+          "hashes": {
+            "dae": "2701ba0108327617e02bb575aa66b50018ea5a18ce3a5dab5292aae5be775a29",
+            "obj": "e3dc3b31716c9d4c56b30587d80f6fe1a8c019ebb5539332e58c92983592e8ae"
+          }
+        },
+        "2.2.2": {
+          "files": {
+            "dae": "D:\\Software\\Mech-Mind\\Mech-Vision & Mech-Viz-2.2.2\\Mech-Viz\\resource\\model_library\\cameras\\LSR L\\LSR L.dae",
+            "obj": "D:\\Software\\Mech-Mind\\Mech-Vision & Mech-Viz-2.2.2\\Mech-Viz\\resource\\model_library\\cameras\\LSR L\\LSR L.obj"
+          },
+          "hashes": {
+            "dae": "2701ba0108327617e02bb575aa66b50018ea5a18ce3a5dab5292aae5be775a29",
+            "obj": "e3dc3b31716c9d4c56b30587d80f6fe1a8c019ebb5539332e58c92983592e8ae"
+          }
+        }
+      }
+    },
+    {
+      "model": "LSR S",
+      "kind": "installed_native",
+      "files": {
+        "dae": "D:\\Software\\Mech-Mind\\Mech-Vision & Mech-Viz-2.2.0-dev-11-20\\Mech-Viz-2.2.0-dev-11-25\\resource\\model_library\\cameras\\LSR S\\LSR S.dae",
+        "obj": "D:\\Software\\Mech-Mind\\Mech-Vision & Mech-Viz-2.2.0-dev-11-20\\Mech-Viz-2.2.0-dev-11-25\\resource\\model_library\\cameras\\LSR S\\LSR S.obj"
+      },
+      "hashes": {
+        "dae": "d4ffbee56b6f36f7c423e0e661b90b8c1eb3814d8099a8e84227ea058e0ed2e0",
+        "obj": "aac7399125ee26fbfb945a540f6994b54719e284868fd838ac527a9bdefbdb3a"
+      },
+      "unit_meter": 1.0,
+      "up_axis": "Z_UP",
+      "optical_relation_status": "requires_model_specific_evidence",
+      "collision_default": true,
+      "installations": {
+        "1120": {
+          "files": {
+            "dae": "D:\\Software\\Mech-Mind\\Mech-Vision & Mech-Viz-2.2.0-dev-11-20\\Mech-Viz\\resource\\model_library\\cameras\\LSR S\\LSR S.dae",
+            "obj": "D:\\Software\\Mech-Mind\\Mech-Vision & Mech-Viz-2.2.0-dev-11-20\\Mech-Viz\\resource\\model_library\\cameras\\LSR S\\LSR S.obj"
+          },
+          "hashes": {
+            "dae": "d4ffbee56b6f36f7c423e0e661b90b8c1eb3814d8099a8e84227ea058e0ed2e0",
+            "obj": "aac7399125ee26fbfb945a540f6994b54719e284868fd838ac527a9bdefbdb3a"
+          }
+        },
+        "1125": {
+          "files": {
+            "dae": "D:\\Software\\Mech-Mind\\Mech-Vision & Mech-Viz-2.2.0-dev-11-20\\Mech-Viz-2.2.0-dev-11-25\\resource\\model_library\\cameras\\LSR S\\LSR S.dae",
+            "obj": "D:\\Software\\Mech-Mind\\Mech-Vision & Mech-Viz-2.2.0-dev-11-20\\Mech-Viz-2.2.0-dev-11-25\\resource\\model_library\\cameras\\LSR S\\LSR S.obj"
+          },
+          "hashes": {
+            "dae": "d4ffbee56b6f36f7c423e0e661b90b8c1eb3814d8099a8e84227ea058e0ed2e0",
+            "obj": "aac7399125ee26fbfb945a540f6994b54719e284868fd838ac527a9bdefbdb3a"
+          }
+        },
+        "2.2.2": {
+          "files": {
+            "dae": "D:\\Software\\Mech-Mind\\Mech-Vision & Mech-Viz-2.2.2\\Mech-Viz\\resource\\model_library\\cameras\\LSR S\\LSR S.dae",
+            "obj": "D:\\Software\\Mech-Mind\\Mech-Vision & Mech-Viz-2.2.2\\Mech-Viz\\resource\\model_library\\cameras\\LSR S\\LSR S.obj"
+          },
+          "hashes": {
+            "dae": "d4ffbee56b6f36f7c423e0e661b90b8c1eb3814d8099a8e84227ea058e0ed2e0",
+            "obj": "aac7399125ee26fbfb945a540f6994b54719e284868fd838ac527a9bdefbdb3a"
+          }
+        }
+      }
+    },
+    {
+      "model": "LSR XL",
+      "kind": "installed_native",
+      "files": {
+        "dae": "D:\\Software\\Mech-Mind\\Mech-Vision & Mech-Viz-2.2.0-dev-11-20\\Mech-Viz-2.2.0-dev-11-25\\resource\\model_library\\cameras\\LSR XL\\LSR XL.dae",
+        "obj": "D:\\Software\\Mech-Mind\\Mech-Vision & Mech-Viz-2.2.0-dev-11-20\\Mech-Viz-2.2.0-dev-11-25\\resource\\model_library\\cameras\\LSR XL\\LSR XL.obj"
+      },
+      "hashes": {
+        "dae": "33b60470b139f758a22a7b105617e175482238c1530cb2de585bf58210cdc3c3",
+        "obj": "bda1797c3057bc243434970d856efbbb260ce9cd6845d4143ef475da580dd0e3"
+      },
+      "unit_meter": 1.0,
+      "up_axis": "Z_UP",
+      "optical_relation_status": "requires_model_specific_evidence",
+      "collision_default": true,
+      "installations": {
+        "1120": {
+          "files": {
+            "dae": "D:\\Software\\Mech-Mind\\Mech-Vision & Mech-Viz-2.2.0-dev-11-20\\Mech-Viz\\resource\\model_library\\cameras\\LSR XL\\LSR XL.dae",
+            "obj": "D:\\Software\\Mech-Mind\\Mech-Vision & Mech-Viz-2.2.0-dev-11-20\\Mech-Viz\\resource\\model_library\\cameras\\LSR XL\\LSR XL.obj"
+          },
+          "hashes": {
+            "dae": "33b60470b139f758a22a7b105617e175482238c1530cb2de585bf58210cdc3c3",
+            "obj": "bda1797c3057bc243434970d856efbbb260ce9cd6845d4143ef475da580dd0e3"
+          }
+        },
+        "1125": {
+          "files": {
+            "dae": "D:\\Software\\Mech-Mind\\Mech-Vision & Mech-Viz-2.2.0-dev-11-20\\Mech-Viz-2.2.0-dev-11-25\\resource\\model_library\\cameras\\LSR XL\\LSR XL.dae",
+            "obj": "D:\\Software\\Mech-Mind\\Mech-Vision & Mech-Viz-2.2.0-dev-11-20\\Mech-Viz-2.2.0-dev-11-25\\resource\\model_library\\cameras\\LSR XL\\LSR XL.obj"
+          },
+          "hashes": {
+            "dae": "33b60470b139f758a22a7b105617e175482238c1530cb2de585bf58210cdc3c3",
+            "obj": "bda1797c3057bc243434970d856efbbb260ce9cd6845d4143ef475da580dd0e3"
+          }
+        },
+        "2.2.2": {
+          "files": {
+            "dae": "D:\\Software\\Mech-Mind\\Mech-Vision & Mech-Viz-2.2.2\\Mech-Viz\\resource\\model_library\\cameras\\LSR XL\\LSR XL.dae",
+            "obj": "D:\\Software\\Mech-Mind\\Mech-Vision & Mech-Viz-2.2.2\\Mech-Viz\\resource\\model_library\\cameras\\LSR XL\\LSR XL.obj"
+          },
+          "hashes": {
+            "dae": "33b60470b139f758a22a7b105617e175482238c1530cb2de585bf58210cdc3c3",
+            "obj": "bda1797c3057bc243434970d856efbbb260ce9cd6845d4143ef475da580dd0e3"
+          }
+        }
+      }
+    },
+    {
+      "model": "NANO ULTRA",
+      "kind": "installed_native",
+      "files": {
+        "dae": "D:\\Software\\Mech-Mind\\Mech-Vision & Mech-Viz-2.2.0-dev-11-20\\Mech-Viz-2.2.0-dev-11-25\\resource\\model_library\\cameras\\NANO ULTRA\\NANO ULTRA.dae",
+        "obj": "D:\\Software\\Mech-Mind\\Mech-Vision & Mech-Viz-2.2.0-dev-11-20\\Mech-Viz-2.2.0-dev-11-25\\resource\\model_library\\cameras\\NANO ULTRA\\NANO ULTRA.obj"
+      },
+      "hashes": {
+        "dae": "82c3a74d4ff5a41ca3ee0eb419d8830d2f39bc35f1408d5cd111e471e23cdea5",
+        "obj": "197cb3dbfa6fde0dc5f7f3c173179bb3910a90a478bb7f47290c0b4767195b6e"
+      },
+      "unit_meter": 1.0,
+      "up_axis": "Z_UP",
+      "optical_relation_status": "requires_model_specific_evidence",
+      "collision_default": true,
+      "installations": {
+        "1120": {
+          "files": {
+            "dae": "D:\\Software\\Mech-Mind\\Mech-Vision & Mech-Viz-2.2.0-dev-11-20\\Mech-Viz\\resource\\model_library\\cameras\\NANO ULTRA\\NANO ULTRA.dae",
+            "obj": "D:\\Software\\Mech-Mind\\Mech-Vision & Mech-Viz-2.2.0-dev-11-20\\Mech-Viz\\resource\\model_library\\cameras\\NANO ULTRA\\NANO ULTRA.obj"
+          },
+          "hashes": {
+            "dae": "82c3a74d4ff5a41ca3ee0eb419d8830d2f39bc35f1408d5cd111e471e23cdea5",
+            "obj": "197cb3dbfa6fde0dc5f7f3c173179bb3910a90a478bb7f47290c0b4767195b6e"
+          }
+        },
+        "1125": {
+          "files": {
+            "dae": "D:\\Software\\Mech-Mind\\Mech-Vision & Mech-Viz-2.2.0-dev-11-20\\Mech-Viz-2.2.0-dev-11-25\\resource\\model_library\\cameras\\NANO ULTRA\\NANO ULTRA.dae",
+            "obj": "D:\\Software\\Mech-Mind\\Mech-Vision & Mech-Viz-2.2.0-dev-11-20\\Mech-Viz-2.2.0-dev-11-25\\resource\\model_library\\cameras\\NANO ULTRA\\NANO ULTRA.obj"
+          },
+          "hashes": {
+            "dae": "82c3a74d4ff5a41ca3ee0eb419d8830d2f39bc35f1408d5cd111e471e23cdea5",
+            "obj": "197cb3dbfa6fde0dc5f7f3c173179bb3910a90a478bb7f47290c0b4767195b6e"
+          }
+        },
+        "2.2.2": {
+          "files": {
+            "dae": "D:\\Software\\Mech-Mind\\Mech-Vision & Mech-Viz-2.2.2\\Mech-Viz\\resource\\model_library\\cameras\\NANO ULTRA\\NANO ULTRA.dae",
+            "obj": "D:\\Software\\Mech-Mind\\Mech-Vision & Mech-Viz-2.2.2\\Mech-Viz\\resource\\model_library\\cameras\\NANO ULTRA\\NANO ULTRA.obj"
+          },
+          "hashes": {
+            "dae": "82c3a74d4ff5a41ca3ee0eb419d8830d2f39bc35f1408d5cd111e471e23cdea5",
+            "obj": "197cb3dbfa6fde0dc5f7f3c173179bb3910a90a478bb7f47290c0b4767195b6e"
+          }
+        }
+      }
+    },
+    {
+      "model": "NANO V4",
+      "kind": "installed_native",
+      "files": {
+        "dae": "D:\\Software\\Mech-Mind\\Mech-Vision & Mech-Viz-2.2.0-dev-11-20\\Mech-Viz-2.2.0-dev-11-25\\resource\\model_library\\cameras\\NANO V4\\NANO V4.dae",
+        "obj": "D:\\Software\\Mech-Mind\\Mech-Vision & Mech-Viz-2.2.0-dev-11-20\\Mech-Viz-2.2.0-dev-11-25\\resource\\model_library\\cameras\\NANO V4\\NANO V4.obj"
+      },
+      "hashes": {
+        "dae": "cae9dd5df25704072cfb2f38f47d9cfd6b9f5a9833573e16c184b38162c3a397",
+        "obj": "2c7f455156c37f3ba0ee820db602c43619cb76742798254caf9ee07738c1fac9"
+      },
+      "unit_meter": 1.0,
+      "up_axis": "Z_UP",
+      "optical_relation_status": "requires_model_specific_evidence",
+      "collision_default": true,
+      "installations": {
+        "1120": {
+          "files": {
+            "dae": "D:\\Software\\Mech-Mind\\Mech-Vision & Mech-Viz-2.2.0-dev-11-20\\Mech-Viz\\resource\\model_library\\cameras\\NANO V4\\NANO V4.dae",
+            "obj": "D:\\Software\\Mech-Mind\\Mech-Vision & Mech-Viz-2.2.0-dev-11-20\\Mech-Viz\\resource\\model_library\\cameras\\NANO V4\\NANO V4.obj"
+          },
+          "hashes": {
+            "dae": "cae9dd5df25704072cfb2f38f47d9cfd6b9f5a9833573e16c184b38162c3a397",
+            "obj": "2c7f455156c37f3ba0ee820db602c43619cb76742798254caf9ee07738c1fac9"
+          }
+        },
+        "1125": {
+          "files": {
+            "dae": "D:\\Software\\Mech-Mind\\Mech-Vision & Mech-Viz-2.2.0-dev-11-20\\Mech-Viz-2.2.0-dev-11-25\\resource\\model_library\\cameras\\NANO V4\\NANO V4.dae",
+            "obj": "D:\\Software\\Mech-Mind\\Mech-Vision & Mech-Viz-2.2.0-dev-11-20\\Mech-Viz-2.2.0-dev-11-25\\resource\\model_library\\cameras\\NANO V4\\NANO V4.obj"
+          },
+          "hashes": {
+            "dae": "cae9dd5df25704072cfb2f38f47d9cfd6b9f5a9833573e16c184b38162c3a397",
+            "obj": "2c7f455156c37f3ba0ee820db602c43619cb76742798254caf9ee07738c1fac9"
+          }
+        },
+        "2.2.2": {
+          "files": {
+            "dae": "D:\\Software\\Mech-Mind\\Mech-Vision & Mech-Viz-2.2.2\\Mech-Viz\\resource\\model_library\\cameras\\NANO V4\\NANO V4.dae",
+            "obj": "D:\\Software\\Mech-Mind\\Mech-Vision & Mech-Viz-2.2.2\\Mech-Viz\\resource\\model_library\\cameras\\NANO V4\\NANO V4.obj"
+          },
+          "hashes": {
+            "dae": "cae9dd5df25704072cfb2f38f47d9cfd6b9f5a9833573e16c184b38162c3a397",
+            "obj": "2c7f455156c37f3ba0ee820db602c43619cb76742798254caf9ee07738c1fac9"
+          }
+        }
+      }
+    },
+    {
+      "model": "PRO M",
+      "kind": "installed_native",
+      "files": {
+        "dae": "D:\\Software\\Mech-Mind\\Mech-Vision & Mech-Viz-2.2.0-dev-11-20\\Mech-Viz-2.2.0-dev-11-25\\resource\\model_library\\cameras\\PRO M\\PRO M.dae",
+        "obj": "D:\\Software\\Mech-Mind\\Mech-Vision & Mech-Viz-2.2.0-dev-11-20\\Mech-Viz-2.2.0-dev-11-25\\resource\\model_library\\cameras\\PRO M\\PRO M.obj"
+      },
+      "hashes": {
+        "dae": "2b178df2cf3c51a5bde7d5eaeb00870edf794a52935e9dd737bfb6fb2b18775f",
+        "obj": "85b08a5a93421f0bb69f5f5fa603cb453c1b8d4838d7335244ca9f75953ec990"
+      },
+      "unit_meter": 1.0,
+      "up_axis": "Z_UP",
+      "optical_relation_status": "requires_model_specific_evidence",
+      "collision_default": true,
+      "installations": {
+        "1120": {
+          "files": {
+            "dae": "D:\\Software\\Mech-Mind\\Mech-Vision & Mech-Viz-2.2.0-dev-11-20\\Mech-Viz\\resource\\model_library\\cameras\\PRO M\\PRO M.dae",
+            "obj": "D:\\Software\\Mech-Mind\\Mech-Vision & Mech-Viz-2.2.0-dev-11-20\\Mech-Viz\\resource\\model_library\\cameras\\PRO M\\PRO M.obj"
+          },
+          "hashes": {
+            "dae": "2b178df2cf3c51a5bde7d5eaeb00870edf794a52935e9dd737bfb6fb2b18775f",
+            "obj": "85b08a5a93421f0bb69f5f5fa603cb453c1b8d4838d7335244ca9f75953ec990"
+          }
+        },
+        "1125": {
+          "files": {
+            "dae": "D:\\Software\\Mech-Mind\\Mech-Vision & Mech-Viz-2.2.0-dev-11-20\\Mech-Viz-2.2.0-dev-11-25\\resource\\model_library\\cameras\\PRO M\\PRO M.dae",
+            "obj": "D:\\Software\\Mech-Mind\\Mech-Vision & Mech-Viz-2.2.0-dev-11-20\\Mech-Viz-2.2.0-dev-11-25\\resource\\model_library\\cameras\\PRO M\\PRO M.obj"
+          },
+          "hashes": {
+            "dae": "2b178df2cf3c51a5bde7d5eaeb00870edf794a52935e9dd737bfb6fb2b18775f",
+            "obj": "85b08a5a93421f0bb69f5f5fa603cb453c1b8d4838d7335244ca9f75953ec990"
+          }
+        },
+        "2.2.2": {
+          "files": {
+            "dae": "D:\\Software\\Mech-Mind\\Mech-Vision & Mech-Viz-2.2.2\\Mech-Viz\\resource\\model_library\\cameras\\PRO M\\PRO M.dae",
+            "obj": "D:\\Software\\Mech-Mind\\Mech-Vision & Mech-Viz-2.2.2\\Mech-Viz\\resource\\model_library\\cameras\\PRO M\\PRO M.obj"
+          },
+          "hashes": {
+            "dae": "2b178df2cf3c51a5bde7d5eaeb00870edf794a52935e9dd737bfb6fb2b18775f",
+            "obj": "85b08a5a93421f0bb69f5f5fa603cb453c1b8d4838d7335244ca9f75953ec990"
+          }
+        }
+      }
+    },
+    {
+      "model": "PRO S",
+      "kind": "installed_native",
+      "files": {
+        "dae": "D:\\Software\\Mech-Mind\\Mech-Vision & Mech-Viz-2.2.0-dev-11-20\\Mech-Viz-2.2.0-dev-11-25\\resource\\model_library\\cameras\\PRO S\\PRO S.dae",
+        "obj": "D:\\Software\\Mech-Mind\\Mech-Vision & Mech-Viz-2.2.0-dev-11-20\\Mech-Viz-2.2.0-dev-11-25\\resource\\model_library\\cameras\\PRO S\\PRO S.obj"
+      },
+      "hashes": {
+        "dae": "1c60f2d8683512d24da52148942b266115079ef9a6334938ac911843f936d39d",
+        "obj": "c8292bb9734199a7e70dd851e8f24fe2e55ba797393ac7d6ce6b83f68d50e4df"
+      },
+      "unit_meter": 1.0,
+      "up_axis": "Z_UP",
+      "optical_relation_status": "requires_model_specific_evidence",
+      "collision_default": true,
+      "installations": {
+        "1120": {
+          "files": {
+            "dae": "D:\\Software\\Mech-Mind\\Mech-Vision & Mech-Viz-2.2.0-dev-11-20\\Mech-Viz\\resource\\model_library\\cameras\\PRO S\\PRO S.dae",
+            "obj": "D:\\Software\\Mech-Mind\\Mech-Vision & Mech-Viz-2.2.0-dev-11-20\\Mech-Viz\\resource\\model_library\\cameras\\PRO S\\PRO S.obj"
+          },
+          "hashes": {
+            "dae": "1c60f2d8683512d24da52148942b266115079ef9a6334938ac911843f936d39d",
+            "obj": "c8292bb9734199a7e70dd851e8f24fe2e55ba797393ac7d6ce6b83f68d50e4df"
+          }
+        },
+        "1125": {
+          "files": {
+            "dae": "D:\\Software\\Mech-Mind\\Mech-Vision & Mech-Viz-2.2.0-dev-11-20\\Mech-Viz-2.2.0-dev-11-25\\resource\\model_library\\cameras\\PRO S\\PRO S.dae",
+            "obj": "D:\\Software\\Mech-Mind\\Mech-Vision & Mech-Viz-2.2.0-dev-11-20\\Mech-Viz-2.2.0-dev-11-25\\resource\\model_library\\cameras\\PRO S\\PRO S.obj"
+          },
+          "hashes": {
+            "dae": "1c60f2d8683512d24da52148942b266115079ef9a6334938ac911843f936d39d",
+            "obj": "c8292bb9734199a7e70dd851e8f24fe2e55ba797393ac7d6ce6b83f68d50e4df"
+          }
+        },
+        "2.2.2": {
+          "files": {
+            "dae": "D:\\Software\\Mech-Mind\\Mech-Vision & Mech-Viz-2.2.2\\Mech-Viz\\resource\\model_library\\cameras\\PRO S\\PRO S.dae",
+            "obj": "D:\\Software\\Mech-Mind\\Mech-Vision & Mech-Viz-2.2.2\\Mech-Viz\\resource\\model_library\\cameras\\PRO S\\PRO S.obj"
+          },
+          "hashes": {
+            "dae": "1c60f2d8683512d24da52148942b266115079ef9a6334938ac911843f936d39d",
+            "obj": "c8292bb9734199a7e70dd851e8f24fe2e55ba797393ac7d6ce6b83f68d50e4df"
+          }
+        }
+      }
+    },
+    {
+      "model": "PRO XS(X3)",
+      "kind": "installed_native",
+      "files": {
+        "dae": "D:\\Software\\Mech-Mind\\Mech-Vision & Mech-Viz-2.2.0-dev-11-20\\Mech-Viz-2.2.0-dev-11-25\\resource\\model_library\\cameras\\PRO XS(X3)\\PRO XS(X3).dae",
+        "obj": "D:\\Software\\Mech-Mind\\Mech-Vision & Mech-Viz-2.2.0-dev-11-20\\Mech-Viz-2.2.0-dev-11-25\\resource\\model_library\\cameras\\PRO XS(X3)\\PRO XS(X3).obj"
+      },
+      "hashes": {
+        "dae": "a64cd5e41091bb87a002079b8b2156728650cdea7c25ada334f96d43e54bdbb1",
+        "obj": "3b202ea136ed017bed13f3163bde166f2db190cbcb56616de46f0d5175f29e53"
+      },
+      "unit_meter": 1.0,
+      "up_axis": "Z_UP",
+      "optical_relation_status": "requires_model_specific_evidence",
+      "collision_default": true,
+      "installations": {
+        "1120": {
+          "files": {
+            "dae": "D:\\Software\\Mech-Mind\\Mech-Vision & Mech-Viz-2.2.0-dev-11-20\\Mech-Viz\\resource\\model_library\\cameras\\PRO XS(X3)\\PRO XS(X3).dae",
+            "obj": "D:\\Software\\Mech-Mind\\Mech-Vision & Mech-Viz-2.2.0-dev-11-20\\Mech-Viz\\resource\\model_library\\cameras\\PRO XS(X3)\\PRO XS(X3).obj"
+          },
+          "hashes": {
+            "dae": "a64cd5e41091bb87a002079b8b2156728650cdea7c25ada334f96d43e54bdbb1",
+            "obj": "3b202ea136ed017bed13f3163bde166f2db190cbcb56616de46f0d5175f29e53"
+          }
+        },
+        "1125": {
+          "files": {
+            "dae": "D:\\Software\\Mech-Mind\\Mech-Vision & Mech-Viz-2.2.0-dev-11-20\\Mech-Viz-2.2.0-dev-11-25\\resource\\model_library\\cameras\\PRO XS(X3)\\PRO XS(X3).dae",
+            "obj": "D:\\Software\\Mech-Mind\\Mech-Vision & Mech-Viz-2.2.0-dev-11-20\\Mech-Viz-2.2.0-dev-11-25\\resource\\model_library\\cameras\\PRO XS(X3)\\PRO XS(X3).obj"
+          },
+          "hashes": {
+            "dae": "a64cd5e41091bb87a002079b8b2156728650cdea7c25ada334f96d43e54bdbb1",
+            "obj": "3b202ea136ed017bed13f3163bde166f2db190cbcb56616de46f0d5175f29e53"
+          }
+        },
+        "2.2.2": {
+          "files": {
+            "dae": "D:\\Software\\Mech-Mind\\Mech-Vision & Mech-Viz-2.2.2\\Mech-Viz\\resource\\model_library\\cameras\\PRO XS(X3)\\PRO XS(X3).dae",
+            "obj": "D:\\Software\\Mech-Mind\\Mech-Vision & Mech-Viz-2.2.2\\Mech-Viz\\resource\\model_library\\cameras\\PRO XS(X3)\\PRO XS(X3).obj"
+          },
+          "hashes": {
+            "dae": "a64cd5e41091bb87a002079b8b2156728650cdea7c25ada334f96d43e54bdbb1",
+            "obj": "3b202ea136ed017bed13f3163bde166f2db190cbcb56616de46f0d5175f29e53"
+          }
+        }
+      }
+    },
+    {
+      "model": "UHP-140",
+      "kind": "installed_native",
+      "files": {
+        "dae": "D:\\Software\\Mech-Mind\\Mech-Vision & Mech-Viz-2.2.0-dev-11-20\\Mech-Viz-2.2.0-dev-11-25\\resource\\model_library\\cameras\\UHP-140\\UHP-140.dae",
+        "obj": "D:\\Software\\Mech-Mind\\Mech-Vision & Mech-Viz-2.2.0-dev-11-20\\Mech-Viz-2.2.0-dev-11-25\\resource\\model_library\\cameras\\UHP-140\\UHP-140.obj"
+      },
+      "hashes": {
+        "dae": "c2c4d56e80952fc13fd6707cd38b2f895352ff9ba8923285a123f6da3452706b",
+        "obj": "c481a342afd1ec3a0e49fe99111ebbc5532fcc05effe785a78f9cd927e7afeb0"
+      },
+      "unit_meter": 1.0,
+      "up_axis": "Z_UP",
+      "optical_relation_status": "requires_model_specific_evidence",
+      "collision_default": true,
+      "installations": {
+        "1120": {
+          "files": {
+            "dae": "D:\\Software\\Mech-Mind\\Mech-Vision & Mech-Viz-2.2.0-dev-11-20\\Mech-Viz\\resource\\model_library\\cameras\\UHP-140\\UHP-140.dae",
+            "obj": "D:\\Software\\Mech-Mind\\Mech-Vision & Mech-Viz-2.2.0-dev-11-20\\Mech-Viz\\resource\\model_library\\cameras\\UHP-140\\UHP-140.obj"
+          },
+          "hashes": {
+            "dae": "c2c4d56e80952fc13fd6707cd38b2f895352ff9ba8923285a123f6da3452706b",
+            "obj": "c481a342afd1ec3a0e49fe99111ebbc5532fcc05effe785a78f9cd927e7afeb0"
+          }
+        },
+        "1125": {
+          "files": {
+            "dae": "D:\\Software\\Mech-Mind\\Mech-Vision & Mech-Viz-2.2.0-dev-11-20\\Mech-Viz-2.2.0-dev-11-25\\resource\\model_library\\cameras\\UHP-140\\UHP-140.dae",
+            "obj": "D:\\Software\\Mech-Mind\\Mech-Vision & Mech-Viz-2.2.0-dev-11-20\\Mech-Viz-2.2.0-dev-11-25\\resource\\model_library\\cameras\\UHP-140\\UHP-140.obj"
+          },
+          "hashes": {
+            "dae": "c2c4d56e80952fc13fd6707cd38b2f895352ff9ba8923285a123f6da3452706b",
+            "obj": "c481a342afd1ec3a0e49fe99111ebbc5532fcc05effe785a78f9cd927e7afeb0"
+          }
+        },
+        "2.2.2": {
+          "files": {
+            "dae": "D:\\Software\\Mech-Mind\\Mech-Vision & Mech-Viz-2.2.2\\Mech-Viz\\resource\\model_library\\cameras\\UHP-140\\UHP-140.dae",
+            "obj": "D:\\Software\\Mech-Mind\\Mech-Vision & Mech-Viz-2.2.2\\Mech-Viz\\resource\\model_library\\cameras\\UHP-140\\UHP-140.obj"
+          },
+          "hashes": {
+            "dae": "c2c4d56e80952fc13fd6707cd38b2f895352ff9ba8923285a123f6da3452706b",
+            "obj": "c481a342afd1ec3a0e49fe99111ebbc5532fcc05effe785a78f9cd927e7afeb0"
+          }
+        }
+      }
+    },
+    {
+      "model": "ULTRA M",
+      "kind": "installed_native",
+      "files": {
+        "dae": "D:\\Software\\Mech-Mind\\Mech-Vision & Mech-Viz-2.2.0-dev-11-20\\Mech-Viz-2.2.0-dev-11-25\\resource\\model_library\\cameras\\ULTRA M\\ULTRA M.dae",
+        "obj": "D:\\Software\\Mech-Mind\\Mech-Vision & Mech-Viz-2.2.0-dev-11-20\\Mech-Viz-2.2.0-dev-11-25\\resource\\model_library\\cameras\\ULTRA M\\ULTRA M.obj"
+      },
+      "hashes": {
+        "dae": "910e95b1ee0110681ec5903a5fb68a29a1379d792abd364c49d1f5c0d2ff1b69",
+        "obj": "453cd06f9476f3f218285293bbb63a3aeabb1a1901b4b10addeebfd4c2fee5a9"
+      },
+      "unit_meter": 1.0,
+      "up_axis": "Z_UP",
+      "optical_relation_status": "requires_model_specific_evidence",
+      "collision_default": true,
+      "installations": {
+        "1120": {
+          "files": {
+            "dae": "D:\\Software\\Mech-Mind\\Mech-Vision & Mech-Viz-2.2.0-dev-11-20\\Mech-Viz\\resource\\model_library\\cameras\\ULTRA M\\ULTRA M.dae",
+            "obj": "D:\\Software\\Mech-Mind\\Mech-Vision & Mech-Viz-2.2.0-dev-11-20\\Mech-Viz\\resource\\model_library\\cameras\\ULTRA M\\ULTRA M.obj"
+          },
+          "hashes": {
+            "dae": "910e95b1ee0110681ec5903a5fb68a29a1379d792abd364c49d1f5c0d2ff1b69",
+            "obj": "453cd06f9476f3f218285293bbb63a3aeabb1a1901b4b10addeebfd4c2fee5a9"
+          }
+        },
+        "1125": {
+          "files": {
+            "dae": "D:\\Software\\Mech-Mind\\Mech-Vision & Mech-Viz-2.2.0-dev-11-20\\Mech-Viz-2.2.0-dev-11-25\\resource\\model_library\\cameras\\ULTRA M\\ULTRA M.dae",
+            "obj": "D:\\Software\\Mech-Mind\\Mech-Vision & Mech-Viz-2.2.0-dev-11-20\\Mech-Viz-2.2.0-dev-11-25\\resource\\model_library\\cameras\\ULTRA M\\ULTRA M.obj"
+          },
+          "hashes": {
+            "dae": "910e95b1ee0110681ec5903a5fb68a29a1379d792abd364c49d1f5c0d2ff1b69",
+            "obj": "453cd06f9476f3f218285293bbb63a3aeabb1a1901b4b10addeebfd4c2fee5a9"
+          }
+        },
+        "2.2.2": {
+          "files": {
+            "dae": "D:\\Software\\Mech-Mind\\Mech-Vision & Mech-Viz-2.2.2\\Mech-Viz\\resource\\model_library\\cameras\\ULTRA M\\ULTRA M.dae",
+            "obj": "D:\\Software\\Mech-Mind\\Mech-Vision & Mech-Viz-2.2.2\\Mech-Viz\\resource\\model_library\\cameras\\ULTRA M\\ULTRA M.obj"
+          },
+          "hashes": {
+            "dae": "910e95b1ee0110681ec5903a5fb68a29a1379d792abd364c49d1f5c0d2ff1b69",
+            "obj": "453cd06f9476f3f218285293bbb63a3aeabb1a1901b4b10addeebfd4c2fee5a9"
+          }
+        }
+      }
+    },
+    {
+      "model": "Welding",
+      "kind": "installed_native",
+      "files": {
+        "dae": "D:\\Software\\Mech-Mind\\Mech-Vision & Mech-Viz-2.2.0-dev-11-20\\Mech-Viz-2.2.0-dev-11-25\\resource\\model_library\\cameras\\Welding\\Welding.dae",
+        "obj": "D:\\Software\\Mech-Mind\\Mech-Vision & Mech-Viz-2.2.0-dev-11-20\\Mech-Viz-2.2.0-dev-11-25\\resource\\model_library\\cameras\\Welding\\Welding.obj"
+      },
+      "hashes": {
+        "dae": "2701ba0108327617e02bb575aa66b50018ea5a18ce3a5dab5292aae5be775a29",
+        "obj": "e3dc3b31716c9d4c56b30587d80f6fe1a8c019ebb5539332e58c92983592e8ae"
+      },
+      "unit_meter": 1.0,
+      "up_axis": "Z_UP",
+      "optical_relation_status": "requires_model_specific_evidence",
+      "collision_default": true,
+      "installations": {
+        "1120": {
+          "files": {
+            "dae": "D:\\Software\\Mech-Mind\\Mech-Vision & Mech-Viz-2.2.0-dev-11-20\\Mech-Viz\\resource\\model_library\\cameras\\Welding\\Welding.dae",
+            "obj": "D:\\Software\\Mech-Mind\\Mech-Vision & Mech-Viz-2.2.0-dev-11-20\\Mech-Viz\\resource\\model_library\\cameras\\Welding\\Welding.obj"
+          },
+          "hashes": {
+            "dae": "2701ba0108327617e02bb575aa66b50018ea5a18ce3a5dab5292aae5be775a29",
+            "obj": "e3dc3b31716c9d4c56b30587d80f6fe1a8c019ebb5539332e58c92983592e8ae"
+          }
+        },
+        "1125": {
+          "files": {
+            "dae": "D:\\Software\\Mech-Mind\\Mech-Vision & Mech-Viz-2.2.0-dev-11-20\\Mech-Viz-2.2.0-dev-11-25\\resource\\model_library\\cameras\\Welding\\Welding.dae",
+            "obj": "D:\\Software\\Mech-Mind\\Mech-Vision & Mech-Viz-2.2.0-dev-11-20\\Mech-Viz-2.2.0-dev-11-25\\resource\\model_library\\cameras\\Welding\\Welding.obj"
+          },
+          "hashes": {
+            "dae": "2701ba0108327617e02bb575aa66b50018ea5a18ce3a5dab5292aae5be775a29",
+            "obj": "e3dc3b31716c9d4c56b30587d80f6fe1a8c019ebb5539332e58c92983592e8ae"
+          }
+        },
+        "2.2.2": {
+          "files": {
+            "dae": "D:\\Software\\Mech-Mind\\Mech-Vision & Mech-Viz-2.2.2\\Mech-Viz\\resource\\model_library\\cameras\\Welding\\Welding.dae",
+            "obj": "D:\\Software\\Mech-Mind\\Mech-Vision & Mech-Viz-2.2.2\\Mech-Viz\\resource\\model_library\\cameras\\Welding\\Welding.obj"
+          },
+          "hashes": {
+            "dae": "ed390a77d6ee0ecd958a121d3eede627ad5697512a63db1b51868173f5127438",
+            "obj": "805ae2cd527310a839ceb9b0abe61171df5d7b14240d1e73f5b6d3b664591ff7"
+          }
+        }
+      }
+    },
+    {
+      "model": "UHP-140-GL",
+      "kind": "official_gl",
+      "official_source": "https://www.mech-mind.com/products/mech-eye-industrial-3d-camera.html",
+      "shape_candidates": [
+        "UHP-140"
+      ],
+      "shape_equivalence_verified": false,
+      "optical_relation_status": "requires_model_specific_evidence",
+      "automatic_transform_reuse": false,
+      "collision_default": true
+    },
+    {
+      "model": "NANO-GL",
+      "kind": "official_gl",
+      "official_source": "https://www.mech-mind.com/products/mech-eye-industrial-3d-camera.html",
+      "shape_candidates": [
+        "NANO ULTRA",
+        "NANO V4"
+      ],
+      "shape_equivalence_verified": false,
+      "optical_relation_status": "requires_model_specific_evidence",
+      "automatic_transform_reuse": false,
+      "collision_default": true
+    },
+    {
+      "model": "NANO ULTRA-GL",
+      "kind": "official_gl",
+      "official_source": "https://www.mech-mind.com/products/mech-eye-industrial-3d-camera.html",
+      "shape_candidates": [
+        "NANO ULTRA",
+        "NANO V4"
+      ],
+      "shape_equivalence_verified": false,
+      "optical_relation_status": "requires_model_specific_evidence",
+      "automatic_transform_reuse": false,
+      "collision_default": true
+    },
+    {
+      "model": "PRO S-GL",
+      "kind": "official_gl",
+      "official_source": "https://www.mech-mind.com/products/mech-eye-industrial-3d-camera.html",
+      "shape_candidates": [
+        "PRO M",
+        "PRO S",
+        "PRO XS(X3)"
+      ],
+      "shape_equivalence_verified": false,
+      "optical_relation_status": "requires_model_specific_evidence",
+      "automatic_transform_reuse": false,
+      "collision_default": true
+    },
+    {
+      "model": "PRO M-GL",
+      "kind": "official_gl",
+      "official_source": "https://www.mech-mind.com/products/mech-eye-industrial-3d-camera.html",
+      "shape_candidates": [
+        "PRO M",
+        "PRO S",
+        "PRO XS(X3)"
+      ],
+      "shape_equivalence_verified": false,
+      "optical_relation_status": "requires_model_specific_evidence",
+      "automatic_transform_reuse": false,
+      "collision_default": true
+    },
+    {
+      "model": "ULTRA M-GL",
+      "kind": "official_gl",
+      "official_source": "https://www.mech-mind.com/products/mech-eye-industrial-3d-camera.html",
+      "shape_candidates": [
+        "ULTRA M"
+      ],
+      "shape_equivalence_verified": false,
+      "optical_relation_status": "cad_candidate_pending_verification",
+      "automatic_transform_reuse": false,
+      "collision_default": true
+    },
+    {
+      "model": "LSR S-GL",
+      "kind": "official_gl",
+      "official_source": "https://www.mech-mind.com/products/mech-eye-industrial-3d-camera.html",
+      "shape_candidates": [
+        "LSR L",
+        "LSR S",
+        "LSR XL"
+      ],
+      "shape_equivalence_verified": false,
+      "optical_relation_status": "requires_model_specific_evidence",
+      "automatic_transform_reuse": false,
+      "collision_default": true
+    },
+    {
+      "model": "LSR L-GL",
+      "kind": "official_gl",
+      "official_source": "https://www.mech-mind.com/products/mech-eye-industrial-3d-camera.html",
+      "shape_candidates": [
+        "LSR L",
+        "LSR S",
+        "LSR XL"
+      ],
+      "shape_equivalence_verified": false,
+      "optical_relation_status": "requires_model_specific_evidence",
+      "automatic_transform_reuse": false,
+      "collision_default": true
+    },
+    {
+      "model": "LSR XL-GL",
+      "kind": "official_gl",
+      "official_source": "https://www.mech-mind.com/products/mech-eye-industrial-3d-camera.html",
+      "shape_candidates": [
+        "LSR L",
+        "LSR S",
+        "LSR XL"
+      ],
+      "shape_equivalence_verified": false,
+      "optical_relation_status": "requires_model_specific_evidence",
+      "automatic_transform_reuse": false,
+      "collision_default": true
+    },
+    {
+      "model": "DEEP-GL",
+      "kind": "official_gl",
+      "official_source": "https://www.mech-mind.com/products/mech-eye-industrial-3d-camera.html",
+      "shape_candidates": [
+        "DEEP V4",
+        "DEEP V5"
+      ],
+      "shape_equivalence_verified": false,
+      "optical_relation_status": "requires_model_specific_evidence",
+      "automatic_transform_reuse": false,
+      "collision_default": true
+    }
+  ],
+  "compared_installations": [
+    "1120",
+    "1125",
+    "2.2.2"
+  ]
+}

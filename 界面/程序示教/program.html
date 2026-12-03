@@ -1,0 +1,1771 @@
+<!doctype html>
+<html lang="zh-CN" data-type="software">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="page-type" content="software">
+<meta name="site-kind" content="software">
+<title>MECH-GZC · 机器人程序</title>
+<script>document.documentElement.dataset.teachingAppearance=new URLSearchParams(location.search).get('appearance')==='light'?'light':'dark';</script>
+<style>
+:root{color-scheme:dark;--ground:#0d1521;--panel:#131e2d;--well:#101925;--line:#2b394d;--ink:#edf3fb;--muted:#a1b2c9;--blue:#6fa8ff;--mint:#75dccd}
+*{box-sizing:border-box}body{margin:0;background:var(--ground);color:var(--ink);font:14px/1.5 "Segoe UI","Microsoft YaHei UI",sans-serif}button,select{font:inherit}button,select{background:#1b293d;border:1px solid var(--line);color:var(--ink);border-radius:7px;padding:8px 12px;min-height:38px}button{cursor:pointer;transition:background .15s,transform .15s}button:hover{background:#293c55;transform:translateY(-1px)}button:active{transform:none}button:disabled{opacity:.4;cursor:default;transform:none}button.primary{background:#306bd0;border-color:#4785ec;font-weight:650}button.primary:hover{background:#397be5}:focus-visible{outline:2px solid var(--blue);outline-offset:3px}.skip{position:absolute;top:-100px;left:24px}.skip:focus{top:8px;z-index:2}
+.brand{height:57px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:14px;padding:0 28px}.brand strong{letter-spacing:.12em}.brand span{color:var(--muted)}.mark{width:29px;height:29px;border-radius:7px;display:grid;place-items:center;background:#153c44;color:var(--mint)!important;font-size:11px;font-weight:800}.mode{margin-left:auto;display:flex;align-items:center;gap:8px}.dot{width:7px;height:7px;background:var(--mint);border-radius:50%;display:inline-block}
+main{margin:auto;max-width:1680px;padding:26px 28px 28px;animation:appear .25s ease-out}@keyframes appear{from{opacity:.65;transform:translateY(4px)}to{opacity:1;transform:none}}.mast{display:flex;align-items:end;justify-content:space-between;gap:16px;margin-bottom:20px}h1,h2,p{margin:0}h1{font-size:32px;letter-spacing:-.03em;line-height:1.25}.sub{color:var(--muted);margin-top:6px}.actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.stop{color:#feb0b2}
+.app{display:grid;grid-template-columns:218px minmax(0,1fr) 300px;border:1px solid var(--line);background:var(--panel);border-radius:12px;overflow:hidden;min-height:585px}.rail,.inspector{padding:17px 14px}.rail{border-right:1px solid var(--line)}.inspector{border-left:1px solid var(--line)}h2{font-size:15px}.rail select{width:100%;margin:12px 0}.file{width:100%;text-align:left;background:#213655;border-color:#365986;color:#e0edff;overflow-wrap:anywhere;font-family:Consolas,monospace}.rail-note{margin-top:14px;color:var(--muted);font-size:12px}.editor{min-width:0;display:flex;flex-direction:column;background:var(--well)}.editor-head,.editor-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:11px 17px;background:var(--panel);font-size:12px;color:var(--muted);min-height:48px}.editor-head{border-bottom:1px solid var(--line)}.editor-head strong{font:600 14px Consolas,monospace;color:var(--ink)}.editor-foot{border-top:1px solid var(--line);margin-top:auto;min-height:39px}.source{height:clamp(450px,calc(100dvh - 270px),725px);overflow:auto;padding:9px 0;scrollbar-color:#41536c var(--well)}
+.row{position:relative;display:grid;grid-template-columns:51px minmax(max-content,1fr);min-width:max-content;line-height:25px;font:14px/25px Consolas,"Microsoft YaHei UI",monospace}.row.located .code{outline:1px solid var(--mint);outline-offset:-1px}.row.current{background:#233b5a;box-shadow:inset 3px 0 0 var(--blue)}.gutter{color:#879cb5;text-align:right;padding-right:13px;user-select:none}.current .gutter{color:#c3dbff}.current .gutter::before{content:"▸";position:absolute;left:9px;color:#a9ceff}.code{white-space:pre;padding:0 18px 0 5px}.kw{color:#89b6ff;font-weight:600}.arg{color:#a9dfc6}.comment{color:#8ea6be}.section{color:#e7c186}.stats{display:grid;gap:9px;margin-top:12px}.state{display:flex;align-items:center;justify-content:space-between;background:#19293b;border-radius:7px;padding:9px 10px;color:#b5e6ff}.state span:last-child{font:13px Consolas,monospace}.detail{color:var(--muted);font-size:13px;overflow-wrap:anywhere;min-height:20px}.details{margin-top:18px;padding-top:16px;border-top:1px solid var(--line)}.details label:not([hidden]){display:block;color:var(--muted);margin:10px 0 5px;font-size:12px}.details select{width:100%}.point{display:block;text-align:left;width:100%;margin-top:8px}.point span{display:block;color:var(--muted);font-size:12px}.activity{list-style:none;padding:0;margin:9px 0 0;color:var(--muted);font-size:12px}.activity li{padding:6px 0;overflow-wrap:anywhere}.activity li+li{border-top:1px solid #243144}.hide{display:none}
+@media(max-width:1050px){.app{grid-template-columns:160px minmax(0,1fr) 230px}.mast{align-items:start}main{padding:22px 20px}.brand{padding-inline:20px}}
+@media(max-width:770px){.mast{flex-direction:column}.app{grid-template-columns:minmax(0,1fr)}.rail,.inspector{border:0}.rail{border-bottom:1px solid var(--line);display:grid;grid-template-columns:1fr 1fr;align-items:center;gap:9px}.rail select,.rail-note{margin:0}.inspector{border-top:1px solid var(--line)}.source{height:430px}.actions button,.rail button,.rail select,.details button,.details select{min-height:44px}}
+@media(max-width:390px){main{padding:16px 12px}.brand{padding-inline:12px;gap:8px}.row{grid-template-columns:43px minmax(max-content,1fr)}.editor-head,.editor-foot{padding-inline:10px}}
+@media(prefers-reduced-motion:reduce){*,*::before{animation:none!important;transition:none!important}}
+
+.editor-head .hint{font-size:12px}.editor-head .tab{border-bottom:2px solid var(--blue);padding-block:13px;margin-block:-13px}
+.row .code.motion{cursor:pointer;display:block;width:100%;border:0;border-radius:0;background:transparent;text-align:left;min-height:25px;font:inherit;transition:background .15s;color:inherit}
+.row .code.motion:hover{background:#203553;transform:none}.row .code.motion:focus-visible{outline-offset:-2px}
+.row.located .code{background:#173445;outline:0;box-shadow:inset 2px 0 0 var(--mint)}
+.row.edited .gutter::after{content:"•";color:var(--mint);margin-left:3px}
+.motionfields{display:grid;grid-template-columns:1fr 82px;gap:9px}
+.motionfields label{margin-top:0}.motionfields select,.motionfields input{width:100%}
+.motionfields input{border:1px solid var(--line);border-radius:7px;background:var(--well);color:var(--ink);font:14px Consolas,monospace;padding:8px 9px;min-height:38px}
+.kind{display:grid;grid-template-columns:repeat(3,1fr);padding:3px;gap:3px;background:var(--well);border:1px solid var(--line);border-radius:8px;margin:9px 0 14px}
+.kind button{min-height:37px;background:transparent;border-color:transparent;padding:4px;font-family:Consolas,monospace}
+.kind button span{display:block;font:10px "Microsoft YaHei UI",sans-serif;color:var(--muted)}
+.kind button[aria-pressed="true"]{background:#27446a;border-color:#446b9e;color:#dceaff}
+.apply{margin-top:13px;width:100%}.motion-status{margin-top:8px;color:var(--mint);font-size:12px;min-height:18px}.motion-line{font:12px Consolas,monospace;color:var(--mint)}
+.inspector h2+div{margin-top:8px}.inspect-title{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.rail .capture{margin-top:19px;padding-top:14px;border-top:1px solid var(--line)}.rail .capture select{margin:4px 0 0}.rail .capture label:not([hidden]){color:var(--muted);font-size:12px;display:block;margin-top:8px}
+@media(max-width:770px){.rail .capture{grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr;gap:5px 8px}.rail .capture h2,.rail .capture label,.rail .capture select{grid-column:1/-1}}
+
+[hidden]{display:none!important}.panel-label{font-weight:650;font-size:15px}.editor-actions{display:flex;gap:8px;flex-wrap:wrap}.editor-head{min-height:56px}
+.editor-actions button{min-height:34px;padding:5px 9px}.row .code.motion{padding-left:8px}
+.row:hover .gutter{color:#c5d4e6}.row.located .gutter{color:var(--mint)}.row .code.motion:empty::before{content:" ";white-space:pre}
+.fields{display:grid;grid-template-columns:1fr 1fr;gap:8px}.fields>*{min-width:0}.edit-actions{display:flex;gap:7px}.edit-actions button:first-child{flex:1}.edit-actions button:not(:first-child){width:auto}
+.fields input{width:100%;min-height:38px;background:var(--well);border:1px solid var(--line);border-radius:7px;color:var(--ink);padding:7px 9px;font:14px Consolas,monospace}
+#insert-form{padding:9px;margin-top:12px;border:1px solid var(--line);border-radius:8px}#insert-form summary{color:var(--muted);font-size:12px}
+.project-id{color:var(--mint);font-size:12px;margin-top:8px}.receipt{display:grid;gap:8px;padding-top:4px}.result-card{border:1px solid var(--line);border-radius:8px;padding:8px 10px;background:var(--well)}
+.result-card strong{display:block;font-size:12px;margin-bottom:3px}.result-card span{color:var(--muted);font-size:12px;display:block}.result-card code{color:#9ce4d1;overflow-wrap:anywhere}
+@media(max-width:770px){.rail .capture button:first-of-type{grid-column:auto}.editor-head .tab{margin:0;padding:0;border:0}.editor-head{flex-wrap:wrap}}
+
+:root{--ground:#101b2c;--panel:rgba(18,32,51,.59);--well:rgba(10,21,36,.76);--line:rgba(168,202,242,.22);--ink:#edf6ff;--muted:#adc3dc;--mint:#8ce3d8}
+body{background:radial-gradient(ellipse at 7% -5%,#35658a 0%,transparent 49%),radial-gradient(ellipse at 92% 16%,#25576b 0%,transparent 46%),linear-gradient(150deg,#16283f,#0b1727 72%);background-attachment:fixed}
+.brand{background:rgba(10,23,39,.28);backdrop-filter:blur(20px);border-color:rgba(210,235,255,.16)}.app{background:transparent;gap:12px;grid-template-columns:206px minmax(0,1fr) 298px;border:0;border-radius:0;overflow:visible;align-items:start}
+.rail,.inspector,.editor{min-width:0;border:1px solid var(--line);border-top-color:rgba(202,230,255,.36);border-radius:16px;background:var(--panel);box-shadow:inset 0 1px 0 rgba(230,246,255,.07),0 16px 40px rgba(2,10,23,.18);backdrop-filter:blur(24px);overflow:hidden}
+.editor-head,.editor-foot{background:rgba(21,39,59,.54)}.editor-foot{border-bottom:1px solid var(--line)}
+.source{height:clamp(275px,35vh,490px);background:var(--well)}.row.current{background:#26466a}.row.located .code{background:#1b3c4b}
+.program-list{margin-top:12px;display:grid;gap:7px}.program-list button{width:100%;text-align:left;padding:9px 10px;background:rgba(49,72,100,.36);border-color:transparent;line-height:1.4}.program-list strong,.program-list small{display:block}.program-list small{margin-top:4px;color:var(--muted);font-size:11px;overflow-wrap:anywhere}.program-list button[aria-pressed="true"]{border-color:#6aa9da;background:linear-gradient(135deg,rgba(79,139,198,.57),rgba(35,68,104,.65))}
+.simulation{background:rgba(23,42,63,.60)}.simulation-head,.simulation-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:9px 13px}.simulation-head p,.simulation-foot{font-size:12px;color:var(--muted)}.simulation-head p{margin-top:2px}.simulation-actions{display:flex;gap:6px}.simulation-actions button{font-size:12px;min-height:34px;padding:5px 8px}.simulation iframe{display:block;width:100%;height:clamp(230px,29vh,360px);border:0;background:var(--well)}.simulation-foot{border-top:1px solid var(--line);font-family:Consolas,"Microsoft YaHei UI",monospace}.no-stage{padding:28px 12px;text-align:center;background:var(--well);color:var(--muted)}
+.jog-controls{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:7px;padding:8px 12px 10px}.jog-controls label{font:12px Consolas,monospace;color:var(--muted)}.jog-controls input{display:block;width:100%;color:var(--ink);background:var(--well);border:1px solid var(--line);border-radius:6px;padding:5px}
+.teach{padding:12px 0 1px;border-top:1px solid var(--line);margin-top:9px}.teach button{display:block;width:100%;margin-top:6px}.teach #teach-sim{background:#205568;border-color:#3c8699}.teach p{margin-top:6px;color:var(--muted);font-size:12px}
+@media(max-width:1120px){.app{grid-template-columns:160px minmax(0,1fr) 245px;gap:8px}}@media(max-width:860px){.app{grid-template-columns:minmax(0,1fr)}.rail{display:block}.program-list{grid-template-columns:repeat(3,minmax(0,1fr))}.source{height:320px}}@media(max-width:390px){.simulation-head{flex-wrap:wrap}.jog-controls{grid-template-columns:repeat(3,minmax(0,1fr))}.program-list{grid-template-columns:1fr}}
+
+.floating-code{position:fixed;z-index:5;left:clamp(14px,4vw,64px);top:108px;width:min(660px,49vw);border:1px solid #7098bd;border-radius:14px;background:#142438;box-shadow:0 24px 70px #050c19a6;overflow:hidden}
+.floating-code .editor-head{cursor:grab;touch-action:none}.floating-code .editor-head:active{cursor:grabbing}.floating-code .source{height:min(61vh,560px)}
+.editor.code-popped .simulation iframe{height:min(64vh,640px)}
+@media(max-width:860px){.floating-code{width:min(90vw,630px);top:90px}.floating-code .source{height:45vh}}
+@media(min-width:1240px){
+  .code-floats .app{grid-template-columns:160px minmax(0,1fr) 270px;padding-left:clamp(390px,30vw,450px)}
+  .code-floats .floating-code{top:170px;left:max(28px,calc((100vw - 1680px)/2 + 28px));width:calc(clamp(390px,30vw,450px) - 12px)}
+  .code-floats .floating-code .editor-head{padding-inline:10px}.code-floats .floating-code .editor-actions{gap:4px}
+}
+
+body.teach-popup{background:linear-gradient(145deg,#1a3650,#102033);background-attachment:fixed}
+.teach-popup .brand,.teach-popup #full-sim,.teach-popup #pop-code,.teach-popup .simulation{display:none}
+.teach-popup main{padding:10px;animation:none}
+.teach-popup .mast{display:block;margin-bottom:9px}
+.teach-popup .mast h1{display:none}.teach-popup .mast .sub{margin:0 0 6px;font-size:12px}
+.teach-popup .actions{gap:5px}.teach-popup button{min-height:33px}.teach-popup .actions button{padding:4px 8px;font-size:12px}
+.teach-popup .app{display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
+.teach-popup .rail{display:block;padding:7px 8px}.teach-popup .rail h2{display:none}
+.teach-popup .program-list{margin:0;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
+.teach-popup .program-list button{padding:5px 6px}.teach-popup .program-list strong{font-size:12px}
+.teach-popup .program-list small{margin-top:1px;font-size:10px}
+.teach-popup .source{height:clamp(155px,48dvh,640px)}.teach-popup .editor-head,.teach-popup .editor-foot{min-height:34px;padding:6px 8px}
+.teach-popup .editor-head .tab{margin:0;padding:0;border:0}.teach-popup .tab{font-size:12px}.teach-popup .editor-actions{gap:4px}
+.teach-popup .source .code{font-size:12px}.teach-popup .inspector{padding:10px}
+.teach-popup .details{margin-top:10px;padding-top:9px}
+.source-text{display:block;width:100%;margin:0;padding:10px 14px;resize:none;border:0;border-radius:0;color:var(--ink);font:14px/22px Consolas,"Microsoft YaHei UI",monospace;tab-size:4;white-space:pre}.source-text:focus-visible{outline-offset:-2px}#source-edit-tools{border-top:1px solid var(--line)}#source-edit-status{font-size:12px;color:var(--mint);text-align:right;overflow-wrap:anywhere}
+
+.robot-tools{display:flex;align-items:center;flex-wrap:wrap;gap:7px;margin:0 0 12px}.robot-link-state{font-size:12px;color:var(--muted);overflow-wrap:anywhere}
+.robot-modes{display:inline-flex;gap:2px;padding:2px;border:1px solid var(--line);border-radius:8px;background:var(--well)}
+.robot-modes button{min-height:30px;padding:4px 10px;border-color:transparent;background:transparent}.robot-modes button[aria-pressed=true]{background:#315c84;border-color:#537da4}
+.robot-tools>button{min-height:36px;padding:5px 9px}.teach-popup .robot-tools{gap:5px;margin-bottom:8px}.teach-popup .robot-tools button{font-size:12px}
+
+@media(min-width:760px){
+  .teach-popup .app{grid-template-columns:minmax(0,1fr) minmax(252px,29%);gap:9px;align-items:start}
+  .teach-popup .rail{grid-column:1 / -1}
+  .teach-popup .editor{grid-column:1;grid-row:2}
+  .teach-popup .inspector{grid-column:2;grid-row:2;max-height:clamp(240px,calc(100dvh - 160px),760px);overflow-y:auto;scrollbar-color:#415a73 transparent}
+  .teach-popup .source{height:clamp(160px,calc(100dvh - 235px),680px)}
+}
+.result-drawer{border-top:1px solid var(--line);background:rgba(21,39,59,.54)}
+.result-drawer>summary{cursor:pointer;padding:9px 12px;color:var(--ink);font-size:13px}.result-drawer>summary:hover{background:#274261}.result-drawer>summary span{float:right;color:var(--muted);font-size:12px}
+.result-drawer .receipt{max-height:220px;overflow-y:auto;padding:4px 10px 10px;grid-template-columns:repeat(auto-fit,minmax(166px,1fr));scrollbar-color:#415a73 transparent}
+.result-drawer .receipt>p{color:var(--muted);font-size:12px;padding:3px}
+@media(min-width:760px){.teach-popup .editor:has(.result-drawer[open]) .source{height:clamp(155px,calc(100dvh - 390px),525px)}}
+.result-card.point-choice{color:var(--ink);text-align:left;width:100%;min-height:0}.result-card.point-choice[aria-pressed=true]{border-color:#d8a258;background:#433323}.result-card.point-choice:hover{background:#314964}
+.track-tools,.track-list{padding:4px 10px 9px}.track-tools{display:flex;flex-wrap:wrap;gap:6px}.track-tools button,.track-list button{font-size:12px;min-height:32px;padding:5px 8px}.track-list{display:grid;gap:5px;max-height:190px;overflow:auto}.track-list button{display:flex;justify-content:space-between;flex-wrap:wrap;gap:5px;text-align:left}.track-list button[aria-pressed=true]{border-color:#d8a258;color:#ffdb9d}.track-list span,.track-list p{font-size:12px;color:var(--muted)}
+ @media(min-width:760px){.teach-popup .editor:has(#track-history[open]) .source{height:clamp(155px,calc(100dvh - 390px),525px)}}
+
+.simulation-settings{width:min(360px,calc(100vw - 28px));padding:14px;background:#172d43;color:#e5f1fd;border:1px solid #6187aa;border-radius:12px}
+.simulation-settings::backdrop{background:#06132188}.simulation-settings form{display:grid;gap:9px}.simulation-settings .settings-title{display:flex;align-items:center;justify-content:space-between}.simulation-settings input{max-width:90px;padding:5px;background:#0f2032;color:#e5f1fd;border:1px solid #526b86;border-radius:5px}.simulation-settings p{margin:0;color:#b8cde3;font-size:12px}
+
+.instruction-meaning{margin-top:8px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--well);font-size:12px;color:#c7dfef}.instruction-meaning strong{display:block;color:var(--mint);margin-bottom:4px}.instruction-meaning p{margin:0}
+.target-preview-note{color:#97e1cf;font-size:12px;margin:6px 0 0}.target-preview-note:empty{display:none}
+#vision-ip{width:100%;min-height:38px;padding:7px 9px;border:1px solid var(--line);border-radius:7px;background:var(--well);color:var(--ink);font:14px Consolas,monospace}
+.shot-control{display:flex;align-items:center;gap:7px;padding:4px 10px 6px;font-size:12px;color:var(--muted)}.shot-control select{flex:1;max-width:380px;min-height:32px;padding:3px 7px;font-size:12px}
+ .teach-popup .program-list{grid-template-columns:repeat(4,minmax(0,1fr))}
+ @media(max-width:575px){.teach-popup .program-list{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.path-controls label{display:block;color:var(--muted);font-size:12px;margin:6px 0 4px}.path-controls .fields input{width:100%}.path-summary{padding:6px 10px;color:var(--mint);font-size:12px}#path-inputs{padding:3px 10px 8px}.path-controls p{font-size:12px;color:var(--muted);margin:7px 0}
+.program-tabs{display:flex;gap:6px;padding:7px 10px;background:#182d43;border-top:1px solid var(--line)}
+.program-tabs button{min-height:31px;font-size:12px;padding:4px 10px;background:transparent;border-color:transparent}
+.program-tabs button[aria-pressed=true]{background:#305d86;border-color:#5985ae;color:#f0f8ff}
+.result-page-title{display:flex;justify-content:space-between;gap:10px;padding:9px 10px;color:var(--ink)}.result-page-title span{color:var(--muted);font-size:12px}
+.result-drawer summary.sr-only{display:none}.result-drawer .receipt,.track-list{max-height:min(54vh,440px)}.track-list button{display:grid;grid-template-columns:minmax(0,1fr) auto}.track-list em{grid-column:1/-1;font-size:12px;color:#ffd4a1;font-style:normal}.track-list em:empty{display:none}
+ .program-tabs button:focus-visible{outline-offset:-2px}
+#program-code>.result-drawer:not([hidden]){min-height:min(var(--program-sheet-height,230px),70dvh);}
+
+:root[data-teaching-appearance="light"]{
+ color-scheme:light;
+ --ground:#e7eff8;--surface:rgba(255,255,255,.68);--panel:rgba(250,253,255,.82);--well:rgba(245,250,255,.88);
+ --line:#a9bed3;--ink:#172d44;--muted:#465f76;--blue:#2466be;--cyan:#087568;--mint:#087568;
+ --glass-rim:#fff;--glass-shadow:0 8px 26px #355d8420;--control:#f9fcffe0;--selected:#d8eaff;
+}
+:root[data-teaching-appearance="light"] body{background:radial-gradient(ellipse at 10% 0%,#d7eaff 0%,transparent 55%),radial-gradient(ellipse at 90% 24%,#dceeea 0%,transparent 44%),linear-gradient(155deg,#eef4fc,#e6edf6 72%);background-attachment:fixed}
+:root[data-teaching-appearance="light"] button{color:var(--ink);background:var(--control);border-color:var(--line);box-shadow:inset 0 1px 0 #ffffffd9}
+:root[data-teaching-appearance="light"] button:not(:disabled):hover{background:#ebf5ff;border-color:#779cc1}
+:root[data-teaching-appearance="light"] button.primary{background:#245db3;color:#fff;border-color:#16468b;box-shadow:inset 0 1px 0 #ffffff33}
+:root[data-teaching-appearance="light"] button.primary:not(:disabled):hover{background:#194d9a}
+:root[data-teaching-appearance="light"] :focus-visible{outline-color:#175ba9}
+:root[data-teaching-appearance="light"] input[type="checkbox"],:root[data-teaching-appearance="light"] input[type="range"]{accent-color:var(--blue)}
+
+:root[data-teaching-appearance="light"] :is(.rail,.inspector,.editor,.floating-code){
+ background:var(--surface);border-color:var(--line);border-top-color:var(--glass-rim);
+ box-shadow:inset 0 1px 0 #ffffffc0,var(--glass-shadow);backdrop-filter:blur(18px) saturate(125%);
+}
+:root[data-teaching-appearance="light"] :is(.brand,.editor-head,.editor-foot,.simulation,.result-drawer,.program-tabs){background:#f3f9ffd6;border-color:var(--line)}
+:root[data-teaching-appearance="light"] .mark{background:#d4ede9}
+:root[data-teaching-appearance="light"] :is(select,.source-text,.fields input,.motionfields input,.simulation-settings input){background:var(--well);border-color:var(--line);color:var(--ink)}
+:root[data-teaching-appearance="light"] .source{scrollbar-color:#7895b1 var(--well)}
+:root[data-teaching-appearance="light"] .gutter,:root[data-teaching-appearance="light"] .row:hover .gutter{color:#526e87}
+:root[data-teaching-appearance="light"] :is(.row.current,.row .code.motion:hover){background:#d7e9ff}
+:root[data-teaching-appearance="light"] .row.located .code{background:#d9f2ee}
+:root[data-teaching-appearance="light"] :is(.current .gutter,.current .gutter::before,.kw){color:#1c5092}
+:root[data-teaching-appearance="light"] :is(.arg,.result-card code,.target-preview-note){color:#11664c}
+:root[data-teaching-appearance="light"] .comment{color:#50667c}
+:root[data-teaching-appearance="light"] :is(.section,.track-list em){color:#845213}
+:root[data-teaching-appearance="light"] :is(.state,.instruction-meaning){background:#e5f1ff;color:var(--ink)}
+:root[data-teaching-appearance="light"] :is(.stop,#stop){color:#962d3a}
+:root[data-teaching-appearance="light"] :is(.program-list button,.result-card.point-choice){background:var(--well);border-color:var(--line);color:var(--ink)}
+:root[data-teaching-appearance="light"] :is(.program-list,.program-tabs,.robot-modes,.kind) button[aria-pressed="true"]{background:var(--selected);color:#194c7d;border-color:#7b9cbd}
+:root[data-teaching-appearance="light"] :is(.result-card.point-choice,.track-list button)[aria-pressed="true"]{background:#fff1dc;color:#78490e;border-color:#a97945}
+:root[data-teaching-appearance="light"] :is(.result-drawer>summary:hover,.result-card.point-choice:hover){background:#e5f0fc}
+:root[data-teaching-appearance="light"] .simulation-settings{background:#f7fbfff2;border-color:var(--line);color:var(--ink);box-shadow:var(--glass-shadow);backdrop-filter:blur(18px)}
+:root[data-teaching-appearance="light"] dialog::backdrop{background:#29446747}
+:root[data-teaching-appearance="light"] .simulation-settings p{color:var(--muted)}
+:root[data-teaching-appearance="light"] .teach #teach-sim{background:#dcefea;border-color:#80b2ab;color:#175f56}
+
+@media(min-width:861px){body:not(.teach-popup) .app:not(.resizable-panels):has(>.rail[hidden]){grid-template-columns:minmax(0,1fr) minmax(220px,28%)}}
+@media(min-width:760px){.teach-popup .app:has(>.rail[hidden])>.editor,.teach-popup .app:has(>.rail[hidden])>.inspector{grid-row:1}}
+
+button.panel-size-grip{display:block;position:relative;width:100%;height:12px;padding:0;min-height:0;border:0;
+ background:transparent;box-shadow:none;border-radius:4px;color:var(--muted);touch-action:none;transform:none}
+button.panel-size-grip::after{content:"";position:absolute;left:50%;top:50%;width:35px;height:3px;translate:-50% -50%;
+ border-radius:8px;background:currentColor;opacity:.46}
+button.panel-size-grip:is(:hover,:focus-visible,:active){background:var(--blue);color:#fff;transform:none}
+button.panel-size-grip:is(:hover,:focus-visible,:active)::after{opacity:1}
+button.panel-size-vertical{cursor:ns-resize}
+button.panel-size-horizontal{position:absolute;z-index:3;right:calc(var(--side-width) + 1px);bottom:0;width:12px;height:auto;cursor:ew-resize;display:none}
+button.panel-size-horizontal::after{width:3px;height:40px}
+[data-manual-height]:not(.stage):not(iframe){overflow:auto}
+
+.app.resizable-panels{position:relative;--side-width:clamp(225px,var(--manual-side,29%),56%)}
+.editor>.simulation:has(iframe[hidden])>.panel-size-grip{display:none}
+.resizable-inspector{min-width:0;align-self:start}
+#program-code>.panel-size-grip{border-radius:0;border-top:1px solid var(--line)}
+#program-code>[data-manual-height]{min-height:0}
+#vision-results[data-manual-height]>.receipt,#track-history[data-manual-height]>.track-list{max-height:none}
+@media(min-width:760px){
+ body .app.resizable-panels{grid-template-columns:minmax(0,1fr) var(--side-width);gap:14px}
+ body .app.resizable-panels>.rail{grid-column:1/-1}
+ body .app.resizable-panels>.editor{grid-column:1;grid-row:auto}
+ body .app.resizable-panels>.resizable-inspector{grid-column:2;grid-row:auto}
+ .app.resizable-panels>.panel-size-horizontal{display:block}
+}
+</style>
+<a class="skip" href="#program">跳到程序正文</a>
+<header class="brand"><span class="mark" aria-hidden="true">GZC</span><strong>MECH-GZC</strong><span>标准接口</span><span class="mode"><i class="dot"></i> 离线预览</span></header>
+<main data-enter>
+  <div class="mast">
+    <div><h1>机器人程序</h1><p class="sub" id="controller"></p></div>
+    <div class="actions"><button id="full-sim">在仿真页打开</button><button id="step">单步仿真</button><button id="run" class="primary">运行仿真</button><button id="stop" class="stop" disabled>停止</button></div>
+  </div>
+  <div class="robot-tools">
+    <span class="robot-link-state" id="robot-link-state" aria-live="polite">控制柜未连接</span>
+    <div class="robot-modes" aria-label="运行模式"><button id="sim-mode" aria-pressed="true">仿真</button><button id="real-mode" aria-pressed="false">实机</button></div>
+    <button id="desktop-read" hidden>读取控制柜正文</button><button id="desktop-draft" hidden>同步草稿</button><button id="robot-arm" hidden disabled>解锁执行</button><button id="robot-deploy" hidden disabled>上传并核验</button><button id="robot-stop" hidden disabled>停止实机程序</button><button id="robot-step" disabled hidden>实机单步</button><button id="robot-run" disabled hidden>运行机器人</button><span id="desktop-notice" class="robot-link-state" role="status"></span>
+  </div>
+  <div class="app">
+
+
+    <aside class="rail" aria-label="程序列表" hidden>
+      <h2>程序</h2>
+      <select id="brand" hidden><option value="yask">安川 · YRC1000</option><option value="estun">埃斯顿 · RCS2</option></select>
+      <select id="sample-type" hidden><option value="pose">视觉点位</option><option value="path">规划路径</option></select>
+      <div id="sample-type-set" hidden></div>
+      <div class="program-list"><button id="controller-program" type="button" data-program="controller" hidden><strong>控制柜作业</strong><small></small></button>
+      </div>
+      <span id="file" hidden></span><p id="source-type" hidden></p>
+      <div hidden><span id="photo-info"></span><span id="capture-info"></span><span id="result-info"></span><span id="exit-info"></span></div>
+    </aside>
+    <section class="editor" id="program" aria-label="程序正文">
+      <div id="program-code"><div id="program-sheet"><header class="editor-head"><strong class="tab" id="tab"></strong><div class="editor-actions"><button id="pop-code" aria-expanded="false">弹出程序框</button><button id="copy-source">复制正文</button><button id="edit-source">编辑正文</button><button id="undo" disabled>撤回</button><button class="primary" id="insert">＋ 插入指令</button></div></header>
+      <div class="source" id="source" tabindex="0" aria-label="机器人程序代码"></div>
+      <div id="source-edit-tools" class="editor-head" hidden><div class="editor-actions"><button class="primary" id="apply-source">应用修改</button><button id="cancel-source">取消</button></div><span id="source-edit-status" role="status"></span></div>
+      <textarea id="source-text" class="source source-text" aria-label="编辑机器人程序正文" spellcheck="false" wrap="off" hidden></textarea>
+      <footer class="editor-foot"><span id="format"></span><span id="line-count"></span></footer>
+      </div>
+      <details id="vision-results" class="result-drawer" hidden>
+        <div class="result-page-title"><strong>Vision 返回值</strong><span id="result-summary"></span></div>
+        <summary class="sr-only">Vision 返回值</summary>
+        <div class="shot-control" id="shot-control" hidden><label for="shot-list">拍照步骤</label><select id="shot-list"></select></div>
+        <div class="path-controls" id="path-inputs" hidden>
+          <div class="fields"><div><label for="path-sim-count">仿真回包点数 · I051</label><input id="path-sim-count" type="number" min="0" max="30" value="3" step="1"></div><div><label for="path-sim-grasp">仿真抓取序号 · I052</label><input id="path-sim-grasp" type="number" min="0" max="30" value="2" step="1"></div></div>
+          <div class="path-summary" id="path-progress" aria-live="polite"></div>
+        </div>
+        <div class="receipt" id="receipt"></div>
+      </details>
+      <details id="track-history" class="result-drawer" hidden>
+        <div class="result-page-title"><strong>仿真历史</strong><span id="track-count"></span></div>
+        <summary class="sr-only">仿真历史</summary>
+        <div class="track-tools"><button id="track-new">新一轮仿真</button><button id="track-settings">记录设置</button><button id="track-current" hidden>返回当前轨迹</button></div>
+        <div id="track-list" class="track-list"></div>
+      </details>
+      <nav class="program-tabs" aria-label="程序查看方式">
+        <button type="button" data-sheet="program-sheet" aria-pressed="true">程序</button>
+        <button type="button" data-sheet="vision-results" aria-pressed="false">Vision 返回值</button>
+        <button type="button" data-sheet="track-history" aria-pressed="false">仿真历史</button>
+      </nav></div>
+      <div class="simulation">
+        <div class="simulation-head"><div><h2>三维仿真</h2><p id="stage-status">正在加载模型</p></div><div class="simulation-actions"><button id="jog" aria-expanded="false">调姿态</button><button id="clear-trail">清除轨迹</button></div></div>
+        <iframe id="sim-stage" title="GP12 关节仿真" data-src="./index.html?programStage=1"></iframe>
+        <p id="no-stage" class="no-stage" hidden>这个程序还没有绑定三维模型。</p>
+        <div class="jog-controls" id="jog-controls" hidden></div>
+        <div class="simulation-foot"><span id="stage-joints">J1–J6 · °</span><span>关节插值预览</span></div>
+      </div>
+    </section>
+    <aside class="inspector" id="inspector">
+      <h2>执行状态</h2>
+      <div class="stats" aria-live="polite"><div class="state"><span id="state"></span><span id="counter"></span></div><p class="detail" id="detail"></p></div>
+      <section class="details">
+        <div class="inspect-title"><h2 id="inspect-title">指令参数</h2><span class="motion-line" id="motion-line"></span></div>
+        <div class="instruction-meaning" id="instruction-meaning" hidden><strong>指令作用</strong><p id="meaning-text"></p></div>
+        <details id="insert-form" open hidden>
+          <summary>插入位置与类型</summary>
+          <div class="fields"><div><label for="insert-side">位置</label><select id="insert-side"><option value="after">选中行后</option><option value="before">选中行前</option></select></div>
+          <div><label for="insert-kind">指令</label><select id="insert-kind"><option value="motion">运动</option><option value="capture">拍照并取结果</option><option value="wait">等待</option><option value="condition">条件分支</option><option value="output">设置 DO</option><option value="blank">空行</option></select></div></div>
+        </details>
+        <div id="motion-fields" hidden>
+          <div class="kind" aria-label="运动类型"><button data-kind="J">J<span>关节</span></button><button data-kind="L">L<span>直线</span></button><button data-kind="C">C<span>圆弧</span></button></div>
+          <div class="motionfields"><div><label for="target">目标点</label><select id="target"></select></div><div><label for="speed" id="speed-label">速度</label><input id="speed" type="number" min="0.1" step="any"></div></div>
+          <p class="target-preview-note" id="target-preview-note" aria-live="polite"></p>
+          <label for="via" id="via-label" hidden>圆弧经过点</label><select id="via" hidden></select>
+        </div>
+
+        <div class="teach" id="teach" hidden>
+          <div class="inspect-title"><h2>更新程序点</h2><span class="motion-line" id="teach-point"></span></div>
+          <button id="teach-sim">用仿真当前姿态更新</button>
+          <button id="teach-live" disabled>从示教器同步位姿</button>
+          <p id="teach-note">离线预览 · 控制柜未连接</p>
+        </div>
+        <div class="path-controls" id="path-options" hidden>
+          <label for="path-mode">路径点数模式</label><select id="path-mode"><option value="fixed">固定点数</option><option value="dynamic">按本轮 I051 循环</option></select>
+          <div class="fields" id="path-count-field"><div><label for="path-count">预计路径点数</label><input id="path-count" type="number" min="1" max="30" value="3" step="1"></div></div>
+          <p>夹爪动作按 I052 指定的路径点执行。仿真会记录抓取，真实夹爪动作需要映射本站信号。</p>
+        </div>
+        <div id="vision-socket-fields" hidden>
+          <label for="vision-ip">Vision 工控机地址</label><input id="vision-ip" type="text" inputmode="decimal" maxlength="15" spellcheck="false" placeholder="例如 192.168.1.10">
+          <div class="fields"><div><label for="vision-port">端口</label><input id="vision-port" type="number" min="1" max="65535" step="1"></div>
+          <div><label for="vision-timeout">超时（分钟）</label><input id="vision-timeout" type="number" min="1" step="1"></div></div>
+        </div>
+        <div id="capture-fields" hidden>
+          <label for="vision">Vision 工程</label><select id="vision"><option value="1">料盘抓取识别</option><option value="2">定位台工件识别</option></select>
+          <div id="capture-point-field" hidden><label for="capture-point">移动到拍照位</label><select id="capture-point"></select></div>
+          <div id="capture-type" hidden><label for="vision-output">获取内容</label><select id="vision-output"><option value="pose">视觉点位</option><option value="path">规划路径</option></select></div>
+          <p class="project-id" id="project-id"></p>
+        </div>
+        <div id="logic-fields" hidden>
+          <label for="logic-source" id="logic-source-label">信号来源</label><select id="logic-source"></select>
+          <div class="fields">
+            <div><label for="logic-number" id="logic-number-label">编号</label><input id="logic-number" type="number" step="any"></div>
+            <div id="logic-value-field"><label for="logic-value">目标值</label><input id="logic-value" type="number" step="1"></div>
+          </div>
+          <label for="with-else" id="else-option" hidden><input id="with-else" type="checkbox"> 添加否则分支</label>
+        </div>
+        <div class="fields edit-actions"><button id="apply" class="apply">更新指令</button><button id="cancel" class="apply" hidden>取消</button></div>
+        <p class="motion-status" id="motion-status" aria-live="polite"></p>
+      </section>
+      <section class="details"><h2>操作记录</h2><ul class="activity" id="log" aria-live="polite"></ul></section>
+    </aside>
+  </div>
+</main>
+<script src="./records.js"></script>
+<script>
+const samples = {
+  estun: {controller:'埃斯顿 · RCS2', file:'GZC_CAPTURE.erp', type:'Estun ERP', photo:[7,'t_l.APOS1'], exit:[22,'t_l.APOS2'], wait:15, start:1, end:25, code:`Start:
+CALL MM_INIT_SKT
+CALL MM_OPEN_SOCKET
+-- Move to the home position
+MovJ{P=t_l.APOS0}
+-- Move to the camera position
+MovL{P=t_l.APOS1}
+t_p.PROJECT_NUM.value = 1
+t_p.RECIPE_NUM.value = 2
+t_p.NEED_POINT_NUM.value = 0
+t_p.SEND_ROBOT_DATA_TYPE.value = 1
+-- Run Vision project
+CALL MM_START_VIS
+-- Wait before fetching the result
+Wait{T=1}
+CALL MM_GET_VIS_DATA
+IF ( t_p.MM_STATUS.value == 1100 ) THEN
+    t_p.USE_NUM.value = 1
+    CALL MM_GET_POSE
+    IF ( t_p.USE_LABEL.value == 5 ) THEN
+        MovJ{P=t_p.USE_POSE}
+        MovJ{P=t_l.APOS2}
+    ENDIF
+ENDIF
+CALL MM_CLOSE_SOCKET` }
+};
+function yaskawaSample(project, output) {
+  const path = output === 'path';
+  const job = path ? 'GZC_VIS_PATH' : 'GZC_VIS_POSE';
+  const photo = 'MOVJ C00001 VJ=12.00 PL=0';
+  const exit = 'MOVJ C00002 VJ=12.00';
+  const wait = 'WAIT IN#(23)=ON';
+  const start = 'NOP';
+  const file = job + '.JBI';
+  const source = path ? 'MM_S3_Vis_Path' : 'MM_S1_Vis_Basic';
+  const call = (name, args) => 'CALL JOB:' + name + (args ? ' ARGF"' + args.join(';') + '"' : '');
+  const requireStatus = (variable, expected) => ['IFTHENEXP ' + variable + '<>' + expected, '  PAUSE', 'ENDIF'];
+  const resultArgs = path ? [project,1,51,52,53] : [project,51,52];
+  const lines = [
+    '/JOB', '//NAME ' + job, '//POS', '///NPOS 2,0,0,0,0,0', '///TOOL 0', '///POSTYPE PULSE', '///PULSE',
+    'C00001=12500,-36120,40960,0,9600,0', 'C00002=0,-12000,24000,0,0,0',
+    '//INST', '///GROUP1 RB1', start,
+    call('MM_INIT_SOCKET',['192.0.2.10',50000,1]), photo, wait, call('MM_OPEN_SOCKET'),
+    call('MM_START_VIS',[project,0,2,30,80]), ...requireStatus('I080',1102),
+    call(path ? 'MM_GET_VISPATH' : 'MM_GET_VISDATA',resultArgs),
+    ...requireStatus(path ? 'I053' : 'I052',path ? 1103 : 1100),
+    call('MM_CLOSE_SOCKET'),
+    ...(path ? pathBlock('fixed',3).map(row=>row.text) : [call('MM_GET_POSE',[1,71,61,62]), 'MOVL P071 V=40.0 PL=0']),
+    exit, 'END'
+  ];
+  const lineOf = command => lines.indexOf(command) + 1;
+  return {controller:'安川 GP12 · YRC1000', file, type:'INFORM', source, code:lines.join('\n'),
+    start:lineOf(start), end:lines.length, wait:lineOf(wait),
+    photo:[lineOf(photo),'C00001'], exit:[lineOf(exit),'C00002']};
+}
+
+
+function multiVisionSample(){
+  const base=yaskawaSample(1,'pose');
+  const fixedExit='MOVJ C00003 VJ=12.00';
+  const lines=base.code.split('\n');
+  lines.splice(base.exit[0]-1,1,
+    "' Capture at the second position",
+    'MOVJ C00002 VJ=12.00 PL=0',
+    'CALL JOB:MM_OPEN_SOCKET',
+    'CALL JOB:MM_START_VIS ARGF"2;0;2;30;83"',
+    'IFTHENEXP I083<>1102','  PAUSE','ENDIF',
+    'CALL JOB:MM_GET_VISDATA ARGF"2;54;55"',
+    'IFTHENEXP I055<>1100','  PAUSE','ENDIF',
+    'CALL JOB:MM_CLOSE_SOCKET',
+    'CALL JOB:MM_GET_POSE ARGF"1;74;67;68"',
+    'MOVL P074 V=40.0 PL=0',fixedExit);
+  lines[1]='//NAME GZC_VIS_MULTI';
+  lines[3]='///NPOS 3,0,0,0,0,0';
+  lines.splice(9,0,'C00003=1200,-15000,25000,0,0,0');
+  return {...base,file:'GZC_VIS_MULTI.JBI',source:'两次到点拍照',code:lines.join('\n'),start:base.start+1,wait:base.wait+1,end:lines.length,
+    photo:[base.photo[0]+1,'C00001'],exit:[lines.indexOf(fixedExit)+1,'C00003']};
+}
+
+const $ = id => document.getElementById(id);
+const motionButtons = [...document.querySelectorAll('[data-kind]')];
+const names = {'vision-socket':'Vision 通信设置',motion:'运动指令',capture:'触发拍照',result:'读取 Vision 结果',wait:'等待条件',condition:'条件分支',output:'设置 DO',blank:'空行',raw:'指令参数'};
+const history = [];
+const programQuery=new URLSearchParams(location.search);
+const desktopProgramHost=programQuery.has('desktopWindow')?window.chrome?.webview:null;
+const teachPopup=!!desktopProgramHost||(window.parent!==window&&programQuery.has('teachPopup'));
+let pendingStart=null;
+if(teachPopup)document.body.classList.add('teach-popup');
+const stagePeer=()=>teachPopup?window.parent:$('sim-stage').contentWindow;
+
+const demoPoints = {
+  C00001:[12,-14,18,0,-22,0],
+  C00002:[-20,-25,28,10,-18,12],
+  P071:[25,-26,30,0,-30,6],
+  P072:[30,-30,36,0,-27,8],
+  P073:[31,-23,30,0,-26,8],
+  P074:[-29,-17,31,0,-25,-12],
+  C00003:[-4,-19,34,0,-25,3]
+};
+const modelStart=[0,-25,34,0,-26,0];
+const jointRanges=[[-170,170],[-90,155],[-85,150],[-200,200],[-150,150],[-455,455]];
+const projectDrafts=new Map();
+let activeProgram='', points={}, stageReady=false, moving=false, stagePose=null, requestedPose=modelStart.slice();
+const sendStage=(type,values,line,payload={})=>{
+  const data={stage:'gzc-program',type,joints:values,line,...payload};
+  if(desktopProgramHost)desktopProgramHost.postMessage(data);
+  else stagePeer()?.postMessage(data,'*');
+};
+const jogFields=jointRanges.map(([lower,upper],i)=>{
+  const label=document.createElement('label'), input=document.createElement('input');
+  label.textContent='J'+(i+1)+' °';
+  input.type='number';
+  input.step='1';
+  input.min=lower;
+  input.max=upper;
+  input.setAttribute('aria-label','J'+(i+1)+' 关节角');
+  input.onchange=()=>{
+    if(!input.checkValidity()||!Number.isFinite(input.valueAsNumber)) {syncJogs();return;}
+    const values=(stagePose?.joints||requestedPose).slice();
+    values[i]=input.valueAsNumber;
+    requestedPose=values;
+    sendStage('set',values);
+    $('stage-status').textContent='手动调姿态 · 可更新选中的点';
+  };
+  label.append(input);
+  $('jog-controls').append(label);
+  return input;
+});
+function syncJogs(){
+  const values=stagePose?.joints;
+  if(!values)return;
+  $('stage-joints').textContent='J1–J6  '+values.map(value=>value.toFixed(1)).join(' / ')+'°';
+  jogFields.forEach((input,i)=>{if(document.activeElement!==input)input.value=values[i].toFixed(1);});
+}
+function updateTeach(kind){
+  const visible=kind==='motion'&&!inserting;
+  $('teach').hidden=!visible;
+  if(!visible)return;
+  const target=selected.data.target;
+  const eligible=isYaskawa()&&/^C\d+$/i.test(target);
+  $('teach-live').disabled=!(desktopActive()&&desktopState.teach&&eligible&&!moving&&!timer);
+  $('teach-point').textContent=target;
+  $('teach-sim').disabled=!stageReady||!stagePose||!eligible||moving||!!timer||desktopActive()&&!desktopState.teach;
+  const taught=points[target]?.taught;
+  $('teach-note').textContent=taught?'仿真草稿 · '+taught.map(v=>v.toFixed(1)).join(' / ')+'°':
+    eligible?'更新同名示教点的仿真位姿。控制柜未连接。': target.startsWith('P')?'这是 Vision 返回的点，由本轮结果更新。':'这个程序尚未绑定对应的模型。';
+}
+$('teach-sim').onclick=()=>{
+  if($('teach-sim').disabled)return;
+  const target=selected.data.target;
+  if(desktopActive()){requestDesktop('program-model-point',{target,joints:stagePose.joints});return;}
+  remember();
+  points[target]={joints:stagePose.joints.slice(),taught:stagePose.joints.slice()};
+  entries.filter(entry=>entry.kind==='motion'&&entry.data.target===target).forEach(entry=>entry.edited=true);
+  refresh();
+  log('已用仿真姿态更新 '+target+' · 同名点引用同步');
+};
+$('jog').onclick=()=>{
+  const show=$('jog-controls').hidden;
+  $('jog-controls').hidden=!show;
+  $('jog').setAttribute('aria-expanded',show);
+  if(show)syncJogs();
+};
+$('clear-trail').onclick=()=>sendStage('clear');
+function resetStage(){
+  moving=false;
+  stagePose=null;
+  if(!teachPopup)requestedPose=modelStart.slice();
+  $('sim-stage').hidden=!isYaskawa();
+  $('no-stage').hidden=isYaskawa();
+  $('jog-controls').hidden=true;
+  $('jog').setAttribute('aria-expanded','false');
+  $('stage-status').textContent=isYaskawa()?(stageReady?'GP12 · 等待单步':'正在加载 GP12 模型'):'埃斯顿 · 程序逐行预览';
+  $('stage-joints').textContent='J1–J6 · °';
+  if(stageReady&&isYaskawa()){
+    if(teachPopup)sendStage('read');
+    else{sendStage('clear');sendStage('set',requestedPose);}
+  }
+  updateStageControls();
+}
+function updateStageControls(){
+  $('step').disabled=!!timer||moving||editingText;
+  $('edit-source').disabled=!!timer||moving||desktopActive()&&!desktopProgram.editable;
+  $('insert').disabled=!!timer||moving||editingText;
+  $('undo').disabled=!!timer||moving||editingText||history.length===0;
+  $('run').disabled=!!timer||moving||editingText;
+  $('stop').disabled=!timer&&!moving;
+  document.querySelectorAll('[data-program]').forEach(button=>button.disabled=!!timer||moving||editingText);
+  $('jog').disabled=!stageReady||!isYaskawa()||moving||!!timer;
+  $('clear-trail').disabled=$('jog').disabled;
+  jogFields.forEach(input=>input.disabled=$('jog').disabled);
+  renderTracks();
+  updateDesktopControls();
+}
+function advanceStage(){
+  const line=where(active);
+  const plannedPoint=active.pathStep?.role==='point'?pathTarget:null;
+  const target=plannedPoint?.id||(active.kind==='motion'?active.data.target:null);
+  const pose=plannedPoint?.joints||points[target]?.joints;
+  if(!isYaskawa()||!stageReady||!target||!pose){
+    if(isYaskawa()&&target&&!pose){
+      $('stage-status').textContent=lineNumber(line)+' · '+target+' 无仿真位姿';
+      setState('单步暂停',target+' 无仿真位姿');
+      return;
+    }
+    if(isYaskawa())$('stage-status').textContent=lineNumber(line)+' · '+(({capture:'触发拍照',result:'读取 Vision 结果',wait:'等待条件',condition:'判断条件'})[active.kind] || '程序指令');
+    return;
+  }
+  setState('移动中','前往 '+target);
+  $('stage-status').textContent=lineNumber(line)+' · 正在走向 '+target;
+  moving=true;
+  if(viewedRun)showLiveTrack();
+  updateStageControls();
+  updateTeach(selected.kind);
+  requestedPose=pose;
+  sendStage('move',requestedPose,line);
+}
+if(desktopProgramHost)desktopProgramHost.addEventListener('message',event=>handleStageMessage(event.data));
+else window.addEventListener('message',event=>{if(event.source===stagePeer())handleStageMessage(event.data);});
+function handleStageMessage(message){
+  if(message?.stage!=='gzc-program')return;
+  if(message.type==='teaching-appearance'&&teachPopup){
+    document.documentElement.dataset.teachingAppearance=message.appearance==='light'?'light':'dark';
+    return;
+  }
+  if(message.type==='select-teach-point'&&message.program===$('tab').textContent){select(entries.find(entry=>entry.kind==='motion'&&entry.data.target===message.target));return;}
+  if(message.type==='desktop-event'){receiveDesktop(message.data);return;}
+  if(message.type==='trace'){recordSegment(message.positions);return;}
+  if(message.type==='track-data'){applyTrackData(message);return;}
+  if(message.type==='point-poses'){for(const item of message.poses)visionPoses.set(item.id,item.pose);updateResultDrawer();return;}
+  if(message.type==='suspend'){$('stop').onclick();return;}
+  if(message.type==='unavailable'){$('stage-status').textContent='三维模型不可用';return;}
+  if(message.type==='blocked'&&moving){moving=false;stopTimer();setState('仿真已暂停','请先停止仿真页里正在播放的轨迹');refresh();return;}
+  if(message.type==='ready'){
+    stageReady=true;
+    sendStage('describe-points',null,null,{targets:[...pointSpecs(true),...pointSpecs({points:[{id:'P074'}]})]});
+    resetStage();
+    sendStage('robot-status',null,null,{state:'仿真就绪'});
+    updateTargetPreview();
+    return;
+  }
+  if(message.type==='pose'&&message.joints?.length===6){
+    stagePose=message;
+    syncJogs();
+    updateTeach(selected.kind);
+    updateTargetPreview();
+  }
+  if(message.type==='arrived'&&moving&&message.line===where(active)){
+    moving=false;
+  const plannedPoint=active.pathStep?.role==='point'?pathTarget:null;
+    const target=plannedPoint?.id||active.data.target;
+    if(plannedPoint){pathMoved.push(active.pathStep.index||pathIndex);refreshPathSummary();}
+    $('stage-status').textContent=lineNumber(message.line)+' · 已到 '+target;
+    setState(timer?'仿真运行中':'单步暂停','已到 '+target);
+    sendStage('robot-status',null,null,{state:'已到位',detail:target+' · '+lineNumber(message.line)});
+    updateStageControls();
+    updateTeach(selected.kind);
+  }
+}
+function switchProgram(id) {
+  if(id===activeProgram||timer||moving||editingText||id==='controller')return;
+  if(activeProgram)projectDrafts.set(activeProgram,{sample,entries,selected,active,points,history:history.slice()});
+  if(stageReady){sendStage('clear');sendStage('clear-vision');}
+  liveRun=null;selectedTarget=null;showLiveTrack();
+  activeProgram=id;
+  pendingStart=null;
+  $('brand').value=id==='estun'?'estun':'yask';
+  if(id!=='estun')$('sample-type').value=id==='multi'?'pose':id;
+  const saved=projectDrafts.get(id);
+  if(saved){
+    stopTimer();
+    ({sample,entries,selected,active,points}=saved);
+    history.splice(0,history.length,...saved.history);
+    inserting=false;
+    setState('就绪');
+    paintProgram();
+    refresh();
+  } else openSample();
+  resetPathPlayback();
+  $('path-sim-count').value=pathMock().count;
+  $('path-sim-grasp').value=pathMock().grasp;
+  resetStage();
+}
+function paintProgram(){
+  $('controller').textContent=sample.controller;
+  $('file').textContent=$('tab').textContent=sample.file;
+  $('format').textContent=sample.type;
+  $('source-type').textContent=sample.source||'本地示例 · '+sample.type;
+  document.querySelectorAll('[data-program]').forEach(button=>button.setAttribute('aria-pressed',button.dataset.program===activeProgram));
+}
+document.querySelectorAll('[data-program]').forEach(button=>button.onclick=()=>switchProgram(button.dataset.program));
+
+const projectNames = ['','料盘抓取识别','定位台工件识别'];
+let sample, entries, selected, active, anchor, inserting, motionKind, timer, resultEntry;
+const isYaskawa = () => $('brand').value === 'yask';
+const raw = text => ({kind:'raw',text});
+const lineNumber = line => 'L' + String(line).padStart(3,'0');
+
+const socketArgs=/^(\s*CALL\s+JOB:MM_INIT_SOCKET\s+ARGF\s*")([^";]*);([^";]*);([^";]*)(".*)$/i;
+function makeEntry(text,binding) {
+  const socket=text.match(socketArgs);
+  if(socket)return {kind:'vision-socket',data:{address:socket[2].trim(),port:socket[3].trim(),timeout:socket[4].trim()},text};
+  const move = text.match(/^(\s*)MOV([JLC])(?:\s+(\w+)\s+VJ?=([\d.]+)(.*)|\{P=([\w.]+)\})$/i);
+  if (move) return {kind:'motion',data:{type:move[2].toUpperCase(),target:move[3]||move[6],speed:move[4]||'',via:'',suffix:move[5]||'',indent:move[1]},text};
+  if (/^\s*CALL (?:JOB:)?MM_START_VIS\b/.test(text)) return {kind:'capture',binding,text};
+  if (/^\s*CALL (?:JOB:)?MM_GET_VIS_(?:DATA|PATH)\b|^\s*CALL JOB:MM_GET_VIS(?:DATA|PATH)\b/.test(text)) return {kind:'result',binding,text};
+  if (/^\s*t_p\.PROJECT_NUM\.value\s*=/.test(text)) return {kind:'capture-project',binding,text};
+  const wait=text.match(/^\s*WAIT\s+IN#\((\d+)\)\s*=\s*(ON|OFF)\s*$/i);
+  if(wait)return {kind:'wait',data:{source:'di',number:Number(wait[1]),value:wait[2].toUpperCase()==='ON'?1:0},text};
+  const seconds=text.match(/^\s*(?:TIMER\s+T=|Wait\{T=)([\d.]+)/i);
+  if(seconds)return {kind:'wait',data:{source:'time',number:Number(seconds[1])},text};
+  const output=text.match(/^\s*DOUT\s+OT#\((\d+)\)\s+(ON|OFF)\s*$/i);
+  if(output)return {kind:'output',data:{source:'do',number:Number(output[1]),value:output[2].toUpperCase()==='ON'?1:0},text};
+  const condition = text.match(/^\s*IFTHENEXP I(\d+)(<>|=)(-?\d+)/);
+  if (condition) return {kind:'condition',data:{source:condition[2]==='='?'is':'not',number:Number(condition[1]),value:Number(condition[3])},text};
+  return raw(text);
+}
+function programRows() {
+  return entries.flatMap(entry => (entry.lines || [entry.text]).map((text,offset) => ({entry,text,offset})));
+}
+function where(entry) {
+  return programRows().findIndex(row=>row.entry===entry) + 1;
+}
+function remember() {
+  history.push(structuredClone({entries,points,selected:entries.indexOf(selected),active:entries.indexOf(active),
+    start:entries.indexOf(sample.startEntry),photo:entries.indexOf(sample.photoEntry),exit:entries.indexOf(sample.exitEntry)}));
+}
+function undo() {
+  const snapshot = history.pop();
+  if (!snapshot) return;
+  entries=snapshot.entries;
+  resetPathPlayback();
+  pendingStart=null;
+  points=snapshot.points;
+  selected=entries[snapshot.selected];
+  active=entries[snapshot.active];
+  sample.startEntry=entries[snapshot.start];
+  sample.photoEntry=entries[snapshot.photo];
+  sample.exitEntry=entries[snapshot.exit];
+  refresh();
+  log('已撤回上一步修改');
+}
+function openSample() {
+  pendingStart=null;
+  stopTimer();
+  const output = $('sample-type').value;
+  sample = isYaskawa() ? (activeProgram==='multi'?multiVisionSample():yaskawaSample(1,output)) : samples.estun;
+  entries = parseTextEntries(sample.code.split('\n'));
+  setPathRoles();
+  resetPathPlayback();
+  $('path-sim-count').value=pathMock().count;
+  $('path-sim-grasp').value=pathMock().grasp;
+  sample.startEntry = entries[sample.start-1];
+  sample.photoEntry = entries[sample.photo[0]-1];
+  sample.exitEntry = entries[sample.exit[0]-1];
+  selected = entries.find(entry=>entry.kind==='capture');
+  active = sample.startEntry;
+  inserting = false;
+  history.length=0;
+  points=Object.fromEntries(Object.entries(demoPoints).map(([key,joints])=>[key,{joints:joints.slice()}]));
+  paintProgram();
+  $('sample-type-set').hidden = !isYaskawa();
+  $('controller').textContent=sample.controller;
+  $('file').textContent=$('tab').textContent=sample.file;
+  $('source-type').textContent=sample.source||'本地示例 · '+sample.type;
+  $('format').textContent=sample.type;
+  $('log').replaceChildren();
+  log('已载入程序示例');
+  setState('就绪');
+  refresh();
+}
+function drawSource() {
+  const source=$('source');
+  const scroll=source.scrollTop;
+  const rows=programRows();
+  source.replaceChildren(...rows.map(({entry,text,offset},index)=>{
+    const row=document.createElement('div');
+    row.className='row';
+    row.classList.toggle('located',entry===selected);
+    row.classList.toggle('current',entry===active && offset===0);
+    row.classList.toggle('edited',!!entry.edited && offset===0);
+    const gutter=document.createElement('span');
+    gutter.className='gutter';
+    gutter.textContent=String(index+1).padStart(2,'0');
+    gutter.setAttribute('aria-hidden','true');
+    const code=document.createElement('button');
+    code.className='code motion';
+    code.type='button';
+    code.setAttribute('aria-label','第 '+(index+1)+' 行 '+(text.trim()||'空行'));
+    code.onclick=()=>select(entry,index);
+    if(canStartAt(entry)){
+      row.title='双击定位到这一行';
+      row.ondblclick=()=>jumpTo(entry,index);
+    }
+    syntax(text,code);
+    row.append(gutter,code);
+    return row;
+  }));
+  source.scrollTop=scroll;
+  const job=isYaskawa()&&entries.find(entry=>/^\s*\/\/NAME\s+\S+/i.test(entry.text));
+  $('tab').textContent=job?job.text.trim().split(/\s+/)[1]+'.JBI':sample.file;
+  const card=document.querySelector('[data-program="'+activeProgram+'"] small');
+  if(card)card.textContent=(isYaskawa()?'安川 · ':'埃斯顿 · ')+$('tab').textContent;
+  $('line-count').textContent=rows.length+' 行';
+  $('counter').textContent=lineNumber(where(active));
+  $('undo').disabled=history.length===0||!!timer;
+  $('insert').disabled=!!timer;
+  for (const [id,entry] of [['photo',sample.photoEntry],['exit',sample.exitEntry],
+    ['capture',entries.find(e=>e.kind==='capture')],['result',entries.find(e=>e.kind==='result')]]) {
+    $(id+'-info').textContent='第 '+where(entry)+' 行'+(entry?.data?.target?' · '+entry.data.target:'');
+  }
+}
+function reveal(index) {
+  const panel=$('source'), row=panel.children[index];
+  if (!row||!panel.getClientRects().length) return;
+  const visible=panel.getBoundingClientRect(), position=row.getBoundingClientRect();
+  if(position.top<visible.top) panel.scrollTop-=visible.top-position.top;
+  if(position.bottom>visible.bottom) panel.scrollTop+=position.bottom-visible.bottom;
+}
+function select(entry,index=where(entry)-1) {
+  if (!entry) return;
+  if (entry.kind==='capture-project') entry=entries.find(candidate=>candidate.kind==='capture'&&candidate.binding===entry.binding)||entry;
+  selected=entry;
+  inserting=false;
+  const rows=$('source').children;
+  for(const row of rows)row.classList.remove('located');
+  if(rows[index])rows[index].classList.add('located');
+  drawInspector();
+  updateStageControls();
+  reveal(index);
+  rows[index]?.querySelector('button').focus({preventScroll:true});
+}
+function refresh(index=where(selected)-1) {
+  drawSource();
+  drawInspector();
+  updateStageControls();
+  reveal(index);
+}
+function options(select,choices,value) {
+  select.replaceChildren(...choices.map(([key,label])=>{
+    const item=document.createElement('option');
+    item.value=key;
+    item.textContent=label;
+    return item;
+  }));
+  select.value=value;
+}
+function updateTargetPreview(){
+  const target=!editingText&&!$('motion-fields').hidden?$('target').value:'';
+  const joints=target&&isYaskawa()?points[target]?.joints:null;
+  $('target-preview-note').textContent=target?(joints?'':'该目标没有可用的三维仿真姿态。'):'';
+  if(stageReady)sendStage('target-robot',joints||null,null,{label:target});
+  if(teachPopup){
+    const sourceTarget=!editingText&&!inserting&&selected?.kind==='motion'&&/^C\d+$/i.test(selected.data.target)?selected.data.target:null;
+    sendStage('teaching-target',null,null,{target:sourceTarget,program:$('tab').textContent});
+  }
+}
+$('target').onchange=updateTargetPreview;
+function drawMotion(data={}) {
+  const list=[...new Set(entries.filter(e=>e.kind==='motion').map(e=>e.data.target))].map(point=>[point,point]);
+  options($('target'),[['','请选择'],...list],data.target||'');
+  options($('via'),[['','请选择'],...list],data.via||'');
+  $('speed').value=data.speed||'';
+  setMotionKind(data.type||'J');
+}
+function setMotionKind(type) {
+  motionKind=type;
+  motionButtons.forEach(button=>button.setAttribute('aria-pressed',button.dataset.kind===type));
+  $('via').hidden=$('via-label').hidden=type!=='C';
+  $('speed-label').textContent=!isYaskawa()?'速度（草稿）':type==='J'?'速度 %':'速度 mm/s';
+  $('speed').max=isYaskawa()&&type==='J'?100:'';
+}
+function logicSources(kind) {
+  if(kind==='wait') return isYaskawa()?[['di','DI 输入'],['time','等待秒数']]:[['time','等待秒数'],['di','DI 输入（草稿）']];
+  if(kind==='output') return [['do','DO 输出']];
+  return [['label','Vision 标签等于'],['status','Vision 状态码等于'],['is','整数变量等于'],['not','整数变量不等于']];
+}
+function drawLogic(kind,data={}) {
+  options($('logic-source'),logicSources(kind),data.source||logicSources(kind)[0][0]);
+  $('logic-number').value=data.number??(kind==='wait'&&$('logic-source').value==='time'?1:23);
+  $('logic-value').value=data.value??1;
+  updateLogicFields();
+}
+function updateLogicFields() {
+  const source=$('logic-source').value;
+  $('logic-number').parentElement.hidden = ['label','status'].includes(source);
+  $('logic-number-label').textContent=({time:'秒数',di:'输入编号',do:'输出编号'})[source]||'整数变量编号';
+  $('logic-value-field').hidden=source==='time';
+}
+
+function instructionMeaning(entry){
+  const text=entry.text.trim();
+  const commands=text.match(/^CALL\s+(?:JOB:)?(MM_[A-Z_]+)(?:\s+ARGF\s*"([^"]*)")?/i);
+  if(commands){
+    const args=commands[2]?.split(';').map(value=>value.trim())||[];
+    const register=(prefix,index)=>args[index]&&/^\d+$/.test(args[index])?prefix+args[index].padStart(3,'0'):'对应变量';
+    switch(commands[1].toUpperCase()){
+      case 'MM_INIT_SOCKET':return '配置机器人要连接的 Vision 工控机 IPv4 地址、端口和通信超时（分钟）。';
+      case 'MM_OPEN_SOCKET':return '建立机器人与视觉工控机的 TCP 连接。';
+      case 'MM_CLOSE_SOCKET':return '结束本轮视觉通信并关闭连接。已接收的结果仍可从控制柜内存转存。';
+      case 'MM_START_VIS':return '触发'+(entry.binding?.project?' Vision 工程 '+entry.binding.project:'当前设置的 Vision 工程')+'运行，开始本轮拍照和识别。'+(args.length>4?'触发状态写入 '+register('I',4)+'。':'');
+      case 'MM_GET_VISDATA':case 'MM_GET_VIS_DATA':return '读取本轮视觉结果。'+(args.length>2?'点数写入 '+register('I',1)+'，状态码写入 '+register('I',2)+'。1100 表示成功取回本轮点位；其他值可用于暂停或进入错误处理分支。':'');
+      case 'MM_GET_VISPATH':case 'MM_GET_VIS_PATH':return '读取本轮规划路径。'+(args.length>4?'点数写入 '+register('I',2)+'，抓取点序号写入 '+register('I',3)+'，状态码写入 '+register('I',4)+'。':'');
+      case 'MM_GET_POSE':case 'MM_GET_JPS':
+        return (args[0]?'把第 '+args[0]+' 个结果转存':'转存选定的视觉结果')+'。'+(args.length>3?(commands[1].toUpperCase()==='MM_GET_JPS'?'关节角':'位姿')+' → '+register('P',1)+'，标签 → '+register('I',2)+'，工具号 → '+register('I',3)+'。':'');
+    }
+  }
+  if(entry.kind==='motion'){
+    const {type,target,speed}=entry.data;
+    const relation={J:'各关节插值移动',L:'工具中心沿直线移动',C:'工具中心沿圆弧移动'}[type];
+    const unit=isYaskawa()?(type==='J'?'%':' mm/s'):'';
+    return relation+'到 '+target+'。'+(speed?'速度 '+speed+unit+'。':'')+(/\bPL=0\b/.test(text)?'位置等级 PL=0。':'');
+  }
+  if(entry.kind==='wait'){
+    const {source,number,value}=entry.data;
+    return source==='di'?'等待 DI'+number+' 达到 '+value+'，条件满足后继续。':'等待 '+number+' 秒后继续。';
+  }
+  if(entry.kind==='output')return '把 DO'+entry.data.number+' 设为 '+entry.data.value+'。';
+  if(entry.kind==='condition'){
+    const {source,number,value}=entry.data;
+    if(isYaskawa()&&[1100,1102,1103].includes(value)&&source==='not'){
+      const result={1100:'视觉结果读取',1102:'Vision 触发',1103:'路径读取'}[value];
+      return '检查 '+result+'的状态码。I'+String(number).padStart(3,'0')+' 不等于 '+value+' 时执行下方分支。';
+    }
+    return '判断条件。成立时执行下方分支，遇到 ELSE 可以转入另一分支，ENDIF 结束判断。';
+  }
+  if(/^PAUSE\b/i.test(text))return '程序执行到这一行时暂停。若在条件分支内，只有进入该分支才会执行。';
+  if(/^ENDIF\b/i.test(text))return '结束当前条件判断，继续执行分支后的指令。';
+  if(/^ELSE\b/i.test(text))return '条件不成立时，从这里执行另一分支。';
+  if(/^END$/i.test(text))return '结束当前作业。';
+  if(/^NOP\b/i.test(text))return '占位指令，执行到这里时直接继续到下一行。';
+  return '';
+}
+
+function drawInspector() {
+  const kind=inserting?$('insert-kind').value:selected.kind;
+  const binding=selected.binding;
+  $('inspect-title').textContent=inserting?'插入指令':names[kind]||'指令参数';
+  $('motion-line').textContent=lineNumber(where(selected));
+  const meaning=inserting?'':instructionMeaning(selected);
+  $('instruction-meaning').hidden=!meaning;
+  $('meaning-text').textContent=meaning;
+  $('insert-form').hidden=!inserting;
+  $('cancel').hidden=!inserting;
+  $('motion-fields').hidden=kind!=='motion';
+  $('capture-fields').hidden=kind!=='capture';
+  $('vision-socket-fields').hidden=kind!=='vision-socket';
+  $('capture-type').hidden=!(kind==='capture' && inserting && isYaskawa());
+  $('capture-point-field').hidden=!(kind==='capture'&&inserting);
+  $('logic-fields').hidden=!['wait','condition','output'].includes(kind);
+  $('else-option').hidden=!(inserting&&kind==='condition');
+  $('apply').hidden=!inserting && !['motion','wait','condition','output','vision-socket'].includes(kind);
+  $('apply').textContent=inserting?'插入到程序':'更新指令';
+  const pathConfig=!inserting&&managedPath();
+  const editPath=!!pathConfig&&(['exact','positive'].includes(selected.pathStep?.role)||kind==='result'&&binding?.output==='path');
+  $('path-options').hidden=!editPath;
+  if(editPath){
+    $('inspect-title').textContent='路径点数';
+    $('logic-fields').hidden=true;
+    $('path-mode').value=pathConfig.mode;
+    $('path-count').value=pathConfig.count;
+    $('path-count-field').hidden=pathConfig.mode==='dynamic';
+    $('apply').hidden=false;
+    $('apply').textContent='更新路径指令';
+  }
+  $('apply').disabled=!!timer||desktopActive()&&!desktopProgram.editable;
+  $('vision').disabled=$('apply').disabled;
+  $('motion-status').textContent=kind==='raw'?'选中任意一行可插入指令。':'';
+  if(kind==='motion') drawMotion(inserting?undefined:selected.data);
+  if(kind==='vision-socket'){
+    $('vision-ip').value=selected.data.address;
+    $('vision-port').value=selected.data.port;
+    $('vision-timeout').value=selected.data.timeout;
+  }
+  updateTargetPreview();
+  updateTeach(kind);
+  if(['wait','condition','output'].includes(kind)) drawLogic(kind,inserting?undefined:selected.data);
+  if(kind==='capture') {
+    const project=inserting?1:binding?.project;
+    if(inserting){
+      const targets=[...new Set(entries.filter(entry=>entry.kind==='motion'&&/^(?:C\d+|t_l\.APOS\d+)$/i.test(entry.data.target)).map(entry=>entry.data.target))];
+      options($('capture-point'),[['','当前位置拍照'],...targets.map(target=>[target,target])],'');
+    }
+    const projects=availableProjects();
+    if(!project)projects.unshift(['','选择 Vision 工程']);
+    else if(!projectName(project))projects.unshift([String(project),'工程编号 '+project]);
+    options($('vision'),projects,String(project||''));
+    $('project-id').textContent=project?'登记编号 '+project:'';
+  }
+  if(!inserting&&['capture','result'].includes(kind))resultEntry=selected;
+  updateResultDrawer();
+}
+function shots(){
+  return entries.filter(entry=>entry.kind==='capture');
+}
+function shotResults(shot){
+  return entries.find(entry=>entry.kind==='result'&&entry.binding===shot.binding)||shot;
+}
+function updateResultDrawer(){
+  refreshPathSummary();
+  if(!entries.includes(resultEntry))resultEntry=entries.find(entry=>entry.kind==='result')||entries.find(entry=>entry.kind==='capture');
+  const binding=resultEntry?.binding;
+  const all=shots();
+  const index=all.findIndex(shot=>shot.binding===binding);
+  $('shot-control').hidden=all.length<2;
+  if(all.length>1)options($('shot-list'),all.map((shot,i)=>[String(i),'拍照 '+(i+1)+' · '+(projectName(shot.binding.project)||('工程 '+(shot.binding.project||'未选')))+' · '+lineNumber(where(shot))]),String(index));
+  $('result-summary').textContent=binding?(binding.lastSimTime?new Date(binding.lastSimTime).toLocaleTimeString('zh-CN',{hour12:false})+' · ':'')+'示例回包'+(index>=0&&all.length>1?' · 拍照 '+(index+1):'')+(binding.project?' · 工程 '+binding.project:''):'';
+  if(binding){drawResults(binding,resultEntry.kind);return;}
+  const empty=document.createElement('p');
+  empty.textContent='当前程序没有可显示的 Vision 返回值。';
+  $('receipt').replaceChildren(empty);
+}
+$('shot-list').onchange=()=>{
+  const shot=shots()[Number($('shot-list').value)];
+  if(!shot)return;
+  resultEntry=shotResults(shot);selectedTarget=null;
+  updateResultDrawer();
+  if(stageReady)sendStage('clear-vision');
+  if($('vision-results').open)currentVisionPoint(pointSpecs(shot.binding)[0]?.id);
+};
+function drawResults(binding,kind) {
+  const path=binding.output==='path';
+  const entriesOfShot=entries.filter(entry=>entry.binding===binding);
+  const register=(type,i)=>{
+    const args=entriesOfShot.find(entry=>entry.kind===type)?.text.match(/\bARGF\s*"([^"]+)"/i)?.[1].split(';');
+    return args?.[i]?'I'+args[i].trim().padStart(3,'0'):'状态';
+  };
+  const head=kind==='capture'?['拍照触发','工程 '+binding.project+' · '+(projectName(binding.project)||'当前正文'),isYaskawa()?register('capture',4)+' = 1102':'触发状态：已接受']:
+    ['取结果','工程 '+binding.project+' · '+(projectName(binding.project)||'当前正文'),isYaskawa()?register('result',path?4:2)+' = '+(path?1103:1100):'MM_STATUS = 1100'];
+  const items=[{title:head[0],detail:head[1],value:head[2]}];
+  if(isYaskawa())for(const point of pointSpecs(binding)){
+    const pose=visionPoses.get(point.id);
+    const position=pose?.slice(0,3).map(value=>value.toFixed(1)).join(' / ');
+    const rotation=pose?.slice(3).map(value=>value.toFixed(1)).join(' / ');
+    const angles=point.joints.map(value=>value.toFixed(1)).join(' / ');
+    const value=path?'关节角 '+angles+' °':position?'XYZ '+position+' mm · RxRyRz '+rotation+' °':'等待模型坐标';
+    items.push({id:point.id,title:point.id+(path?' · 路径点':' · 视觉点'),detail:'标签 '+point.label+' · 工具号 '+point.tool+(point.labelRegister?' · '+point.labelRegister+' / '+point.toolRegister:''),value});
+  } else items.push({title:'示例视觉点',detail:'标签 5 · 工具号 1',value:'XYZ 452.3 / −127.8 / 608.2 mm'});
+  $('receipt').replaceChildren(...items.map(({id,title,detail,value})=>{
+    const card=document.createElement(id?'button':'div');
+    card.className=id?'result-card point-choice':'result-card';
+    if(id){card.type='button';card.dataset.visionPoint=id;card.disabled=!stageReady;card.setAttribute('aria-pressed',selectedTarget===id);card.onclick=()=>currentVisionPoint(id);}
+    const strong=document.createElement('strong'), span=document.createElement('span'), code=document.createElement('code');
+    strong.textContent=title;span.textContent=detail;code.textContent=value;
+    card.append(strong,span,code);
+    return card;
+  }));
+}
+
+function updateProject(binding,project) {
+  binding.project=project;
+  for(const entry of entries.filter(item=>item.binding===binding)) {
+    if(entry.kind==='capture-project') entry.text='t_p.PROJECT_NUM.value = '+project;
+    else if(isYaskawa()) entry.text=entry.text.replace(/ARGF"\d+;/,'ARGF"'+project+';');
+    entry.edited=true;
+  }
+}
+function newCapture(project,output) {
+  const binding={project,output}, path=output==='path';
+  const text=isYaskawa()?'CALL JOB:MM_START_VIS ARGF"'+project+';0;2;30;80"':'CALL MM_START_VIS';
+  const capture={kind:'capture',binding,text,edited:true};
+  const result={kind:'result',binding,edited:true,text:isYaskawa()?(path?
+    'CALL JOB:MM_GET_VISPATH ARGF"'+project+';1;51;52;53"':'CALL JOB:MM_GET_VISDATA ARGF"'+project+';51;52"'):'CALL MM_GET_VIS_DATA'};
+  if(!isYaskawa()) return [{kind:'capture-project',binding,text:'t_p.PROJECT_NUM.value = '+project},capture,result];
+  const check=(number,value)=>[
+    {kind:'condition',data:{source:'not',number,value},text:'IFTHENEXP I'+String(number).padStart(3,'0')+'<>'+value},
+    raw('  PAUSE'),raw('ENDIF')];
+  return [capture,...check(80,1102),result,...check(path?53:52,path?1103:1100)];
+}
+function fromMotion() {
+  const target=$('target').value, speed=$('speed').valueAsNumber, via=motionKind==='C'?$('via').value:'';
+  if(!target||!Number.isFinite(speed)||!$('speed').checkValidity()||speed<=0) throw Error('请选择目标点并填写有效速度。');
+  if(motionKind==='C'&&(!via||via===target)) throw Error('圆弧需要一个不同于目标点的经过点。');
+  const previous=inserting?{}:selected.data;
+  const data={type:motionKind,target,speed,via,indent:previous.indent||'',suffix:previous.suffix||''};
+  let lines;
+  if(!isYaskawa()) {
+    const preview='-- '+motionKind+' '+(via?via+' → ':'')+target+' · speed='+speed+' [GZC draft]';
+    data.original=inserting?'':(previous.original??selected.text);
+    lines=data.original?[data.original,preview]:[preview];
+  } else {
+    const format=point=>data.indent+'MOV'+motionKind+' '+point+(motionKind==='J'?' VJ=':' V=')+speed+data.suffix;
+    lines=via?[format(via),format(target)]:[format(target)];
+  }
+  return {kind:'motion',data,text:lines[0],lines,edited:true};
+}
+function fromLogic(kind) {
+  const source=$('logic-source').value;
+  const number=$('logic-number').valueAsNumber, value=$('logic-value').valueAsNumber;
+  const binary=['di','do'].includes(source);
+  const derived=['label','status'].includes(source);
+  if(source==='time') {
+    if(!Number.isFinite(number)||number<=0) throw Error('请输入大于 0 的等待秒数。');
+  } else if((!derived&&(!Number.isInteger(number)||number<(binary?1:0)))||!Number.isInteger(value)||(binary&&![0,1].includes(value))) {
+    throw Error(binary?'请输入信号编号和目标值 0 或 1。':'请输入有效的整数变量编号和值。');
+  }
+  const data={source,number,value}, bit=value===1?'ON':'OFF';
+  let text;
+  if(kind==='output') text=isYaskawa()?'DOUT OT#('+number+') '+bit:'SetDO{IO=t_l.DO'+number+',Val='+value+'}';
+  else if(kind==='wait') {
+    text=source==='time'?(isYaskawa()?'TIMER T='+number:'Wait{T='+number+'}') :
+      (isYaskawa()?'WAIT IN#('+number+')='+bit:'-- Wait for DI '+number+' = '+value+' [GZC draft]');
+  } else {
+    const path=(entries.find(e=>e.kind==='capture')?.binding.output==='path');
+    const register=source==='label'?'061':source==='status'?(path?'053':'052'):String(number).padStart(3,'0');
+    text=isYaskawa()?'IFTHENEXP I'+register+(source==='not'?'<>' : '=')+value:
+      'IF ( '+(source==='label'?'t_p.USE_LABEL.value':source==='status'?'t_p.MM_STATUS.value':'I'+register)+(source==='not'?' ~= ':' == ')+value+' ) THEN';
+    if(!isYaskawa()&&!derived) throw Error('埃斯顿预览请选择 Vision 标签或状态码，整数变量需要项目变量映射。');
+  }
+  return {kind,data,text,edited:true};
+}
+function insertionIndex(){
+  const min=entries.indexOf(sample.startEntry)+1;
+  const end=isYaskawa()?entries.findLastIndex(entry=>/^\s*END\s*$/i.test(entry.text)):-1;
+  const max=end>=min?end:entries.length;
+  const index=entries.indexOf(anchor)+($('insert-side').value==='after'?1:0);
+  return Math.max(min,Math.min(index,max));
+}
+function addAt(entriesToInsert,selectedAfter=entriesToInsert[0]) {
+  const at=insertionIndex();
+  remember();
+  entries.splice(at,0,...entriesToInsert);
+  selected=selectedAfter;
+  inserting=false;
+  refresh();
+  log('已在第 '+where(entriesToInsert[0])+' 行插入 '+names[selected.kind]);
+}
+function captureInsertion(){
+  const previous=entries.slice(0,insertionIndex());
+  const prefix=isYaskawa()?'CALL JOB:':'CALL ';
+  const init=isYaskawa()?'MM_INIT_SOCKET':'MM_INIT_SKT';
+  if(!previous.some(entry=>entry.text.trim().startsWith(prefix+init)))throw Error('请在视觉通信初始化指令后插入拍照。');
+  const lastSocket=previous.findLast(entry=>/^\s*CALL (?:JOB:)?MM_(?:OPEN|CLOSE)_SOCKET\b/.test(entry.text));
+  const needsSocket=!lastSocket||!lastSocket.text.includes('MM_OPEN_SOCKET');
+  const block=newCapture(Number($('vision').value),isYaskawa()?$('vision-output').value:'pose');
+  const capture=block.find(entry=>entry.kind==='capture');
+  if(needsSocket){block.unshift(raw(prefix+'MM_OPEN_SOCKET'));block.push(raw(prefix+'MM_CLOSE_SOCKET'));}
+  const target=$('capture-point').value;
+  if(target)block.unshift(makeEntry(isYaskawa()?'MOVJ '+target+' VJ=12.00 PL=0':'MovJ{P='+target+'}'));
+  addAt(block,capture);
+}
+function fromVisionSocket(){
+  const address=$('vision-ip').value.trim();
+  const port=$('vision-port').valueAsNumber,timeout=$('vision-timeout').valueAsNumber;
+  const octets=address.split('.');
+  if(octets.length!==4||octets.some(part=>!/^\d{1,3}$/.test(part)||Number(part)>255))throw Error('请输入有效的 Vision 工控机 IPv4 地址。');
+  if(!Number.isInteger(port)||port<1||port>65535)throw Error('端口必须在 1 到 65535 之间。');
+  if(!Number.isInteger(timeout)||timeout<1)throw Error('超时请输入大于 0 的整数分钟。');
+  const [,prefix,,,,suffix]=selected.text.match(socketArgs);
+  return {...makeEntry(prefix+[address,port,timeout].join(';')+suffix),edited:true};
+}
+function apply() {
+  const kind=inserting?$('insert-kind').value:selected.kind;
+  try {
+    if(!$('path-options').hidden){changeManagedPath();return;}
+    if(inserting&&kind==='capture') {
+      captureInsertion();
+      return;
+    }
+    const entry=kind==='vision-socket'?fromVisionSocket():kind==='motion'?fromMotion():kind==='blank'?{kind:'blank',text:'',edited:true}:fromLogic(kind);
+    if(inserting) {
+      if(kind==='condition') {
+        const branch=label=>raw(isYaskawa()?'  NOP':'    -- '+label);
+        const otherwise=$('with-else').checked?[raw('ELSE'),branch('条件不成立')]:[];
+        addAt([entry,branch('条件成立'),...otherwise,raw('ENDIF')]);
+      }
+      else addAt([entry]);
+      return;
+    }
+    remember();
+    Object.assign(selected,entry);
+    refresh();
+    log('已更新第 '+where(selected)+' 行');
+  } catch (error) {
+    $('motion-status').textContent=error.message;
+  }
+}
+function syntax(line,span) {
+  if(/^\s*(?:\/|--|\*|')/.test(line)) {
+    span.classList.add(/^\s*(?:--|')/.test(line)?'comment':'section');
+    span.textContent=line;
+    return;
+  }
+  const tokens=line.split(/(\b(?:NOP|MOVJ|MOVL|MOVC|IFTHENEXP|PAUSE|MovJ|MovL|WAIT|Wait|TIMER|DOUT|CALL|JUMP|IF|ENDIF|THEN|END|SetDO)\b|\b(?:[CP]\d+|\d+(?:\.\d+)?)\b)/g);
+  tokens.forEach((part,index)=>{
+    if(index%2===0){span.append(part);return;}
+    const token=document.createElement('span');
+    token.className=/^(?:[CP]?\d)/.test(part)?'arg':'kw';
+    token.textContent=part;
+    span.append(token);
+  });
+}
+function log(message) {
+  const item=document.createElement('li');
+  item.textContent=message;
+  $('log').prepend(item);
+  if($('log').children.length>3) $('log').lastElementChild.remove();
+}
+function setState(state,detail='') {
+  if(['已完成','已停止','路径检查暂停','仿真已暂停'].includes(state)&&liveRun)finishTrack(state,detail);
+  $('state').textContent=state;
+  $('detail').textContent=detail;
+  if(isYaskawa())sendStage('robot-status',null,null,{state,detail});
+}
+function stopTimer() {
+  clearInterval(timer);
+  timer=null;
+  $('run').disabled=$('step').disabled=$('brand').disabled=$('sample-type').disabled=false;
+  $('stop').disabled=true;
+  updateStageControls();
+}
+function canStartAt(entry){
+  if(!entry||!sample)return false;
+  return entries.indexOf(entry)>=entries.indexOf(sample.startEntry)&&!!entry.text?.trim()&&!/^\s*(?:[/'*-]|ELSE\b|ENDIF\b)/i.test(entry.text);
+}
+function advance() {
+  if(moving||editingText)return;
+  if(pathBlocked)return;
+  if(isYaskawa()&&!liveRun)ensureTrack();
+  const next=nextPathEntry(pendingStart||entries[entries.indexOf(active)+1]);
+  pendingStart=null;
+  if(pathBlocked)return;
+  if(!next) {
+    stopTimer();
+    setState('已完成','已到程序末尾');
+    refresh();
+    return;
+  }
+  active=next;
+  if(['capture','result'].includes(next.kind)){next.binding.lastSimTime=Date.now();resultEntry=next;updateResultDrawer();}
+  if(next.kind==='wait') {
+    const data=next.data;
+    const detail=data.source==='di'?'DI'+data.number+' · 目标 '+data.value:'等待 '+data.number+' 秒';
+    stopTimer();
+    setState('等待条件',detail+' · 逐行预览');
+  } else if(next.pathStep?.role==='grip') {
+    setState('仿真抓取','第 '+(next.pathStep.index||pathIndex)+' 点 · I052');
+  } else {
+    setState(timer?'预览运行中':'单步暂停','逐行查看指令');
+  }
+  drawSource();
+  reveal(where(active)-1);
+  advanceStage();
+  if(isYaskawa()&&['capture','result','condition'].includes(next.kind))sendStage('robot-status',null,null,{state:({capture:'触发拍照',result:'读取 Vision 结果',condition:'判断条件'})[next.kind],detail:lineNumber(where(active))});
+  updateStageControls();
+  updateTeach(selected.kind);
+}
+motionButtons.forEach(button=>button.onclick=()=>{
+  const type=button.dataset.kind;
+  if((type==='J')!==(motionKind==='J')) $('speed').value='';
+  setMotionKind(type);
+});
+$('file').onclick=()=>select(entries.find(e=>e.kind==='capture'));
+$('undo').onclick=()=>{if(!timer){inserting=false;undo();}};
+$('insert').onclick=()=>{
+  if(timer) return;
+  inserting=true;
+  anchor=selected;
+  $('insert-side').value='after';
+  $('insert-kind').value='motion';
+  $('vision-output').value='pose';
+  $('with-else').checked=false;
+  drawInspector();
+  $('insert-kind').focus();
+};
+$('insert-kind').onchange=drawInspector;
+$('logic-source').onchange=updateLogicFields;
+$('cancel').onclick=()=>{inserting=false;drawInspector();};
+$('apply').onclick=apply;
+$('vision').onchange=()=>{
+  const project=Number($('vision').value);
+  $('project-id').textContent='登记编号 '+project;
+  if(inserting) return;
+  remember();
+  updateProject(selected.binding,project);
+  refresh();
+  log('已更新工程编号 '+project+' · '+projectNames[project]);
+};
+$('step').onclick=advance;
+function jumpTo(entry,index){
+  if(!canStartAt(entry))return;
+  if(moving||timer){moving=false;stopTimer();sendStage('stop');}
+  if(liveRun?.ended){liveRun=null;resetPathPlayback();}
+  active=entry;
+  pendingStart=entry;
+  setState('已定位','下一步执行 '+lineNumber(index+1));
+  $('stage-status').textContent=lineNumber(index+1)+' · 等待单步';
+  refresh(index);
+}
+$('full-sim').onclick=()=>{location.href='./index.html?openProgram=1&program='+encodeURIComponent(activeProgram);};
+$('run').onclick=()=>{
+  if(inserting) {inserting=false;drawInspector();}
+  if(pathBlocked||!pendingStart&&active===entries.at(-1)) {active=sample.startEntry;liveRun=null;showLiveTrack();resetPathPlayback();resetStage();}
+  $('run').disabled=$('step').disabled=$('brand').disabled=$('sample-type').disabled=true;
+  $('stop').disabled=false;
+  setState('仿真运行中','正在推进执行行');
+  timer=setInterval(advance,550);
+  refresh();
+  updateStageControls();
+};
+$('stop').onclick=()=>{stopTimer();moving=false;sendStage('stop');setState('已停止','停在第 '+where(active)+' 行');$('stage-status').textContent=lineNumber(where(active))+' · 已停止';refresh();updateStageControls();};
+const codePanel=$('program-code');
+const popButton=$('pop-code');
+function toggleCode(){
+  const floating=!codePanel.classList.contains('floating-code');
+  codePanel.classList.toggle('floating-code',floating);
+  document.body.classList.toggle('code-floats',floating);
+  $('program').classList.toggle('code-popped',floating);
+  if(floating)document.body.append(codePanel);
+  else{$('program').prepend(codePanel);codePanel.style.removeProperty('left');codePanel.style.removeProperty('top');}
+  popButton.textContent=floating?'收回程序框':'弹出程序框';
+  popButton.setAttribute('aria-expanded',floating);
+  reveal(where(selected)-1);
+}
+popButton.onclick=toggleCode;
+const codeTitle=codePanel.querySelector('.editor-head');
+codeTitle.addEventListener('pointerdown',event=>{
+  if(event.button!==0||event.target.closest('button')||!codePanel.classList.contains('floating-code'))return;
+  const rect=codePanel.getBoundingClientRect(), x=event.clientX-rect.left, y=event.clientY-rect.top;
+  codeTitle.setPointerCapture(event.pointerId);
+  const drag=move=>{
+    codePanel.style.left=Math.max(0,Math.min(innerWidth-100,move.clientX-x))+'px';
+    codePanel.style.top=Math.max(0,Math.min(innerHeight-60,move.clientY-y))+'px';
+  };
+  codeTitle.addEventListener('pointermove',drag);
+  codeTitle.addEventListener('lostpointercapture',()=>codeTitle.removeEventListener('pointermove',drag),{once:true});
+});
+
+let editingText=false;
+const plainSource=()=>programRows().map(row=>row.text).join('\n');
+const editorStatus=message=>{$('source-edit-status').textContent=message;};
+
+function setTextEditor(open){
+  editingText=open;
+  $('source-edit-tools').hidden=!open;
+  $('source-text').hidden=!open;
+  $('source').hidden=open;
+  $('edit-source').hidden=open;
+  $('inspector').inert=open;
+  updateTargetPreview();
+  updateStageControls();
+  if(open){
+    const text=$('source-text');
+    text.value=plainSource();
+    text.focus();
+    const line=Math.max(0,where(selected)-1), left=text.value.split('\n').slice(0,line).join('\n').length;
+    const start=left+(line>0?1:0);
+    text.setSelectionRange(start,start);
+    text.scrollTop=Math.max(0,(line-3)*22);
+    editorStatus('可直接粘贴整段程序，修改后点「应用修改」。');
+  } else editorStatus('');
+}
+function prepareText(text){
+  const lines=text.replace(/^\uFEFF/,'').replace(/\r\n?/g,'\n').split('\n');
+  if(!lines.some(line=>line.trim()))throw Error('请先粘贴或输入程序正文。');
+  const job=lines.findIndex(line=>/^\s*\/JOB\s*$/i.test(line));
+  const instructions=lines.findIndex(line=>/^\s*\/\/INST\b/i.test(line));
+  if(!isYaskawa()&&job>=0)throw Error('这是安川 JBI 正文，请在安川程序里粘贴。');
+  if(isYaskawa()&&job>=0&&instructions<0)throw Error('JBI 正文缺少 //INST 指令段。');
+  return {lines,instructions};
+}
+function parseTextEntries(lines){
+  let capture, estunProject, lastResult;
+  const results=new Map();
+  return lines.map(text=>{
+    const yaskawaNumber=Number(text.match(/\bARGF\s*"\s*(\d+)\s*;/i)?.[1])||null;
+    const estunNumber=Number(text.match(/^\s*t_p\.PROJECT_NUM\.value\s*=\s*(\d+)/i)?.[1])||null;
+    const type=b=>b||{project:null,output:'pose'};
+    const entry=makeEntry(text);
+    if(entry.kind==='capture-project'){
+      estunProject={project:estunNumber,output:'pose'};
+      entry.binding=estunProject;
+    }
+    if(entry.kind==='capture'){
+      capture=isYaskawa()?{project:yaskawaNumber,output:'pose'}:type(estunProject);
+      entry.binding=capture;
+      if(yaskawaNumber!==null)results.set(yaskawaNumber,capture);
+    }
+    if(entry.kind==='result'){
+      entry.binding=isYaskawa()?type(results.get(yaskawaNumber)):type(capture);
+      if(yaskawaNumber!==null)entry.binding.project=yaskawaNumber;
+      entry.binding.output=/VIS_?PATH/i.test(text)?'path':'pose';
+      lastResult=entry.binding;
+    }
+    const point=text.match(/CALL\s+JOB:MM_GET_(?:POSE|JPS)\s+ARGF\s*"\s*\d+\s*;\s*(\d+)\s*;\s*(\d+)\s*;\s*(\d+)/i);
+    if(lastResult&&point){
+      lastResult.points??=[];
+      lastResult.points.push({id:'P'+point[1].padStart(3,'0'),labelRegister:'I'+point[2].padStart(3,'0'),toolRegister:'I'+point[3].padStart(3,'0')});
+    }
+    return entry;
+  });
+}
+function declaredPoints(lines){
+  const values=new Map();
+  for(const line of lines){
+    const declaration=line.match(/^\s*(C\d+)\s*=\s*(.*)$/i);
+    if(declaration)values.set(declaration[1].toUpperCase(),declaration[2].replace(/\s/g,''));
+  }
+  return values;
+}
+function rebuildFromText(text){
+  const {lines,instructions}=prepareText(text);
+  const oldLines=plainSource().split('\n');
+  const oldPoints=declaredPoints(oldLines),newPoints=declaredPoints(lines);
+  const cursor=$('source-text').value.slice(0,$('source-text').selectionStart).split('\n').length-1;
+  const parsed=parseTextEntries(lines);
+  const begin=instructions+1;
+  const first=parsed.findIndex((entry,index)=>index>=begin&&/^\s*(?![\/'*;-])\S/.test(entry.text));
+  if(first<0)throw Error('正文里没有可显示的程序指令。');
+  remember();
+  for(const point of Object.keys(points)){
+    if(point.startsWith('C')&&(oldPoints.get(point)!==newPoints.get(point)||!newPoints.has(point)))delete points[point];
+  }
+  entries=parsed;
+  setPathRoles();resetPathPlayback();
+  sample.startEntry=parsed[first];
+  sample.photoEntry=parsed.find(entry=>entry.kind==='motion');
+  sample.exitEntry=parsed.findLast(entry=>entry.kind==='motion');
+  active=sample.startEntry;
+  selected=parsed[Math.min(cursor,parsed.length-1)]||active;
+  inserting=false;
+  pendingStart=null;
+  if(isYaskawa()&&stageReady)sendStage('clear');
+}
+
+$('edit-source').onclick=()=>{if(!moving&&!timer)setTextEditor(true);};
+$('cancel-source').onclick=()=>setTextEditor(false);
+$('apply-source').onclick=()=>{
+  try{
+    const value=$('source-text').value;
+    const changed=value!==plainSource();
+    if(changed)rebuildFromText(value);
+    setTextEditor(false);
+    if(changed){
+      setState('正文已更新','双击一行即可定位单步');
+      refresh();
+      log('已应用正文修改');
+    }
+  }catch(error){editorStatus(error.message);}
+};
+$('copy-source').onclick=async()=>{
+  const text=$('source-text');
+  const value=editingText?text.value:plainSource();
+  try{
+    await navigator.clipboard.writeText(value);
+    if(editingText)editorStatus('已复制程序正文');
+    else log('已复制程序正文');
+  }catch{
+    if(!editingText)setTextEditor(true);
+    text.focus();
+    text.select();
+    if(document.execCommand('copy'))editorStatus('已复制程序正文');
+    else editorStatus('正文已全选，可按 Ctrl+C 复制。');
+  }
+};
+$('source-text').addEventListener('keydown',event=>{
+  if(event.key==='Enter'&&(event.ctrlKey||event.metaKey)){event.preventDefault();$('apply-source').click();}
+  if(event.key==='Escape'){event.preventDefault();setTextEditor(false);}
+});
+
+
+function setRunMode(live){
+  $('sim-mode').setAttribute('aria-pressed',!live);
+  $('real-mode').setAttribute('aria-pressed',live);
+  for(const id of ['step','run','stop'])$(id).hidden=live;
+  for(const id of ['robot-run','robot-step'])$(id).hidden=!live;
+  updateDesktopControls();
+}
+$('sim-mode').onclick=()=>setRunMode(false);
+$('real-mode').onclick=()=>setRunMode(true);
+const historyKey='mechgzc-program-simulation-v1';
+let simulationRuns=[], retentionHours=24;
+try {retentionHours=GzcSimulationData.normalize(localStorage.getItem('mechgzc-simulation-retention')||24);simulationRuns=GzcSimulationData.recordsWithin(JSON.parse(localStorage.getItem(historyKey)||'[]'),retentionHours);} catch {}
+let liveRun=null, viewedRun=null, selectedTarget=null;
+const visionPoses=new Map();
+function applyTrackData(data){
+  retentionHours=data.hours;
+  const identity=run=>run.id||run.date+':'+run.file;
+  const liveId=liveRun&&identity(liveRun),viewedId=viewedRun&&identity(viewedRun);
+  simulationRuns=GzcSimulationData.recordsWithin(data.runs,retentionHours);
+  liveRun=liveId?simulationRuns.find(run=>identity(run)===liveId)||null:null;
+  viewedRun=viewedId?simulationRuns.find(run=>identity(run)===viewedId)||null:null;
+  if(viewedId&&!viewedRun&&stageReady)sendStage('show-history',null,null,{segments:[]});
+  if(sample)renderTracks();
+}
+const localTrackFiles=teachPopup?null:GzcSimulationData.mount(applyTrackData);
+$('track-settings').onclick=()=>teachPopup?sendStage('track-settings'):localTrackFiles.open();
+function runStore(){
+  simulationRuns=GzcSimulationData.recordsWithin(simulationRuns,retentionHours);
+  try{localStorage.setItem(historyKey,JSON.stringify(simulationRuns));}catch{}
+  if(teachPopup)sendStage('track-write',null,null,{runs:simulationRuns});
+  else localTrackFiles.update(simulationRuns);
+}
+function renderTracks(){
+  const list=$('track-list');
+  $('track-count').textContent=simulationRuns.length?simulationRuns.length+' 轮':'';
+  $('track-current').hidden=!viewedRun;
+  $('track-new').disabled=!!timer||moving||!isYaskawa()||!stageReady;
+  const records=simulationRuns.map(run=>{
+    const button=document.createElement('button');
+    const name=document.createElement('strong'),detail=document.createElement('span');
+    button.type='button';
+    button.setAttribute('aria-pressed',run===viewedRun);
+    button.disabled=!stageReady||!isYaskawa()||!!timer||moving;
+    name.textContent=run.file;
+    detail.textContent=new Date(run.date).toLocaleString('zh-CN',{hour12:false})+' · '+(run.status||'未结束')+' · '+run.segments.length+' 段';
+    const reason=document.createElement('em');
+    reason.textContent=(run.ended?'用时 '+((run.ended-run.date)/1000).toFixed(1)+' 秒':'')+(run.reason?(run.ended?' · ':'')+run.reason:'');
+    button.append(name,detail,reason);
+    button.onclick=()=>{
+      viewedRun=run;
+      sendStage('show-history',null,null,{segments:run.segments});
+      renderTracks();
+    };
+    return button;
+  });
+  if(!records.length){
+    const empty=document.createElement('p');
+    empty.textContent='完成一次仿真走点后，轨迹会记录在这里。';
+    records.push(empty);
+  }
+  list.replaceChildren(...records);
+}
+function showLiveTrack(){
+  viewedRun=null;
+  if(stageReady)sendStage('show-history',null,null,{segments:[]});
+  renderTracks();
+}
+function ensureTrack(){
+  liveRun??={id:crypto.randomUUID(),file:$('tab').textContent,date:Date.now(),segments:[]};
+  return liveRun;
+}
+function saveTrack(run){
+  if(!simulationRuns.includes(run))simulationRuns.unshift(run);
+  run.updated=Date.now();
+  runStore();renderTracks();
+}
+function finishTrack(status,reason){
+  if(liveRun.ended)return;
+  liveRun.status=status;
+  liveRun.reason=status==='已完成'?'':reason;
+  liveRun.ended=Date.now();
+  saveTrack(liveRun);
+}
+function recordSegment(positions){
+  if(!Array.isArray(positions)||positions.length<2)return;
+  const run=ensureTrack();
+  run.segments.push(positions.slice(0,100));
+  if(run.segments.length>160)run.segments.shift();
+  saveTrack(run);
+}
+$('track-current').onclick=showLiveTrack;
+$('track-new').onclick=()=>{
+  if(moving||timer)return;
+  liveRun=null;
+  active=sample.startEntry;
+  pendingStart=null;
+  resetPathPlayback();
+  sendStage('clear');
+  showLiveTrack();
+  setState('仿真已就绪','新一轮将另存轨迹');
+  refresh();
+};
+function pointSpecs(output){
+  const path=typeof output==='boolean'?output:output?.output==='path';
+  if(output?.output==='path'&&managedPath())return Array.from({length:pathMock().count},(_,i)=>demoPathPoint(i+1));
+  const outline=output?.points?.length?output.points:(path?['P071','P072','P073']:['P071']).map(id=>({id}));
+  return outline.filter(point=>demoPoints[point.id]).map((point,index)=>({...point,joints:demoPoints[point.id],label:index===1||!path?5:0,tool:1}));
+}
+$('vision-results').addEventListener('toggle',()=>{
+  if($('vision-results').open&&resultEntry?.binding){
+    const points=pointSpecs(resultEntry.binding);
+    currentVisionPoint(points.find(point=>point.id===selectedTarget)?.id||points[0]?.id);
+  }
+});
+function currentVisionPoint(id){
+  const point=pointSpecs(resultEntry?.binding).find(item=>item.id===id);
+  if(!point||!stageReady||!isYaskawa())return;
+  selectedTarget=id;
+  sendStage('mark-point',point.joints,null,{label:id});
+  updateResultDrawer();
+}
+
+
+const PATH_START="' GZC_PATH_BEGIN ";
+const PATH_END="' GZC_PATH_END";
+const pathVariable=(prefix,n)=>prefix+String(n).padStart(3,'0');
+function pathBlock(mode,count,speeds={}){
+  const rows=[];
+  const line=(text,role,index)=>rows.push({text,role,index});
+  const guard=(text,role)=>{
+    line(text,role);
+    line('  PAUSE','guard-stop');
+    line('  RET','guard-stop');
+    line('ENDIF');
+  };
+  const grasp=(test,index)=>{
+    line(test,'test-grasp',index);
+    line("  ' Map the gripper action for this workcell");
+    line('  PAUSE','grip',index);
+    line('ENDIF', 'grip-end');
+  };
+  line(PATH_START+(mode==='fixed'?'FIXED '+count:'DYNAMIC'));
+  if(mode==='fixed')guard('IFTHENEXP I051<>'+count,'exact');
+  else guard('IFTHENEXP I051<1','positive');
+  guard('IFTHENEXP I052<1','grasp-min');
+  guard('IFTHENEXP I052>I051','grasp-max');
+
+  if(mode==='fixed'){
+    for(let i=1;i<=count;i++){
+      const p=70+i,j=i-1;
+      line('CALL JOB:MM_GET_JPS ARGF"'+[i,p,61+j*2,62+j*2].join(';')+'"','transfer',i);
+    }
+    for(let i=1;i<=count;i++){
+      line('MOVJ '+pathVariable('P',70+i)+' VJ='+(speeds[i]|| (i===2?'10.00':'12.00'))+' PL=0','point',i);
+      grasp('IFTHENEXP I052='+i,i);
+    }
+  }else{
+    line('SET I001 1','reset-index');
+    line('SET I002 71');line('SET I003 61');line('SET I004 62');
+    line('*GZC_PATH_LOOP','loop-start');
+    line('VAL2STR S001 I001');
+    line('CHR$ S005 59');
+    line('VAL2STR S002 I002');
+    line('VAL2STR S003 I003');
+    line('VAL2STR S004 I004');
+    line('CAT$ S000 S001 S005');
+    for(const part of ['S002','S003','S004']){
+      line('CAT$ S000 S000 '+part);
+      if(part!=='S004')line('CAT$ S000 S000 S005');
+    }
+    line('CALL JOB:MM_GET_JPS ARGFS000','transfer');
+    line('MOVJ P071 VJ='+(speeds[1]||'12.00')+' PL=0','point');
+    grasp('IFTHENEXP I001=I052');
+    line('INC I001','increment');
+    line('IFTHENEXP I001<=I051');
+    line('  JUMP *GZC_PATH_LOOP','loop-jump');
+    line('ENDIF');
+  }
+  line(PATH_END);
+  return rows;
+}
+function managedPath(){
+  const start=entries.findIndex(entry=>entry.text.startsWith(PATH_START));
+  if(!isYaskawa()||start<0)return null;
+  const end=entries.findIndex((entry,i)=>i>start&&entry.text===PATH_END);
+  if(end<0)return null;
+  const match=entries[start].text.slice(PATH_START.length).match(/^(FIXED) (\d+)$|^(DYNAMIC)$/);
+  if(!match)return null;
+  return {start,end,mode:match[1]?'fixed':'dynamic',count:match[1]?Number(match[2]):3};
+}
+function setPathRoles(){
+  const config=managedPath();
+  if(!config)return;
+  const original=entries.slice(config.start,config.end+1);
+  const speeds={};
+  const expected=pathBlock(config.mode,config.count);
+  if(original.length!==expected.length)return;
+  for(let i=0;i<original.length;i++){
+    const reference=expected[i],entry=original[i];
+    if(reference.role==='point'&&entry.kind==='motion'&&entry.data.type==='J'&&entry.data.target===reference.text.split(' ')[1]){
+      speeds[reference.index||1]=entry.data.speed;
+      continue;
+    }
+    if(entry.text.trim()!==reference.text.trim())return;
+  }
+  original.forEach((entry,i)=>{entry.pathStep=expected[i];});
+  return speeds;
+}
+function changeManagedPath(){
+  const config=managedPath(),speeds=setPathRoles();
+  if(!config||!speeds)throw Error('路径段有手动改动，请从已生成的路径示例重新开始。');
+  const mode=$('path-mode').value,count=$('path-count').valueAsNumber;
+  if(mode==='fixed'&&(!Number.isInteger(count)||count<1||count>30))throw Error('预计路径点数请输入 1 到 30。');
+  remember();
+  const next=pathBlock(mode,count,speeds).map(spec=>({...makeEntry(spec.text),pathStep:spec,edited:true}));
+  entries.splice(config.start,config.end-config.start+1,...next);
+  if(liveRun&&!liveRun.ended)finishTrack('已停止','路径程序已修改');
+  liveRun=null;
+  if(stageReady)sendStage('clear');
+  active=sample.startEntry;
+  pendingStart=null;
+  selected=next.find(entry=>entry.pathStep.role===(mode==='fixed'?'exact':'positive'));
+  resetPathPlayback();
+  setState('路径程序已更新',mode==='fixed'?'按 '+count+' 点生成':'按本轮 I051 循环');
+  refresh();
+  log('已更新路径点数和对应指令');
+}
+const pathDemo = new Map();
+function pathMock(){
+  return pathDemo.get(activeProgram)||{count:3,grasp:2};
+}
+function demoPathPoint(index){
+  const id=pathVariable('P',70+index);
+  const joints=index<=3&&demoPoints[id]?demoPoints[id]:[28+(index%6)*2,-22-(index%4)*2,32+index%5,0,-25-index%4,index%9+4];
+  return {id,joints,label:index===pathMock().grasp?5:0,tool:1};
+}
+let pathIndex=1,pathBlocked=false,pathMoved=[],pathGrips=[],pathTarget=null;
+function resetPathPlayback(){
+  pathIndex=1;pathBlocked=false;pathMoved=[];pathGrips=[];pathTarget=null;
+  refreshPathSummary();
+}
+function refreshPathSummary(){
+  const config=managedPath();
+  $('path-inputs').hidden=!config;
+  $('path-progress').textContent=config?'完成点位 '+(pathMoved.join('、')||'—')+' · 抓取点 '+(pathGrips.join('、')||'—'):'';
+  $('path-sim-count').disabled=!!timer||moving;
+  $('path-sim-grasp').disabled=!!timer||moving;
+}
+function setMockPath(){
+  const count=$('path-sim-count').valueAsNumber,grasp=$('path-sim-grasp').valueAsNumber;
+  if(!Number.isInteger(count)||count<0||count>30||!Number.isInteger(grasp)||grasp<0||grasp>30)return;
+  pathDemo.set(activeProgram,{count,grasp});
+  if(liveRun&&!liveRun.ended)finishTrack('已停止','仿真回包参数已切换');
+  liveRun=null;
+  if(stageReady)sendStage('clear');
+  active=sample.startEntry;
+  pendingStart=null;
+  resetPathPlayback();
+  setState('仿真就绪','使用本轮示例回包');
+  refresh();
+}
+function nextPathEntry(wanted){
+  const path=managedPath();
+  if(!path)return wanted;
+  const {count,grasp}=pathMock();
+  const index=entries.indexOf(wanted);
+  const pending=wanted?.pathStep;
+  if(!pending){
+    const isSuccessPause=wanted?.text.trim()==='PAUSE'&&/^\s*IFTHENEXP I(?:080<>1102|053<>1103)\s*$/.test(entries[index-1]?.text||'');
+    return isSuccessPause?entries[index+1]:wanted;
+  }
+  const point=pending.index||pathIndex;
+  const failure={exact:count!==path.count,positive:count<1,'grasp-min':grasp<1,'grasp-max':grasp>count};
+  if(Object.hasOwn(failure,pending.role)){
+    if(failure[pending.role]){
+      pathBlocked=true;
+      stopTimer();
+      const reason={exact:'路径点数不符',positive:'无可用路径点','grasp-min':'未返回有效抓取序号','grasp-max':'抓取序号超出路径点范围'}[pending.role];
+      setState('路径检查暂停',reason+' · I051='+count+' · I052='+grasp+(path.mode==='fixed'?' · 预计 '+path.count+' 点':''));
+      active=wanted;
+      drawSource();reveal(where(active)-1);
+      return null;
+    }
+    return entries[index+3];
+  }
+  if(pending.role==='guard-stop')return nextPathEntry(entries[index+1]);
+  if(pending.role==='reset-index')pathIndex=1;
+  if(pending.role==='test-grasp'&&grasp!==point)return entries[index+3];
+  if(pending.role==='grip'){
+    pathGrips.push(point);
+    log('仿真抓取 · 第 '+point+' 点（I052）');
+    refreshPathSummary();
+  }
+  if(pending.role==='increment')pathIndex++;
+  if(pending.role==='loop-jump'){
+    if(pathIndex<=count)return entries.find(entry=>entry.pathStep?.role==='loop-start');
+    return entries[index+1];
+  }
+  if(pending.role==='point')pathTarget=demoPathPoint(point);
+  return wanted;
+}
+
+$('path-mode').onchange=()=>$('path-count-field').hidden=$('path-mode').value==='dynamic';
+$('path-sim-count').onchange=$('path-sim-grasp').onchange=setMockPath;
+for(const button of document.querySelectorAll('[data-sheet]'))button.onclick=()=>{
+  if(!$('program-sheet').hidden)$('program-code').style.setProperty('--program-sheet-height',$('program-sheet').offsetHeight+'px');
+  for(const tab of document.querySelectorAll('[data-sheet]')){
+    const activeTab=tab===button, sheet=$(tab.dataset.sheet);
+    tab.setAttribute('aria-pressed',activeTab);
+    sheet.hidden=!activeTab;
+    if(sheet instanceof HTMLDetailsElement)sheet.open=activeTab;
+  }
+  if(button.dataset.sheet==='program-sheet')reveal(where(active)-1);
+};
+
+let desktopReady=false, desktopProgram=null, desktopState={};
+const desktopActive=()=>desktopReady&&activeProgram==='controller'&&!!desktopProgram;
+const projectName=number=>desktopActive()?desktopProgram.projects?.find(item=>item.number===number)?.name:projectNames[number];
+const availableProjects=()=>desktopActive()?(desktopProgram.projects||[]).map(item=>[String(item.number),item.name]):projectNames.flatMap((name,index)=>name?[[String(index),name]]:[]);
+function requestDesktop(kind,extra={}){
+  sendStage('desktop-request',null,null,{data:{kind,revision:desktopProgram?.revision||'',...(desktopActive()?{text:plainSource()}:{}),...extra}});
+}
+let controllerConnection=null;
+function updateDesktopControls(){
+  const real=$('real-mode').getAttribute('aria-pressed')==='true';
+  const connected=controllerConnection??!!desktopState.connected;
+  const same=connected&&desktopActive()&&desktopState.revision===desktopProgram.revision;
+  for(const id of ['robot-arm','robot-deploy','robot-stop'])$(id).hidden=!real||!desktopReady;
+  $('desktop-read').hidden=!desktopReady;
+  $('desktop-read').disabled=!connected;
+  $('desktop-read').title=connected?'':'请先在标准接口页面连接控制器';
+  $('desktop-draft').hidden=!desktopActive()||!desktopProgram.editable;
+  $('desktop-draft').disabled=!same||!!timer||moving||editingText;
+  for(const [button,flag] of [['robot-arm','arm'],['robot-deploy','deploy'],['robot-run','run'],['robot-step','step'],['robot-stop','stop']]){
+    $(button).disabled=!same||!desktopState[flag]||editingText||moving||!!timer;
+  }
+  $('robot-arm').textContent=desktopState.armed?'锁定执行':'解锁执行';
+  if(desktopReady)$('robot-link-state').textContent=connected?'控制柜已连接':'控制柜未连接';
+}
+function loadDesktopProgram(source){
+  if(moving||timer||editingText){log('请结束当前操作，再读取控制柜正文');return;}
+  if(activeProgram&&activeProgram!=='controller')projectDrafts.set(activeProgram,{sample,entries,selected,active,points,history:history.slice()});
+  activeProgram='controller';
+  $('brand').value='yask';
+  desktopProgram=source;
+  const {lines,instructions}=prepareText(source.text);
+  const parsed=parseTextEntries(lines);
+  if(instructions<0)throw Error('控制柜作业缺少指令段。');
+  entries=parsed;
+  const start=parsed.slice(instructions+1).find(entry=>/^\s*(NOP|MOV[JL]|CALL|SET|WAIT|DOUT|END)\b/i.test(entry.text))||parsed[instructions];
+  sample={controller:'安川 · 控制柜作业',file:source.module,type:'INFORM',startEntry:start,
+    photoEntry:parsed.find(entry=>entry.kind==='motion'),exitEntry:parsed.findLast(entry=>entry.kind==='motion')};
+  points={};
+  active=start;selected=parsed.find(entry=>entry.kind==='capture')||start;
+  inserting=false;pendingStart=null;history.length=0;
+  setPathRoles();resetPathPlayback();
+  $('controller-program').hidden=false;
+  $('controller-program').closest('.rail').hidden=false;
+  paintProgram();
+  setState('已读取控制柜正文');
+  refresh();
+}
+function receiveDesktop(data){
+  if(data.kind==='program-example'){
+    if(timer||moving||editingText){log('请结束当前操作，再打开程序示例');return;}
+    if(['pose','path','multi','estun'].includes(data.id)){setRunMode(false);switchProgram(data.id);}
+    return;
+  }
+  if(data.kind==='desktop-ready'){desktopReady=true;updateDesktopControls();return;}
+  if(data.kind==='controller-connection'){controllerConnection=data.connected;updateDesktopControls();return;}
+  if(data.kind==='program-state'){desktopState=data;updateDesktopControls();updateTeach(selected.kind);return;}
+  if(data.kind==='program-source'){
+    try{loadDesktopProgram(data);}catch(error){log(error.message);}
+    return;
+  }
+  if(data.message){log(data.message);$('desktop-notice').textContent=data.message;}
+}
+$('desktop-read').onclick=()=>requestDesktop('program-read');
+$('desktop-draft').onclick=()=>requestDesktop('program-draft');
+$('robot-arm').onclick=()=>requestDesktop('program-arm');
+$('robot-deploy').onclick=()=>requestDesktop('program-deploy');
+$('robot-run').onclick=()=>requestDesktop('program-run');
+$('robot-step').onclick=()=>requestDesktop('program-step');
+$('robot-stop').onclick=()=>requestDesktop('program-stop');
+$('teach-live').onclick=()=>requestDesktop('program-live-point',{target:selected.data.target});
+$('controller-program').onclick=()=>requestDesktop('program-read');
+
+const initialProgram=new URLSearchParams(location.search).get('program');
+switchProgram(['pose','path','multi','estun'].includes(initialProgram)?initialProgram:'pose');
+if(teachPopup)sendStage('hello');
+else $('sim-stage').src=$('sim-stage').dataset.src+'&appearance='+document.documentElement.dataset.teachingAppearance;
+</script>
+<script defer src="./panel-sizes.js"></script>
+</html>
+
+
+
+

@@ -1,0 +1,112 @@
+<?xml version='1.0' encoding='utf-8'?>
+<robot name="YASKAWA GP12">
+  <link name="base_link">
+    <visual>
+      <geometry>
+        <mesh filename="meshes/base_link.stl" />
+      </geometry>
+    </visual>
+  </link>
+  <link name="link_1">
+    <visual>
+      <geometry>
+        <mesh filename="meshes/link_1.stl" />
+      </geometry>
+    </visual>
+  </link>
+  <link name="link_2">
+    <visual>
+      <geometry>
+        <mesh filename="meshes/link_2.stl" />
+      </geometry>
+    </visual>
+  </link>
+  <link name="link_3">
+    <visual>
+      <geometry>
+        <mesh filename="meshes/link_3.stl" />
+      </geometry>
+    </visual>
+  </link>
+  <link name="link_4">
+    <visual>
+      <geometry>
+        <mesh filename="meshes/link_4.stl" />
+      </geometry>
+    </visual>
+  </link>
+  <link name="link_5">
+    <visual>
+      <geometry>
+        <mesh filename="meshes/link_5.stl" />
+      </geometry>
+    </visual>
+  </link>
+  <link name="link_6">
+    <visual>
+      <geometry>
+        <mesh filename="meshes/link_6.stl" />
+      </geometry>
+    </visual>
+  </link>
+  <joint name="joint_1" type="revolute">
+    <parent link="base_link" />
+    <child link="link_1" />
+    <origin xyz="0 0 0.450" rpy="0 0 0" />
+    <axis xyz="0 0 1" />
+    <limit lower="-2.96705972839036" upper="2.96705972839036" effort="926.10" velocity="4.537856055185257" />
+  </joint>
+  <joint name="joint_2" type="revolute">
+    <parent link="link_1" />
+    <child link="link_2" />
+    <origin xyz="0.155 0 0" rpy="0 0 0" />
+    <axis xyz="0 1 0" />
+    <limit lower="-1.570796326794897" upper="2.705260340591211" effort="1029.00" velocity="4.014257279586958" />
+  </joint>
+  <joint name="joint_3" type="revolute">
+    <parent link="link_2" />
+    <child link="link_3" />
+    <origin xyz="0 0 0.614" rpy="0 0 0" />
+    <axis xyz="0 -1 0" />
+    <limit lower="-1.48352986419518" upper="2.617993877991494" effort="551.25" velocity="4.537856055185257" />
+  </joint>
+  <joint name="joint_4" type="revolute">
+    <parent link="link_3" />
+    <child link="link_4" />
+    <origin xyz="0.640 0 0.200" rpy="0 0 0" />
+    <axis xyz="-1 0 0" />
+    <limit lower="-3.490658503988659" upper="3.490658503988659" effort="89.96" velocity="8.203047484373348" />
+  </joint>
+  <joint name="joint_5" type="revolute">
+    <parent link="link_4" />
+    <child link="link_5" />
+    <origin xyz="0 0 0" rpy="0 0 0" />
+    <axis xyz="0 -1 0" />
+    <limit lower="-2.617993877991494" upper="2.617993877991494" effort="67.03" velocity="8.203047484373348" />
+  </joint>
+  <joint name="joint_6" type="revolute">
+    <parent link="link_5" />
+    <child link="link_6" />
+    <origin xyz="0 0 0" rpy="0 0 0" />
+    <axis xyz="-1 0 0" />
+    <limit lower="-7.941248096574199" upper="7.941248096574199" effort="33.30" velocity="12.21730476396031" />
+  </joint>
+  <link name="base" />
+  <joint name="base_link-base" type="fixed">
+    <origin xyz="0 0 0.450" rpy="0 0 0" />
+    <parent link="base_link" />
+    <child link="base" />
+  </joint>
+  <link name="flange" />
+  <joint name="joint_6-flange" type="fixed">
+    <origin xyz="0.100 0 0" rpy="0 0 0" />
+    <parent link="link_6" />
+    <child link="flange" />
+  </joint>
+  <link name="tool0" />
+  <joint name="flange-tool0" type="fixed">
+    <origin xyz="0 0 0" rpy="3.141592653589793 -1.570796326794897 0" />
+    <parent link="flange" />
+    <child link="tool0" />
+  </joint>
+</robot>

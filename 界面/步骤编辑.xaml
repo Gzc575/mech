@@ -1,0 +1,14 @@
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="编辑 IO 步骤" Width="570" Height="590" WindowStartupLocation="CenterOwner" Background="{DynamicResource Gzc.Background.FFF2F5FA}" FontFamily="Microsoft YaHei UI" FontSize="13">
+ <Grid Margin="22"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+ <StackPanel><TextBlock Text="步骤名称"/><TextBox x:Name="Name" Margin="0,6,0,12"/></StackPanel>
+ <ComboBox x:Name="Kind" Grid.Row="1" Height="32" Margin="0,0,0,14"><ComboBoxItem Content="写 DO" Tag="do"/><ComboBoxItem Content="等待 DI" Tag="di"/><ComboBoxItem Content="延时" Tag="delay"/></ComboBox>
+ <TextBlock x:Name="SignalLabel" Grid.Row="2" Text="PLC 实际位（从 0 开始），同一步可设置多行" Margin="0,0,0,8"/>
+ <DataGrid x:Name="Signals" Grid.Row="3" AutoGenerateColumns="False" CanUserAddRows="False" HeadersVisibility="Column" MinHeight="130"><DataGrid.Columns><DataGridTextColumn Header="PLC 位号" Binding="{Binding Port,UpdateSourceTrigger=PropertyChanged}" Width="*"/><DataGridComboBoxColumn Header="值" SelectedItemBinding="{Binding Value,UpdateSourceTrigger=PropertyChanged}" Width="120"/></DataGrid.Columns></DataGrid>
+ <StackPanel Grid.Row="4" Margin="0,10,0,0"><StackPanel x:Name="SignalButtons" Orientation="Horizontal"><Button x:Name="AddSignal" Content="添加信号" Padding="12,7"/><Button x:Name="RemoveSignal" Content="删除所选行" Padding="12,7" Margin="10,0,0,0"/></StackPanel>
+ <StackPanel x:Name="TimeRow" Margin="0,12,0,0"><TextBlock x:Name="TimeLabel" Text="超时（秒，0 为一直等待）"/><TextBox x:Name="Seconds" Text="10" Margin="0,6,0,0"/></StackPanel>
+ <ComboBox x:Name="Logic" Margin="0,10,0,0" Height="30"><ComboBoxItem Content="全部 DI 满足" Tag="all"/><ComboBoxItem Content="任一 DI 满足" Tag="any"/></ComboBox>
+ <CheckBox x:Name="AutoDi" Content="自动添加已配置且已核对的反馈 DI" IsChecked="True" Margin="0,12,0,0"/></StackPanel>
+ <TextBlock x:Name="Error" Grid.Row="5" TextWrapping="Wrap" Foreground="{DynamicResource Gzc.Foreground.FFB33C3C}" Margin="0,12,0,8"/>
+ <StackPanel Grid.Row="6" Orientation="Horizontal" HorizontalAlignment="Right"><Button x:Name="Cancel" Content="取消" Padding="20,9"/><Button x:Name="Save" Content="确定" Padding="20,9" Margin="10,0,0,0"/></StackPanel>
+ </Grid>
+</Window>

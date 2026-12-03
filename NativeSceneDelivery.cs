@@ -1,0 +1,36 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Windows;
+using System.Windows.Controls;
+
+namespace MechMindExportTool {
+public partial class Tool {
+ void SceneExportOptions(){if(sceneBusy)return;var panel=new StackPanel();panel.Children.Add(SLText("选择导出给 Viz 的内容",true));panel.Children.Add(SLText(sceneConfirmed?"当前物体的位置已确认。":"可以先看导出内容；导出位姿前需要完成定位并确认。"));
+  var pose=new CheckBox{Content="位姿表 + 定位结果（TXT / CSV / JSON）",IsChecked=true,Margin=new Thickness(0,8,0,3)};panel.Children.Add(pose);panel.Children.Add(SLText("写清坐标系、mm 单位及 qw,qx,qy,qz 顺序，便于填入 Viz。"));var model=new CheckBox{Content="原始 STL 模型",IsChecked=true,Margin=new Thickness(0,8,0,3)};panel.Children.Add(model);panel.Children.Add(SLText("使用原始模型和原点；不重复移动模型顶点。"));var raw=new CheckBox{Content="本次照片与点云",Margin=new Thickness(0,8,0,3)};panel.Children.Add(raw);panel.Children.Add(SLText("用于复查，体积较大。未拍摄的照片不会用示意图代替。"));var config=new CheckBox{Content="本物体定位配置",Margin=new Thickness(0,8,0,3)};panel.Children.Add(config);panel.Children.Add(SLText("保存工程关联、相机标定和本物体区域，方便下次继续。"));
+  var world=new CheckBox{Content="位姿转换为当前 Viz 世界坐标（需要读取当前 Viz）",Margin=new Thickness(0,12,0,6)};panel.Children.Add(world);var output=SLField(panel,"导出 ZIP 位置",Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),"MechMind导出",(sceneEntry==null?"场景物体":sceneEntry.name)+"_Viz定位包_"+DateTime.Now.ToString("yyyyMMdd_HHmmss_fff")+".zip"));panel.Children.Add(SLButton("选择保存位置",()=>{var file=PickFile("ZIP 文件|*.zip",true);if(file!=null)output.Text=file;}));var contents=SLText("");panel.Children.Add(contents);
+  Action refresh=()=>{long bytes=0;var names=new List<string>();if(pose.IsChecked==true){names.Add("物体位姿.txt / 物体位姿.csv / 定位结果.json");if(sceneFixtureTarget)names.Add("夹具相对法兰位姿.txt（拍照时已配对法兰才生成）");}if(model.IsChecked==true&&File.Exists(sceneStlPath.Text)){names.Add("原始模型/"+Path.GetFileName(sceneStlPath.Text));bytes+=new FileInfo(sceneStlPath.Text).Length;}if(raw.IsChecked==true){if(File.Exists(scenePhotoPath)){names.Add("照片.png");bytes+=new FileInfo(scenePhotoPath).Length;}if(File.Exists(sceneCloudPath.Text)){names.Add("点云.ply");bytes+=new FileInfo(sceneCloudPath.Text).Length;}}if(config.IsChecked==true)names.Add("物体定位配置.json");contents.Text="将导出：\n"+string.Join("\n",names)+"\n原始文件约 "+(bytes/1024.0/1024).ToString("0.0")+" MB；ZIP 压缩后通常更小。";};foreach(var c in new[]{pose,model,raw,config}){c.Checked+=(s,e)=>refresh();c.Unchecked+=(s,e)=>refresh();}refresh();var error=SLText("");panel.Children.Add(error);Window w=null;
+  panel.Children.Add(SLButton("生成所选内容的 ZIP",async ()=>{try{
+   if(sceneEntry==null)throw new Exception("请先选择物体。");if(pose.IsChecked==true&&!sceneConfirmed)throw new Exception("请先完成定位，并确认模型位置正确。");
+   var p=pose.IsChecked==true?SceneBasePose():null;if(pose.IsChecked==true&&p==null)throw new Exception("还缺少有效外参或配对拍照位姿。");string frame="robot_base";SceneBusy(true);
+   if(world.IsChecked==true&&p!=null){var snap=await SceneVizSnapshot();p=CorrectionMath.Pose(CorrectionMath.Mul(CorrectionMath.Matrix(Numbers(Json.Value(snap,"robot_base_in_world"))),CorrectionMath.Matrix(p)));frame="world";}
+   SaveSceneCurrent();var result=new{schema="mech-gzc-scene-pose/v2",name=sceneEntry.name,stl=sceneStlPath.Text,cloud=sceneCloudPath.Text,photo=scenePhotoPath,stl_scale=sceneStlScale,coordinate_frame=frame,translation_unit="m",quaternion_order="wxyz",pose=p,flange_pose=pose.IsChecked==true&&sceneFixtureTarget?SceneFlangePose():null,confirmed_by_user=sceneConfirmed,input=sceneEntry.config,registration=sceneResult};
+   string folder=Path.Combine(cacheFolder,"scene_exports");Directory.CreateDirectory(folder);string request=Path.Combine(folder,Guid.NewGuid().ToString("N")+".json");File.WriteAllText(request,Json.Write(new{output=output.Text,result=result,selection=new{pose=pose.IsChecked==true,model=model.IsChecked==true,raw=raw.IsChecked==true,config=config.IsChecked==true}}),new UTF8Encoding(false));
+   var end=await SceneProcess(ExportPython(),"-I -X utf8 -B "+Quote(Path.Combine(home,"程序","scene_delivery.py"))+" "+Quote(request));w.Close();SLNote("已导出："+Json.Str(end,"output"));
+  }catch(Exception ex){error.Text=ex.Message;}finally{SceneBusy(false);}},true));panel.Children.Add(SLText("导出后：在 Viz 导入原始 STL，再将位姿表数值填入对应场景物体。"));w=SceneDialog("导出 Viz 定位包",panel);w.ShowDialog();
+ }
+ async System.Threading.Tasks.Task<Dictionary<string,object>> SceneCameraCommand(string action,Dictionary<string,object> candidate){if(sceneCalibration==null)throw new Exception("请先选择工程并读取外参。");string folder=Path.Combine(cacheFolder,"scene_camera");Directory.CreateDirectory(folder);string path=Path.Combine(folder,Guid.NewGuid().ToString("N")+".json");var rotation=candidate!=null&&candidate.ContainsKey("model_rotation_deg")?Numbers(candidate["model_rotation_deg"]):new double[3];File.WriteAllText(path,Json.Write(new{action=action,frames_path=CameraFramesFile,model_rotation_deg=rotation,project=sceneVizProject,vision_path=sceneVisionPath,camera_model=sceneCameraModel,camera_ip=sceneIp,calibration=sceneCalibration,candidate=candidate,capture_snapshot=sceneCaptureSnapshot,photo_path=scenePhotoPath}),new UTF8Encoding(false));return await SceneProcess(Python(),"-I -X utf8 -B "+Quote(Path.Combine(home,"程序","scene_camera_viz.py"))+" "+Quote(path));}
+ async System.Threading.Tasks.Task<Dictionary<string,object>> SceneCameraContextCommand(string action,Dictionary<string,object> candidate,Dictionary<string,object> context){
+  if(context==null)return await SceneCameraCommand(action,candidate);
+  var camera=Json.Value(context,"camera") as Dictionary<string,object>;var calibration=Json.Value(context,"calibration") as Dictionary<string,object>;
+  if(camera==null||calibration==null)throw new Exception("请先重新读取相机核对结果。");
+  string folder=Path.Combine(cacheFolder,"scene_camera");Directory.CreateDirectory(folder);string path=Path.Combine(folder,Guid.NewGuid().ToString("N")+".json");
+  File.WriteAllText(path,Json.Write(new{action=action,frames_path=CameraFramesFile,model_rotation_deg=candidate!=null&&candidate.ContainsKey("model_rotation_deg")?Numbers(candidate["model_rotation_deg"]):new double[3],project=Json.Str(context,"project"),vision_path=Json.Str(calibration,"vision_path"),camera_model=Json.Str(camera,"model"),camera_ip=Json.Str(camera,"ip"),calibration=calibration,candidate=candidate}),new UTF8Encoding(false));
+  return await SceneProcess(Python(),"-I -X utf8 -B "+Quote(Path.Combine(home,"程序","scene_camera_viz.py"))+" "+Quote(path));
+ }
+ void SceneChooseVizCamera(Dictionary<string,object> response,Window owner){var choices=Json.Rows(Json.Value(response,"candidates"));if(choices.Count==0)throw new Exception(Json.Str(response,"message","当前 Viz 没有返回可识别的内置相机型号。"));var panel=new StackPanel();panel.Children.Add(SLText("选择 Viz 自带的相机型号",true));Window w=null;var status=SLText("");foreach(var row in choices){var item=row;panel.Children.Add(SLButton(Json.Str(row,"label"),async ()=>{try{SceneBusy(true);var end=await SceneCameraCommand("add",item);SLNote(Json.Str(end,"message","相机模型已加入当前 Viz，请在 Viz 中检查位置。"));w.Close();if(owner!=null)owner.Close();}catch(Exception ex){status.Text=ex.Message;}finally{SceneBusy(false);}}));}panel.Children.Add(status);panel.Children.Add(SLText("同一相机已存在时会提示，不重复新增。修改保留在当前 Viz 会话，由你在 Viz 中保存工程。"));w=SceneDialog("选择并添加相机",panel);w.ShowDialog();}
+}
+}
+
