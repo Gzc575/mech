@@ -118,12 +118,16 @@ public partial class Tool {
             }));
             network.Children.Add(deviceActions);
             network.Children.Add(tool.SLText("本轮检查结果",true));
-            var scanTable=Table(discovered,"kind:设备种类","ip:地址","protocol:协议","evidence:识别依据","state:连接状态");
+            var scanTable=Table(discovered,"kind:设备种类","ip:地址","brand:品牌","model:型号",
+                "identity:识别状态","evidence:识别依据","state:连接与读回");
             scanTable.SelectionChanged+=(s,e)=>{
                 var selected=scanTable.SelectedItem as Dictionary<string,object>;
                 if(selected!=null)reachable.SelectedItem=Json.Str(selected,"ip");
             };
             network.Children.Add(scanTable);
+            var scanActions=Bar();
+            scanActions.Children.Add(tool.SLButton("连接选中设备",()=>Run(()=>ConnectSelected(scanTable.SelectedItem as Dictionary<string,object>))));
+            network.Children.Add(scanActions);
             tabs.Items.Add(Page("网络与设备",network));
 
             var signals=new StackPanel();
@@ -388,8 +392,11 @@ public partial class Tool {
                 ChangeDraft(()=>{
                     var existing=devices.FirstOrDefault(item=>Json.Str(item,"ip")==address);
                     if(existing!=null)devices.Remove(existing);
-                    devices.Add(new Dictionary<string,object>{{"role",role},{"kind",KindLabel(role)},{"ip",address},
-                        {"protocol",role=="plc"?protocol.Text:""}});
+                    var row=new Dictionary<string,object>{{"role",role},{"kind",KindLabel(role)},{"ip",address},
+                        {"protocol",role=="plc"?protocol.Text:""}};
+                    var found=discovered.FirstOrDefault(item=>Json.Str(item,"ip")==address&&Json.Str(item,"role")==role&&Json.Bool(item,"verified"));
+                    if(found!=null)foreach(string key in new[]{"brand","model","serial"})row[key]=Json.Str(found,key);
+                    devices.Add(row);
                 });
             }catch(Exception error){status.Text=error.GetBaseException().Message;}
         }

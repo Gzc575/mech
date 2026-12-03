@@ -42,9 +42,9 @@ internal static class StationSetupNetwork
             .Where(item => item.prefix >= 1 && item.prefix <= 30).ToArray();
     }
 
-    internal static Dictionary<int, string> ReadModbusIdentity(uint local, uint target, int port, int unit)
+    internal static Dictionary<int, string> ReadModbusIdentity(uint local, uint target, int port, int unit, int timeout=2500)
     {
-        var bytes = Modbus(local, target, port, unit, new byte[] { 43, 14, 1, 0 });
+        var bytes = Modbus(local, target, port, unit, new byte[] { 43, 14, 1, 0 },timeout);
         if (bytes.Length < 7 || bytes[1] != 14 || bytes[2] != 1)
             throw new InvalidDataException("PLC 未返回 Modbus 设备标识。");
         var objects = new Dictionary<int, string>();
@@ -62,16 +62,16 @@ internal static class StationSetupNetwork
         return objects;
     }
 
-    internal static byte[] Modbus(uint local, uint host, int port, int unit, byte[] payload)
+    internal static byte[] Modbus(uint local, uint host, int port, int unit, byte[] payload, int timeout=2500)
     {
         using (var client = new TcpClient(new IPEndPoint(IPAddress.Parse(NetworkAddress.Format(local)), 0)))
         {
-            if (!client.ConnectAsync(IPAddress.Parse(NetworkAddress.Format(host)), port).Wait(2500))
+            if (!client.ConnectAsync(IPAddress.Parse(NetworkAddress.Format(host)), port).Wait(timeout))
                 throw new TimeoutException("连接 PLC 超时。");
             using (var stream = client.GetStream())
             {
-                stream.ReadTimeout = 2500;
-                stream.WriteTimeout = 2500;
+                stream.ReadTimeout = timeout;
+                stream.WriteTimeout = timeout;
                 var header = new byte[] { 0, 1, 0, 0, 0, (byte)(payload.Length + 1), (byte)unit };
                 stream.Write(header, 0, header.Length);
                 stream.Write(payload, 0, payload.Length);
