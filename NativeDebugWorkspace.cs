@@ -16,9 +16,14 @@ public partial class Tool {
 
     private void InitDebugWorkspace(Panel navigation)
     {
-        var button=SLButton("调试工作区",ToggleDebugWorkspace);
-        button.Margin=new Thickness(-6,5,-6,0);
-        button.HorizontalContentAlignment=HorizontalAlignment.Left;
+        var button=new Button {
+            Style=(Style)window.FindResource("NavButton"),
+            Background=Brushes.Transparent,
+            Foreground=GzcTheme.Brush("Foreground","#ADC4D7"),
+            Margin=new Thickness(-6,5,-6,0),
+            Tag="idle"
+        };
+        button.Click+=(sender,args)=>ToggleDebugWorkspace();
         SetWorkspaceNavIcon(button,"调试工作区","NavStationControl");
         System.Windows.Automation.AutomationProperties.SetName(button,"调试工作区");
         navigation.Children.Insert(navigation.Children.IndexOf(E<Button>("NavExport")),button);
