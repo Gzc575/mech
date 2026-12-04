@@ -5,7 +5,6 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
-using Microsoft.Web.WebView2.Wpf;
 namespace MechMindExportTool {
 internal sealed class GzcDebugFloatingPanel : Window
 {
@@ -16,13 +15,13 @@ internal sealed class GzcDebugFloatingPanel : Window
     private readonly TextBlock titleLabel = new TextBlock();
     private readonly TextBox titleEditor = new TextBox { MaxLength = 32, Visibility = Visibility.Collapsed };
     private bool editingTitle;
-    public readonly WebView2 View = new WebView2();
+    private readonly ContentControl bodyHost=new ContentControl();
     public readonly Button Pin;
     public event Action<string> Renamed;
     public double Radius { get; private set; }
     private IntPtr Handle { get { return new WindowInteropHelper(this).Handle; } }
 
-    public GzcDebugFloatingPanel(string title, double width, double height, double radius)
+    public GzcDebugFloatingPanel(string title, double width, double height, double radius, FrameworkElement body)
     {
         MinWidth = 260; MinHeight = 165;
         ResizeMode = ResizeMode.CanResize;
@@ -48,8 +47,11 @@ internal sealed class GzcDebugFloatingPanel : Window
             ToolTip = "拖动调整大小" };
         DockPanel.SetDock(resizeHandle,Dock.Bottom);
         dock.Children.Add(resizeHandle);
-        View.Margin = new Thickness(5,0,5,0);
-        dock.Children.Add(View);
+        bodyHost.Margin = new Thickness(5,0,5,0);
+        bodyHost.HorizontalContentAlignment=HorizontalAlignment.Stretch;
+        bodyHost.VerticalContentAlignment=VerticalAlignment.Stretch;
+        bodyHost.Content=body;
+        dock.Children.Add(bodyHost);
         Content = dock;
         Width = Math.Max(MinWidth, Math.Min(SystemParameters.WorkArea.Width, width));
         Height = Math.Max(MinHeight, Math.Min(SystemParameters.WorkArea.Height, height));
@@ -59,6 +61,8 @@ internal sealed class GzcDebugFloatingPanel : Window
         DpiChanged += delegate { ApplyRegion(); };
         RefreshPin();
     }
+
+    public void ReleaseBody(){bodyHost.Content=null;}
 
     private static Button MakeButton(string text, Action clicked)
     {

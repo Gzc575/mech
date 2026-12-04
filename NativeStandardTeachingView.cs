@@ -12,11 +12,15 @@ public partial class Tool {
  const string StandardTeachingUri="https://gzc-teaching.local/index.html";
  const string StandardProgramUri="https://gzc-teaching.local/program.html?desktopWindow=1";
  Window standardProgramWindow;
- WebView2 standardProgramView;
- WebView2 standardTeachingView;
+ WebView2CompositionControl standardProgramView;
+ WebView2CompositionControl standardTeachingView;
+ CoreWebView2Environment standardTeachingEnvironment;
+ GzcDebugWorkspace pendingProgramWorkspace;
+ Point? pendingProgramPosition;
  Border standardTeachingHost;
  object standardTeachingSample,standardTeachingProgramState;
  bool standardTeachingReady,standardTeachingLoading,standardTeachingTcpRequested;
+ bool standardTeachingClosed;
  string standardTeachingTcpModelHash="",pendingTeachingExample="";
  string standardTeachingDraftTarget="";
  Action<double[]> standardTeachingWriteDraft;
@@ -29,16 +33,23 @@ public partial class Tool {
 
  Border BuildStandardTeachingView(){
   standardTeachingHost=new Border{Height=745,Margin=new Thickness(0,8,0,12)};
-  window.SizeChanged+=(s,e)=>standardTeachingHost.Height=Math.Max(440,e.NewSize.Height-225);
+  window.SizeChanged+=(s,e)=>{if(!WorkspaceHasPane("teaching_scene"))standardTeachingHost.Height=Math.Max(440,e.NewSize.Height-225);};
   standardTeachingHost.Child=SLText("正在加载程序示教…");
   standardTeachingHost.IsVisibleChanged+=(s,e)=>{
    if(standardTeachingHost.IsVisible&&standardTeachingView==null)LoadStandardTeachingView();
   };
+  RegisterWorkspacePane("teaching_scene","机器人三维姿态 / 示教",()=>standardTeachingHost);
+  RegisterWorkspacePane("teaching_program","机器人程序",()=>standardProgramView,moved:inWorkspace=>{
+   if(standardProgramWindow==null||!window.IsVisible||standardTeachingClosed)return;
+   if(inWorkspace)standardProgramWindow.Hide();else standardProgramWindow.Show();
+   PostStandardTeaching(new{kind="program-window-visibility",visible=true});
+  });
+  workspaceSources["teaching_program"].OpenWhenNeeded=RequestDebugProgram;
   return standardTeachingHost;
  }
 
  async void LoadStandardTeachingView(){
-  if(standardTeachingLoading||standardTeachingView!=null)return;
+  if(standardTeachingClosed||standardTeachingLoading||standardTeachingView!=null)return;
   standardTeachingLoading=true;
   string folder=Path.Combine(home,"界面","程序示教");
   string profile=Path.Combine(settingsFolder,"TeachingWebView");
@@ -53,12 +64,15 @@ public partial class Tool {
    stage="创建 WebView2 环境";
    Directory.CreateDirectory(profile);
    var env=await CoreWebView2Environment.CreateAsync(null,profile);
+   if(standardTeachingClosed)return;
+   standardTeachingEnvironment=env;
    stage="初始化 WebView2 窗口";
-   var view=new WebView2{DefaultBackgroundColor=System.Drawing.Color.FromArgb(13,20,32)};
+   var view=new WebView2CompositionControl{DefaultBackgroundColor=System.Drawing.Color.FromArgb(13,20,32)};
    standardTeachingView=view;
    standardTeachingHost.Child=view;
 
    await view.EnsureCoreWebView2Async(env);
+   if(standardTeachingClosed)return;
    var core=view.CoreWebView2;
    core.Settings.AreDevToolsEnabled=false;
    core.Settings.AreDefaultContextMenusEnabled=false;
@@ -80,6 +94,7 @@ public partial class Tool {
       if(standardTeachingSample!=null)core.PostWebMessageAsJson(Json.Write(standardTeachingSample));
       if(standardTeachingProgramState!=null)PostStandardTeaching(standardTeachingProgramState);
       PostStandardTeaching(new{kind="draft-target",target=standardTeachingDraftTarget});
+      if(pendingProgramWorkspace!=null)OpenPendingDebugProgram();
      }else if(request=="teaching-pose-stop"){
       standardTeachingPoseRequested=false;
      }else if(request=="teaching-pose-tool"){
@@ -124,6 +139,8 @@ public partial class Tool {
       ShowOfflineRobotTeaching();
      }else if(request=="show-program-window"){
       ShowStandardProgramWindow(env,folder);
+     }else if(request=="workspace-teaching"){
+      OpenDebugWorkspace().Add("teaching_scene");
      }else if(request=="program-window-stage"){
       var payload=Json.Value(data,"data") as Dictionary<string,object>;
       if(standardProgramView!=null&&standardProgramView.CoreWebView2!=null&&Json.Str(payload,"stage")=="gzc-program")
@@ -177,7 +194,7 @@ public partial class Tool {
    };
    core.Navigate(StandardTeachingUri);
   }catch(Exception error){
-   ShowStandardTeachingLoadFailure(stage,runtime,profile,error);
+   if(!standardTeachingClosed)ShowStandardTeachingLoadFailure(stage,runtime,profile,error);
   }finally{standardTeachingLoading=false;}
  }
 
@@ -206,18 +223,23 @@ public partial class Tool {
  }
 
  async void ShowStandardProgramWindow(CoreWebView2Environment environment,string folder){
+  if(WorkspaceHasPane("teaching_program")){OpenDebugWorkspace().Add("teaching_program");return;}
   if(standardProgramWindow!=null){
    standardProgramWindow.Show();
    if(standardProgramWindow.WindowState==WindowState.Minimized)standardProgramWindow.WindowState=WindowState.Normal;
    standardProgramWindow.Activate();
    PostStandardTeaching(new{kind="program-window-visibility",visible=true});
+   AttachPendingDebugProgram();
    return;
   }
 
-  var view=new WebView2{DefaultBackgroundColor=System.Drawing.Color.FromArgb(16,27,44)};
+  var view=new WebView2CompositionControl{DefaultBackgroundColor=System.Drawing.Color.FromArgb(16,27,44)};
+  var programShell=new DockPanel();
+  var grip=SLButton("加入调试工作区",()=>OpenDebugWorkspace().Add("teaching_program"));
+  DockPanel.SetDock(grip,Dock.Top);programShell.Children.Add(grip);programShell.Children.Add(view);
   var popup=new Window{Title="MECH-GZC · 机器人程序",Owner=window,Icon=window.Icon,
    Width=930,Height=750,MinWidth=450,MinHeight=320,ResizeMode=ResizeMode.CanResize,
-   ShowInTaskbar=false,WindowStartupLocation=WindowStartupLocation.CenterOwner,Content=view};
+   ShowInTaskbar=false,WindowStartupLocation=WindowStartupLocation.CenterOwner,Content=programShell};
   standardProgramView=view;
   standardProgramWindow=popup;
   bool discard=false;
@@ -251,12 +273,30 @@ public partial class Tool {
    };
    PostStandardTeaching(new{kind="program-window-visibility",visible=popup.IsVisible});
    core.Navigate(StandardProgramUri);
+   AttachPendingDebugProgram();
   }catch(Exception error){
    discard=true;
    if(standardProgramWindow==popup)popup.Close();
    PostStandardTeaching(new{kind="program-window-visibility",visible=false});
    PostStandardTeaching(new{kind="program-window-error",message="程序窗口未打开："+error.GetBaseException().Message});
   }
+ }
+
+ void RequestDebugProgram(GzcDebugWorkspace target,Point? position){
+  pendingProgramWorkspace=target;pendingProgramPosition=position;
+  if(standardTeachingReady&&standardTeachingEnvironment!=null){OpenPendingDebugProgram();return;}
+  ShowStandardInterfaceWorkspace();
+ }
+
+ void OpenPendingDebugProgram(){
+  if(!ReferenceEquals(pendingProgramWorkspace,debugWorkspace)){pendingProgramWorkspace=null;return;}
+  ShowStandardProgramWindow(standardTeachingEnvironment,Path.Combine(home,"界面","程序示教"));
+ }
+
+ void AttachPendingDebugProgram(){
+  var target=pendingProgramWorkspace;var position=pendingProgramPosition;
+  pendingProgramWorkspace=null;pendingProgramPosition=null;
+  if(target!=null&&ReferenceEquals(target,debugWorkspace))target.Add("teaching_program",position);
  }
 
  void OpenTeachingExample(string id){
@@ -267,8 +307,14 @@ public partial class Tool {
  void PostTeachingAppearance(){PostStandardTeaching(new{kind="teaching-appearance",appearance=teachingAppearance,programAppearance=programAppearance});}
 
  void PostStandardTeaching(object message){
-  if(standardTeachingReady&&standardTeachingView!=null)
+  if(!standardTeachingClosed&&standardTeachingReady&&standardTeachingView!=null)
    standardTeachingView.CoreWebView2.PostWebMessageAsJson(Json.Write(message));
+ }
+
+ void CloseStandardTeaching(){
+  standardTeachingClosed=true;standardTeachingReady=false;
+  if(debugWorkspace!=null)debugWorkspace.Window.Close();
+  if(standardTeachingView!=null){standardTeachingView.Dispose();standardTeachingView=null;}
  }
 
  object TeachingProgramPayload(string module,string revision,string text,bool editable){

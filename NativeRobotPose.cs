@@ -56,10 +56,12 @@ namespace MechMindExportTool {public partial class Tool {
   var pop=RPButton("↗",()=>RPPopPane(pane));DockPanel.SetDock(pop,Dock.Right);head.Children.Add(pop);head.Children.Add(RPText("⠿  "+title,true));DockPanel.SetDock(head,Dock.Top);dock.Children.Add(head);dock.Children.Add(content);
   pane.Frame=new Border{Child=dock,Background=GzcTheme.Brush("Background","#FFFFFF"),BorderBrush=GzcTheme.Brush("Border","#DDE5EF"),BorderThickness=new Thickness(1),Padding=new Thickness(5),CornerRadius=new CornerRadius(8),ClipToBounds=true};slot.Children.Add(pane.Frame);
   InstallDragGrip(head,()=>pane.FloatWindow,()=>RPPopPane(pane),"GzcRobotPane",title);
+  RegisterWorkspacePane("robot_"+title,title,()=>pane.Frame,()=>{if(pane.FloatWindow!=null)pane.FloatWindow.Close();},head);
   pane.Frame.AllowDrop=true;pane.Frame.DragOver+=(sender,args)=>{if(args.Data.GetDataPresent("GzcRobotPane")){args.Effects=DragDropEffects.Move;args.Handled=true;}};
   pane.Frame.Drop+=(sender,args)=>{var other=robotPanes.FirstOrDefault(x=>x.Key==(args.Data.GetData("GzcRobotPane") as string));if(other==null||other==pane||other.FloatWindow!=null||pane.FloatWindow!=null)return;var old=other.Slot;old.Children.Remove(other.Frame);pane.Slot.Children.Remove(pane.Frame);pane.Slot.Children.Add(other.Frame);old.Children.Add(pane.Frame);other.Slot=pane.Slot;pane.Slot=old;args.Effects=DragDropEffects.Move;args.Handled=true;};
  }
  void RPPopPane(GzcPane pane){
+  if(WorkspaceHasPane("robot_"+pane.Key)){debugWorkspace.Float("robot_"+pane.Key);return;}
   if(pane.FloatWindow!=null){pane.FloatWindow.Close();return;}
   pane.Slot.Children.Remove(pane.Frame);pane.Slot.Children.Add(RPButton("返回主页面",()=>{if(pane.FloatWindow!=null)pane.FloatWindow.Close();}));
   var floating=new Window{Title="MECH-GZC · "+pane.Title,Width=pane.Title=="位姿编辑"?480:900,Height=700,MinWidth=300,MinHeight=300,Owner=window,Content=pane.Frame,ResizeMode=ResizeMode.CanResize};pane.FloatWindow=floating;InlinePaneFloating(pane,true);

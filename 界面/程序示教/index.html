@@ -191,7 +191,7 @@ button:not(.panel-size-grip,.code){border-radius:999px}
  <div class="panel" style="max-width:760px;margin:24px auto;padding:22px">
   <div class="section-title"><h2>程序示教</h2></div>
   <p class="hint">三维模型优先从当前 Viz 工程读取。没有 Viz 模型时，可以导入本地 URDF。</p>
-  <div class="toolbar"><button id="read-viz-model" class="primary">从 Viz 读取模型</button><button id="open-offline-model">导入本地模型</button><button id="open-empty-program">打开程序窗口</button></div>
+  <div class="toolbar"><button id="read-viz-model" class="primary">从 Viz 读取模型</button><button id="open-offline-model">导入本地模型</button><button id="open-empty-program">打开程序窗口</button><button id="addEmptyTeachingToWorkspace" hidden>加入调试工作区</button></div>
   <p id="viz-model-status" class="hint" role="status" hidden></p>
  </div>
 </section>
@@ -200,7 +200,7 @@ button:not(.panel-size-grip,.code){border-radius:999px}
  <section class="head"><div><h1>程序示教</h1><p>安川 YASKAWA GP12</p></div><div class="toolbar"><button id="open-floating-program" aria-expanded="false" aria-controls="floating-program">程序窗口</button><button id="reset">恢复初始姿态</button><button id="openLiveWorkspace" hidden>实机作业</button><button id="programAdd" class="primary">加入点</button><button id="sendDraft" class="primary" hidden>更新在线草稿定点</button></div></section>
  <div class="work">
   <section class="view" aria-label="三维示教画面">
-   <div class="stage-title"><strong>机器人三维姿态</strong><div class="segmented" aria-label="视角"><span class="pose-sync"><button id="actualView" aria-pressed="false">同步实机位姿</button><span id="poseSyncState" class="pose-sync-status" role="status" hidden></span></span><button data-view="iso" aria-pressed="true">等轴</button><button data-view="front" aria-pressed="false">正视</button><button data-view="side" aria-pressed="false">侧视</button></div></div>
+   <div class="stage-title"><strong id="workspaceStageGrip">机器人三维姿态</strong><button id="addTeachingToWorkspace" class="quiet" type="button" hidden aria-label="加入调试工作区" title="加入调试工作区">↗</button><div class="segmented" aria-label="视角"><span class="pose-sync"><button id="actualView" aria-pressed="false">同步实机位姿</button><span id="poseSyncState" class="pose-sync-status" role="status" hidden></span></span><button data-view="iso" aria-pressed="true">等轴</button><button data-view="front" aria-pressed="false">正视</button><button data-view="side" aria-pressed="false">侧视</button></div></div>
    <div class="stage" id="stage">
     <details class="axis-settings" id="axis-settings">
       <summary>坐标轴</summary>
@@ -362,6 +362,8 @@ if(rigData){
  $('open-offline-model').onclick=()=>host?.postMessage({kind:'show-offline-model'});
  $('open-empty-program').onclick=()=>host?.postMessage({kind:'show-program-window'});
  if(host){
+  $('addEmptyTeachingToWorkspace').hidden=false;
+  $('addEmptyTeachingToWorkspace').onclick=()=>host.postMessage({kind:'workspace-teaching'});
   const latest=new Map();
   let visible=false;
   const send=(type,data)=>host.postMessage({kind:'program-window-stage',data:{stage:'gzc-program',type,...data}});
@@ -1304,6 +1306,25 @@ $('actualView').addEventListener('click',()=>{
 if(nativeHost&&rig){
  $('openLiveWorkspace').hidden=false;
  $('openLiveWorkspace').addEventListener('click',()=>nativeHost.postMessage({kind:'show-live-workspace'}));
+ const workspaceStageGrip=$('workspaceStageGrip');
+ const workspaceStageButton=$('addTeachingToWorkspace');
+ workspaceStageButton.hidden=false;
+ workspaceStageButton.onclick=()=>nativeHost.postMessage({kind:'workspace-teaching'});
+ workspaceStageGrip.title='拖出三维示教到调试工作区';
+ workspaceStageGrip.style.cursor='grab';
+ workspaceStageGrip.style.touchAction='none';
+ let workspaceStagePress=null;
+ workspaceStageGrip.addEventListener('pointerdown',event=>{
+   if(event.button!==0)return;
+   workspaceStagePress={x:event.clientX,y:event.clientY};
+   workspaceStageGrip.setPointerCapture(event.pointerId);
+ });
+ workspaceStageGrip.addEventListener('pointerup',event=>{
+   const start=workspaceStagePress;workspaceStagePress=null;
+   if(start&&Math.hypot(event.clientX-start.x,event.clientY-start.y)>12)
+     nativeHost.postMessage({kind:'workspace-teaching'});
+ });
+ workspaceStageGrip.addEventListener('pointercancel',()=>{workspaceStagePress=null;});
  setInterval(()=>{
   if(followActual&&lastSyncReading&&Date.now()-lastSyncReading>syncTimeout)
    showPoseSyncState('当前读回中断 · 画面是最后一次位姿');

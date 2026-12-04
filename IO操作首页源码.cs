@@ -65,6 +65,7 @@ public partial class Tool {
   var stop=I<Button>("Stop");Detach(stop);stop.Content="■ 停止";stop.Padding=new Thickness(12,7,12,7);stop.Margin=new Thickness(0,0,7,0);bar.Children.Add(stop);
   var overview=ActionButton("⌂ IO 总表",ShowIoOverview);bar.Children.Add(overview);
   var tabs=I<TabControl>("Tabs");tabs.SelectionChanged+=(s,e)=>{if(e.OriginalSource==s)overview.Visibility=tabs.SelectedItem==ioOverviewTab||tabs.SelectedItem==ioLinkTab?Visibility.Collapsed:Visibility.Visible;};card.Child=bar;
+  RegisterWorkspacePane("io_enable","手动使能 / 停止",()=>card,grip:WorkspaceSourceGrip(card,"手动使能"),addButton:true);
  }
  double ReadManualIdle(){double value=Number(I<TextBox>("ManualIdleSeconds").Text,"使能空闲秒数");if(value<=0)throw new Exception("使能空闲秒数须大于 0。");return value;}
  void SaveIoExperience(){Directory.CreateDirectory(settingsFolder);File.WriteAllText(ExperienceFile,Json.Write(new{idle_seconds=manualIdleSeconds,capture=captureName==null?null:new{name=captureName.Text,ports=capturePorts.Text,count=captureCount.Text,seconds=captureSeconds.Text,by_count=captureByCount.IsChecked==true,auto_di=captureAutoDi.IsChecked==true},favorites=favoriteSignals.Select(x=>new{key=x}).ToArray()}),new UTF8Encoding(false));}

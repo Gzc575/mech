@@ -41,7 +41,7 @@ namespace MechMindExportTool {public partial class Tool {
     </Thumb>
    </Grid>
   </DataTemplate>");
-  right.Children.Add(inputs);ioLinkDiEmpty=Label("点击左侧联动执行。");right.Children.Add(ioLinkDiEmpty);var frame=Card(new ScrollViewer{Content=right,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled});columns.Children.Add(frame);RegisterIoPanePair(columns,leftFrame,frame,"io_link",520);page.Children.Add(columns);
+  right.Children.Add(inputs);ioLinkDiEmpty=Label("点击左侧联动执行。");right.Children.Add(ioLinkDiEmpty);var frame=Card(new ScrollViewer{Content=right,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled});columns.Children.Add(frame);RegisterIoPanePair(columns,leftFrame,frame,"io_link",520,heading,observeHead);page.Children.Add(columns);
   list.AddHandler(Thumb.DragDeltaEvent,new DragDeltaEventHandler((s,e)=>{var thumb=e.OriginalSource as Thumb;if(thumb==null||Convert.ToString(thumb.Tag)!="GzcLinkCardGrip")return;ResizeIoCards(true,e.HorizontalChange,e.VerticalChange);e.Handled=true;}));list.AddHandler(Thumb.DragCompletedEvent,new DragCompletedEventHandler((s,e)=>SaveIoAreaLayout()));InstallIoCardEvents(inputs);
   list.SizeChanged+=(s,e)=>ApplyIoCardSize();inputs.SizeChanged+=(s,e)=>ApplyIoCardSize();ioLinkTab.Content=page;var tabs=I<TabControl>("Tabs");tabs.Items.Insert(tabs.Items.IndexOf(allIoTab)+1,ioLinkTab);RefreshIoLinks();
  }
