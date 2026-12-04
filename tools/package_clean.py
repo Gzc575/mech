@@ -29,6 +29,7 @@ RUNTIME_FILES = {
     "程序/YMConnect/YMConnect.dll", "程序/YMConnect/YMConnect_CS.dll", "程序/YMConnect/LICENSE.txt",
     TEACHING_PAGE, PROGRAM_PAGE, "界面/程序示教/records.js",
     "界面/程序示教/panel-sizes.js", "界面/程序示教/WebView2-License.txt",
+    "界面/调试工作区.html",
     "手机页面/app-icon.png", "手机页面/mobile.css", "手机页面/mobile.html", "手机页面/mobile.js",
 }
 
