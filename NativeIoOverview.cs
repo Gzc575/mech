@@ -118,19 +118,9 @@ public partial class Tool {
         ioOverviewChanges=ActionButton("查看名称变化",ShowIoOverviewDifferences);
         ioOverviewChanges.IsEnabled=false;
         toolbar.Children.Add(ioOverviewChanges);
-        var advanced = Reg("IoOverviewAdvanced",ActionButton("高级菜单 ▾",()=>{}));
-        var menu = new ContextMenu { PlacementTarget = advanced, Placement = PlacementMode.Bottom };
-        foreach (var entry in new[] {
-            new KeyValuePair<string,Action>("动作与动作块",()=>I<TabControl>("Tabs").SelectedItem=homeTab),
-            new KeyValuePair<string,Action>("流程编辑",()=>OpenComposer("flow",null)),
-            new KeyValuePair<string,Action>("动作库",()=>I<TabControl>("Tabs").SelectedItem=library),
-            new KeyValuePair<string,Action>("动作示教",()=>SelectAdvanced("动作示教")),
-            new KeyValuePair<string,Action>("映射核对",()=>SelectAdvanced("映射核对")),
-            new KeyValuePair<string,Action>("本机 DO / DI 命名",()=>SelectAdvanced("DO 命名"))
-        }) menu.Items.Add(new MenuItem { Header=entry.Key, Command=new UiActionCommand(entry.Value) });
-        advanced.ContextMenu=menu;
-        advanced.Click+=(s,e)=>menu.IsOpen=true;
-        toolbar.Children.Add(advanced);
+        var tools = Reg("IoOverviewAdvanced",ActionButton("工具 ▾",()=>{}));
+        ConfigureIoTools(tools);
+        toolbar.Children.Add(tools);
         SizeOverviewActions(toolbar);
         DockPanel.SetDock(toolbar,Dock.Top);
         root.Children.Add(toolbar);
@@ -250,7 +240,7 @@ public partial class Tool {
             if (cell==null || Convert.ToString(cell.Column.Header)!="名称" || point==null) return;
             e.Handled=true;
             try {
-                if (point.References.Count==0) { Message("此点位尚未被 Viz 引用，可从高级菜单的本机 DO / DI 命名中修改。"); return; }
+                if (point.References.Count==0) { Message("此点位尚未被 Viz 引用，可从「工具 → 本机 DO / DI 命名」中修改。"); return; }
                 BeginIoNameCell(point);
             } catch (Exception error) { Message(error.GetBaseException().Message); }
         };
@@ -286,11 +276,53 @@ public partial class Tool {
         side.Padding=new Thickness(12);side.CornerRadius=new CornerRadius(16);
         workspace.Children.Add(side);
         RegisterIoPanePair(workspace,tablePane,side,"io_overview",520);
-        menu.Items.Add(new MenuItem{Header="还原 IO 面板大小",Command=new UiActionCommand(()=>{ResetIoAreaLayout();ResetIoPaneSizes();})});
         root.Children.Add(workspace);
         ioOverviewTab = new TabItem { Header="IO 总表",Tag="main",Content=root };
         I<TabControl>("Tabs").SelectionChanged+=(s,e)=>{if(e.OriginalSource==s)ResumeIoWorkspace();};
         RebuildIoOverview();
+    }
+
+    void ConfigureIoTools(Button anchor){
+        var popup=new Popup { PlacementTarget=anchor, Placement=PlacementMode.Bottom, StaysOpen=false,
+            AllowsTransparency=true, VerticalOffset=6 };
+        var groups=new StackPanel();
+        var surface=new Border { Child=groups, Padding=new Thickness(12), Width=264, CornerRadius=new CornerRadius(16),
+            BorderThickness=new Thickness(1) };
+        surface.SetResourceReference(Border.BackgroundProperty,"Gzc.Background.FFF2F5FA");
+        surface.SetResourceReference(Border.BorderBrushProperty,"Gzc.Border.FFD4DFEA");
+        popup.Child=surface;
+        var actions=new List<Button>();
+        Action<string,KeyValuePair<string,Action>[]> add=(title,entries)=>{
+            var heading=Label(title);
+            heading.Margin=new Thickness(5,6,0,3);
+            heading.FontWeight=FontWeights.SemiBold;
+            groups.Children.Add(heading);
+            foreach(var item in entries){
+                var entry=ActionButton(item.Key,()=>{popup.IsOpen=false;item.Value();});
+                entry.MinHeight=34;entry.Margin=new Thickness(0,0,0,4);
+                entry.HorizontalAlignment=HorizontalAlignment.Stretch;
+                entry.HorizontalContentAlignment=HorizontalAlignment.Left;
+                groups.Children.Add(entry);
+                actions.Add(entry);
+            }
+        };
+        add("动作与流程",new[]{
+            new KeyValuePair<string,Action>("动作与动作块",()=>I<TabControl>("Tabs").SelectedItem=homeTab),
+            new KeyValuePair<string,Action>("流程编辑",()=>OpenComposer("flow",null)),
+            new KeyValuePair<string,Action>("动作库",()=>I<TabControl>("Tabs").SelectedItem=library),
+            new KeyValuePair<string,Action>("动作示教",()=>SelectAdvanced("动作示教"))
+        });
+        add("点位维护",new[]{
+            new KeyValuePair<string,Action>("映射核对",()=>SelectAdvanced("映射核对")),
+            new KeyValuePair<string,Action>("本机 DO / DI 命名",()=>SelectAdvanced("DO 命名"))
+        });
+        add("布局",new[]{
+            new KeyValuePair<string,Action>("还原面板大小",()=>{ResetIoAreaLayout();ResetIoPaneSizes();})
+        });
+        anchor.Click+=(s,e)=>{popup.IsOpen=!popup.IsOpen;if(popup.IsOpen)actions[0].Focus();};
+        anchor.IsVisibleChanged+=(s,e)=>{if(!anchor.IsVisible)popup.IsOpen=false;};
+        groups.PreviewKeyDown+=(s,e)=>{if(e.Key==Key.Escape){popup.IsOpen=false;anchor.Focus();e.Handled=true;}};
+        KeyboardNavigation.SetTabNavigation(groups,KeyboardNavigationMode.Cycle);
     }
 
     static void SizeOverviewActions(Panel row,double width=110){

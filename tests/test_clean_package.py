@@ -7,7 +7,7 @@ import unittest
 from zipfile import ZipFile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
-from package_clean import EXECUTABLE, MODEL_ASSETS, PROFILE_MARKER, PROGRAM_PAGE, ROOT, TEACHING_PAGE, package, runtime_files
+from package_clean import EXECUTABLE, MODEL_ASSETS, PROFILE_MARKER, PROGRAM_PAGE, ROOT, TEACHING_PAGE, package, runtime_files, write_bundled_runtimes
 
 
 class CleanPackageTests(unittest.TestCase):
@@ -44,6 +44,25 @@ class CleanPackageTests(unittest.TestCase):
                 self.assertGreater((root / TEACHING_PAGE).stat().st_size, len(html.encode()))
             with self.assertRaises(FileExistsError):
                 package(root, first)
+
+
+    def test_runtime_copy_keeps_only_the_two_environments(self):
+        with TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            source = root / "known.zip"
+            with ZipFile(source, "w") as prior:
+                prior.writestr("MECH-GZC/运行环境/python.exe", b"export fixture")
+                prior.writestr("MECH-GZC/定位运行环境/python.exe", b"scene fixture")
+                prior.writestr("MECH-GZC/data/history.json", b"private fixture")
+            with ZipFile(root / "test.zip", "w") as result:
+                write_bundled_runtimes(result, source)
+            with ZipFile(root / "test.zip") as result:
+                self.assertEqual(set(result.namelist()), {"运行环境/python.exe", "定位运行环境/python.exe"})
+            with ZipFile(source, "w") as prior:
+                prior.writestr("运行环境/python.exe", b"export fixture")
+            with ZipFile(root / "missing.zip", "w") as result:
+                with self.assertRaisesRegex(ValueError, "定位运行环境"):
+                    write_bundled_runtimes(result, source)
 
 
 if __name__ == "__main__":

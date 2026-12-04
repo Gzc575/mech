@@ -62,7 +62,8 @@ internal static class GzcDesktopWallpaper {
         var layers=GzcShellWallpaperCapture.FindLayers();
         hasLiveDesktop=layers.Length>0;
         if(!hasLiveDesktop){shellLayers=layers;return;}
-        if(shellLayers.Any(frame=>!layers.Any(layer=>layer.Window==frame.Window)))shellLayers=new GzcShellWallpaperCapture.Layer[0];
+        if(shellLayers.Any(frame=>!layers.Any(layer=>layer.Window==frame.Window&&layer.Screen==frame.Screen)))
+            shellLayers=new GzcShellWallpaperCapture.Layer[0];
         pendingCapture=Task.Run(()=>{
             foreach(var layer in layers){
                 try{layer.Image=GzcShellWallpaperCapture.Capture(layer.Window);}
@@ -135,8 +136,7 @@ internal static class GzcDesktopWallpaper {
                     case "22":position=5;break;
                     default:position=Convert.ToString(desktop.GetValue("TileWallpaper"))=="1"?1:0;break;
                 }
-                screens=System.Windows.Forms.Screen.AllScreens.Select(monitor=>new ScreenImage{
-                    Screen=new Rect(monitor.Bounds.Left,monitor.Bounds.Top,monitor.Bounds.Width,monitor.Bounds.Height),Image=image}).ToArray();
+                screens=GzcShellWallpaperCapture.MonitorPixels().Select(monitor=>new ScreenImage{Screen=monitor,Image=image}).ToArray();
             }
         }catch(IOException){}catch(UnauthorizedAccessException){}catch(NotSupportedException){}
     }
@@ -150,6 +150,10 @@ internal static class GzcDesktopWallpaper {
         return new Rect(area.Left+(area.Width-width)/2,area.Top+(area.Height-height)/2,width,height);
     }
 
+    internal static Rect MapPixelsToClient(Rect source,Rect client,Rect viewport){
+        double x=viewport.Width/client.Width,y=viewport.Height/client.Height;
+        return new Rect(viewport.X+(source.X-client.X)*x,viewport.Y+(source.Y-client.Y)*y,source.Width*x,source.Height*y);
+    }
     internal static Brush ForWindow(Window window){
         if(window.ActualWidth<=0||window.ActualHeight<=0||!window.IsLoaded)return null;
         if(PreviewImage==null){RefreshShell();Load();}
@@ -158,12 +162,10 @@ internal static class GzcDesktopWallpaper {
             :hasLiveDesktop?shellLayers.Select(layer=>new ScreenImage{Screen=layer.Screen,Image=live?layer.Image:null}).ToArray():screens;
         if(hasLiveDesktop&&PreviewImage==null&&sources.Length==0)return new SolidColorBrush(GzcTheme.Dark?Color.FromRgb(39,57,74):Color.FromRgb(231,242,250));
         if(sources.Length==0)return null;
-        var logicalTop=window.PointToScreen(new Point());
-        var logicalEnd=window.PointToScreen(new Point(1,1));
-        double xScale=logicalEnd.X-logicalTop.X,yScale=logicalEnd.Y-logicalTop.Y;
-        if(xScale<=0||yScale<=0)return null;
-        Func<Rect,Rect> local=rect=>new Rect((rect.Left-logicalTop.X)/xScale,(rect.Top-logicalTop.Y)/yScale,rect.Width/xScale,rect.Height/yScale);
         var viewport=new Rect(0,0,window.ActualWidth,window.ActualHeight);
+        var pixels=GzcShellWallpaperCapture.ClientPixels(new System.Windows.Interop.WindowInteropHelper(window).Handle);
+        if(pixels.IsEmpty)return null;
+        Func<Rect,Rect> local=rect=>MapPixelsToClient(rect,pixels,viewport);
         var virtualArea=sources.Select(entry=>entry.Screen).Aggregate((a,b)=>Rect.Union(a,b));
         var drawing=new DrawingGroup{ClipGeometry=new RectangleGeometry(viewport)};
         using(var layer=drawing.Open()){

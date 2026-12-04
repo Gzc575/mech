@@ -16,6 +16,42 @@ using Windows.Graphics.Imaging;
 namespace MechMindExportTool {
 internal static class GzcShellWallpaperCapture {
     delegate bool EnumerateWindow(IntPtr window,IntPtr data);
+    delegate bool EnumerateMonitor(IntPtr monitor,IntPtr dc,ref Bounds bounds,IntPtr data);
+    [StructLayout(LayoutKind.Sequential)] struct PixelPoint { public int X,Y; }
+    [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
+    [DllImport("user32.dll")] static extern bool EnumDisplayMonitors(IntPtr dc,IntPtr clip,EnumerateMonitor callback,IntPtr data);
+    [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr window,out Bounds bounds);
+    [DllImport("user32.dll")] static extern bool ClientToScreen(IntPtr window,ref PixelPoint point);
+
+    // Keep Win32 capture bounds and WPF's client origin in the same pixel space.
+    static T WithPhysicalCoordinates<T>(Func<T> read){
+        IntPtr previous=IntPtr.Zero;
+        try{previous=SetThreadDpiAwarenessContext(new IntPtr(-4));}catch(EntryPointNotFoundException){}
+        try{return read();}
+        finally{if(previous!=IntPtr.Zero)SetThreadDpiAwarenessContext(previous);}
+    }
+    internal static Rect[] MonitorPixels(){
+        return WithPhysicalCoordinates(()=>{
+            var areas=new List<Rect>();
+            EnumDisplayMonitors(IntPtr.Zero,IntPtr.Zero,delegate(IntPtr monitor,IntPtr dc,ref Bounds bounds,IntPtr data){
+                if(bounds.Right>bounds.Left&&bounds.Bottom>bounds.Top)
+                    areas.Add(new Rect(bounds.Left,bounds.Top,bounds.Right-bounds.Left,bounds.Bottom-bounds.Top));
+                return true;
+            },IntPtr.Zero);
+            return areas.Distinct().ToArray();
+        });
+    }
+    internal static Rect ClientPixels(IntPtr window){
+        return WithPhysicalCoordinates(()=>{
+            Bounds bounds;
+            if(!GetClientRect(window,out bounds))return Rect.Empty;
+            var start=new PixelPoint{X=bounds.Left,Y=bounds.Top};
+            var end=new PixelPoint{X=bounds.Right,Y=bounds.Bottom};
+            if(!ClientToScreen(window,ref start)||!ClientToScreen(window,ref end)||end.X<=start.X||end.Y<=start.Y)
+                return Rect.Empty;
+            return new Rect(start.X,start.Y,end.X-start.X,end.Y-start.Y);
+        });
+    }
     [StructLayout(LayoutKind.Sequential)] struct Bounds { public int Left,Top,Right,Bottom; }
     [DllImport("user32.dll")] static extern IntPtr GetShellWindow();
     [DllImport("user32.dll")] static extern bool EnumWindows(EnumerateWindow callback,IntPtr data);
@@ -50,11 +86,15 @@ internal static class GzcShellWallpaperCapture {
     }
 
     internal static Layer[] FindLayers(){
+        return WithPhysicalCoordinates(FindLayersInPixelSpace);
+    }
+
+    static Layer[] FindLayersInPixelSpace(){
         var shell=GetShellWindow();
         if(shell==IntPtr.Zero)return new Layer[0];
         uint explorer;
         GetWindowThreadProcessId(shell,out explorer);
-        var monitors=System.Windows.Forms.Screen.AllScreens.Select(monitor=>monitor.Bounds).ToArray();
+        var monitors=MonitorPixels();
         var layers=new List<Layer>();
         EnumWindows((root,data)=>{
             uint process;
@@ -72,7 +112,7 @@ internal static class GzcShellWallpaperCapture {
                 var candidate=ScreenArea(child);
                 if(candidate.IsEmpty)return true;
                 foreach(var monitor in monitors){
-                    var overlap=Rect.Intersect(candidate,new Rect(monitor.Left,monitor.Top,monitor.Width,monitor.Height));
+                    var overlap=Rect.Intersect(candidate,monitor);
                     if(overlap.IsEmpty||overlap.Width<monitor.Width*.8||overlap.Height<monitor.Height*.8)continue;
                     layers.Add(new Layer{Window=root,Screen=screen});
                     return false;

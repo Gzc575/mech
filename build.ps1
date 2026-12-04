@@ -1,7 +1,12 @@
 param(
     [string]$CleanPackage,
+    [string]$RuntimeArchive,
     [string]$Python = 'python'
 )
+
+if($CleanPackage -and !$RuntimeArchive){
+    throw '生成桌面验收包需用 -RuntimeArchive 指定一份含两套运行环境的 GZC 发布包。'
+}
 
 $taskApp=$PSScriptRoot
 $taskFx=Join-Path $env:WINDIR 'Microsoft.NET/Framework64/v4.0.30319'
@@ -14,6 +19,6 @@ $taskSources=Get-ChildItem -LiteralPath $taskApp -Filter '*.cs' | Where-Object N
 if($LASTEXITCODE -ne 0){throw 'Build failed'}
 
 if($CleanPackage){
-    & $Python (Join-Path $taskApp 'tools/package_clean.py') $CleanPackage
+    & $Python (Join-Path $taskApp 'tools/package_clean.py') $CleanPackage --runtime-archive $RuntimeArchive
     if($LASTEXITCODE -ne 0){throw 'Clean packaging failed'}
 }

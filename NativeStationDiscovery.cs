@@ -146,7 +146,7 @@ public partial class Tool {
             if(!closed){
                 int verified=results.Count(item=>item.VerifiedRole);
                 status.Text=results.Length==0?"本轮未发现设备。可核对网卡，或在手动配置里填写地址。":
-                    "检查完成 · 已识别 "+verified+" 台 · 身份待确认 "+(results.Length-verified)+" 台。连接和读回见各行。";
+                    "检查完成 · 已识别 "+verified+" 台 · 点击已识别设备即可连接。";
                 if(verified==0)manualNetwork.IsExpanded=true;
             }
         }
@@ -239,8 +239,24 @@ public partial class Tool {
             if(selected==null)return;
             await ConnectCandidate(selected,connect);
         }
+        static bool NeedsAbSettings(Dictionary<string,object> row){
+            string state=Json.Str(row,"state");
+            return Json.Bool(row,"ab")&&(state=="待选择 AB PLC 配置"||state=="AB 配置地址待核对");
+        }
+        static bool NeedsManualSetup(Dictionary<string,object> row){
+            return row!=null&&(!Json.Bool(row,"verified")||NeedsAbSettings(row)||
+                Json.Str(row,"state").StartsWith("待配置",StringComparison.Ordinal));
+        }
+        static bool CanConnectSelection(Dictionary<string,object> row){
+            string role=Json.Str(row,"role"),state=Json.Str(row,"state");
+            return Json.Bool(row,"verified")&&(role=="plc"||role=="robot")&&
+                !state.StartsWith("已连接",StringComparison.Ordinal)&&!state.StartsWith("已读取",StringComparison.Ordinal)&&
+                !state.StartsWith("正在连接",StringComparison.Ordinal);
+        }
         async Task ConnectSelected(Dictionary<string,object> row){
-            if(row==null)return;
+            tool.RequireApplicationAccess();
+            if(!CanConnectSelection(row))return;
+            Target(Adapter(),Json.Str(row,"ip"));
             string role=Json.Str(row,"role");
             if(role=="plc")await ConnectCandidate(row,ConnectDiscoveredPlc);
             else if(role=="robot")await ConnectCandidate(row,ConnectDiscoveredRobot);
@@ -259,8 +275,11 @@ public partial class Tool {
             bool selected=Json.Str(SelectedDevice,"ip")==address;
             for(int i=0;i<discovered.Count;i++){
                 if(Json.Str(discovered[i],"ip")!=address)continue;
-                discovered[i]=new Dictionary<string,object>(row);
-                if(selected)scanTable.SelectedItem=discovered[i];
+                refreshingDiscoveryRow=true;
+                try{
+                    discovered[i]=new Dictionary<string,object>(row);
+                    if(selected)scanTable.SelectedItem=discovered[i];
+                }finally{refreshingDiscoveryRow=false;}
                 break;
             }
         }

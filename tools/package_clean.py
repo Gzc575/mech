@@ -3,6 +3,7 @@ import argparse
 import os
 from pathlib import Path, PurePosixPath
 import re
+import shutil
 import subprocess
 from tempfile import TemporaryDirectory
 import uuid
@@ -63,7 +64,37 @@ def write_runtime(archive, root, name):
         archive.write(source, name)
 
 
-def package(root, output):
+def write_bundled_runtimes(archive, source):
+    """Import only the bundled Python environments from a trusted GZC release."""
+    folders = {"运行环境", "定位运行环境"}
+    with ZipFile(source) as existing:
+        entries = {}
+        for entry in existing.infolist():
+            if entry.is_dir():
+                continue
+            parts = PurePosixPath(entry.filename).parts
+            if parts[:1] == ("MECH-GZC",):
+                parts = parts[1:]
+            if not parts or parts[0] not in folders:
+                continue
+            if (len(parts) < 2 or ".." in parts or "\\" in entry.filename
+                    or any(":" in part for part in parts)
+                    or (entry.external_attr >> 16) & 0o170000 == 0o120000):
+                raise ValueError("运行环境归档包含不支持的路径或链接。")
+            name = "/".join(parts)
+            key = name.casefold()
+            if key in entries:
+                raise ValueError("运行环境归档包含重复文件。")
+            entries[key] = name, entry
+        for folder in folders:
+            if f"{folder}/python.exe" not in entries:
+                raise ValueError(f"运行环境归档缺少 {folder}/python.exe。")
+        for name, entry in entries.values():
+            with existing.open(entry) as data, archive.open(name, "w") as target:
+                shutil.copyfileobj(data, target)
+
+
+def package(root, output, runtime_archive=None):
     root = root.resolve(strict=True)
     output = output.absolute()
     if output.exists():
@@ -75,6 +106,8 @@ def package(root, output):
         with ZipFile(pending, "w", compression=ZIP_DEFLATED, compresslevel=6) as archive:
             for name in runtime_files(root):
                 write_runtime(archive, root, name)
+            if runtime_archive is not None:
+                write_bundled_runtimes(archive, runtime_archive)
             archive.writestr(PROFILE_MARKER, uuid.uuid4().hex + "\n")
         with ZipFile(pending) as archive:
             bad = archive.testzip()
@@ -92,5 +125,6 @@ def package(root, output):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--runtime-archive", type=Path, help="从已有 GZC 发布包取两套运行环境")
     args = parser.parse_args()
-    print(package(ROOT, args.output))
+    print(package(ROOT, args.output, args.runtime_archive))
