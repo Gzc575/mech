@@ -23,8 +23,13 @@ class CleanPackageTests(unittest.TestCase):
                 target.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(ROOT / name, target)
             (root / EXECUTABLE).write_bytes(b"test fixture")
-            old_files = ("程序/settings.json", "界面/旧站.msoln", "程序/cache/private.py",
-                         "离线机器人模型/GP12/gp12.urdf", "data/history.json")
+            old_files = (
+                "settings.json", "io_settings.json", "station-setup.json",
+                "程序/settings.json", "界面/旧站.msoln", "程序/cache/private.py",
+                "旧方案/Viz-Workflow.viz", "旧方案/工件识别.vis",
+                "离线机器人模型/GP12/gp12.urdf", "model_library/夹具.stl",
+                "model_library/工件.obj", "logs/old.log", "data/history.json",
+            )
             for name in old_files:
                 file = root / name
                 file.parent.mkdir(parents=True, exist_ok=True)
