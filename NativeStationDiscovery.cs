@@ -53,12 +53,15 @@ public partial class Tool {
         }
         sealed class Candidate {
             public string Ip,Role,Protocol,Evidence;
-            public bool Responded,Configured,Ping,VerifiedRole;
+            public bool Responded,Configured,Ping,VerifiedRole,AllenBradley,RockwellEndpoint;
             public string Brand="",Model="",Serial="",Controller="";
             public int Port;
         }
         static readonly Regex PlcIdentity=new Regex(@"\b(?:PLC|S7[- ]?(?:1200|1500|300|400)|CONTROLLOGIX|COMPACTLOGIX|MICROLOGIX|MODICON|MELSEC|NJ[0-9]{3}|NX[0-9]{3})\b",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant);
         static readonly Regex RobotIdentity=new Regex(@"\b(?:ROBOT(?:ICS)?|YRC1000(?:MICRO)?|DX200|OMNICORE|IRC5|POLYSCOPE|RCS2|MOTOMAN)\b",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant);
+        static bool IsEthernetIp(string value){
+            return value.StartsWith("EtherNet/IP",StringComparison.OrdinalIgnoreCase);
+        }
 
         static Candidate Classify(string ip,string configuredRole,string configuredProtocol,string identity){
             bool isPlc=PlcIdentity.IsMatch(identity),isRobot=RobotIdentity.IsMatch(identity);
@@ -83,11 +86,21 @@ public partial class Tool {
             var range=NetworkAddress.Range(local,adapter.prefix);
             var registered=devices.Select(row=>new Candidate{Ip=Json.Str(row,"ip"),Role=Json.Str(row,"role"),Protocol=Json.Str(row,"protocol"),
                 Brand=Json.Str(row,"brand"),Model=Json.Str(row,"model"),Serial=Json.Str(row,"serial")}).ToList();
-            string enteredPlc=plc.Text.Trim(),enteredRobot=robot.Text.Trim(),robotHost=SavedRobotHost(),enteredProtocol=protocol.Text.Trim();
+            string plcText=plc.Text.Trim(),robotText=robot.Text.Trim(),robotHost=SavedRobotHost(),enteredProtocol=protocol.Text.Trim();
+            string portText=port.Text,unitText=unit.Text;
+            string enteredPlc,enteredRobot;
+            int tcpPort=502,slave=1;
+            try{
+                enteredPlc=plcText.Length==0?"":NetworkAddress.Format(Target(adapter,plcText));
+                enteredRobot=robotText.Length==0?"":NetworkAddress.Format(Target(adapter,robotText));
+                if(enteredPlc.Length>0&&String.Equals(enteredProtocol,"Modbus TCP",StringComparison.OrdinalIgnoreCase)){
+                    tcpPort=Number(port,1,65535,"端口");slave=Number(unit,0,255,"单元号");
+                }
+            }catch(FormatException){manualNetwork.IsExpanded=true;throw;}
+             catch(InvalidOperationException){manualNetwork.IsExpanded=true;throw;}
             registered.Add(new Candidate{Ip=enteredPlc,Role="plc",Protocol=enteredProtocol});
             registered.Add(new Candidate{Ip=enteredRobot,Role="robot",Protocol=""});
             registered.Add(new Candidate{Ip=robotHost,Role="robot",Protocol=Json.Str(tool.stationRobotProfile,"adapter")});
-            int tcpPort=Number(port,1,65535,"端口"),slave=Number(unit,0,255,"单元号");
             discovered.Clear();
             var addresses=Enumerable.Range(0,(int)(range[1]-range[0]+1)).Select(i=>range[0]+(uint)i)
                 .Concat(registered.Select(item=>LocalAddress(item.Ip,local,adapter.prefix)).Where(address=>address!=0))
@@ -111,31 +124,43 @@ public partial class Tool {
             }
             if(closed)return;
             if(!ReferenceEquals(adapter,Adapter()))throw new InvalidOperationException("检查期间网卡已切换，请重新检查。");
-            if(plc.Text.Trim()!=enteredPlc||robot.Text.Trim()!=enteredRobot||protocol.Text.Trim()!=enteredProtocol||SavedRobotHost()!=robotHost)
+            if(plc.Text.Trim()!=plcText||robot.Text.Trim()!=robotText||protocol.Text.Trim()!=enteredProtocol||
+               port.Text!=portText||unit.Text!=unitText||SavedRobotHost()!=robotHost)
                 throw new InvalidOperationException("检查期间设备配置已修改，请重新检查。");
             var results=candidates.Values.Where(x=>x.Ping||x.Responded||x.Configured).OrderBy(x=>NetworkAddress.Parse(x.Ip)).ToArray();
             foreach(var item in results){
                 var saved=registered.FirstOrDefault(x=>x.Ip==item.Ip&&x.Role==item.Role);
                 if(saved==null||!item.Responded)continue;
+                if(IsEthernetIp(saved.Protocol)!=IsEthernetIp(item.Protocol))continue;
                 bool mismatch=ChangedIdentity(saved.Serial,item.Serial)||ChangedIdentity(saved.Model,item.Model)||ChangedIdentity(saved.Brand,item.Brand);
                 if(mismatch){
                     item.Role="conflict";item.VerifiedRole=false;
                     item.Evidence="与已登记设备身份不同 · "+item.Evidence;
                 }
             }
-            reachable.ItemsSource=results.Select(x=>x.Ip).ToArray();reachable.SelectedIndex=results.Length==0?-1:0;
-            foreach(var item in results) discovered.Add(new Dictionary<string,object>{
-                {"role",item.Role},{"kind",KindLabel(item.Role)},{"ip",item.Ip},{"protocol",item.Protocol},{"evidence",item.Evidence},
-                {"brand",item.Brand},{"model",item.Model},{"controller",item.Controller},{"serial",item.Serial},{"port",item.Port},{"verified",item.VerifiedRole},
-                {"identity",item.Role=="conflict"?"类型冲突":item.Responded?(item.VerifiedRole?"已识别":"身份已读 · 类型待确认"):item.Configured?"配置地址 · 待回读":"仅 Ping 响应"},
-                {"state",item.Role=="conflict"?"请核对来源":item.Role.Length==0?"待确认":"待连接"}
-            });
+            foreach(var item in results)discovered.Add(DiscoveryRow(item));
+            status.Text="身份检查完成 · 正在尝试连接可确认的设备…";
             var plcTask=AutoConnectRole("plc",enteredPlc,ConnectDiscoveredPlc);
             var robotTask=AutoConnectRole("robot",enteredRobot.Length>0?enteredRobot:robotHost,ConnectDiscoveredRobot);
             await Task.WhenAll(plcTask,robotTask);
             if(!closed){
-                status.Text="检查完成 · "+results.Count(item=>item.Responded)+" 台返回设备身份。";
+                int verified=results.Count(item=>item.VerifiedRole);
+                status.Text=results.Length==0?"本轮未发现设备。可核对网卡，或在手动配置里填写地址。":
+                    "检查完成 · 已识别 "+verified+" 台 · 身份待确认 "+(results.Length-verified)+" 台。连接和读回见各行。";
+                if(verified==0)manualNetwork.IsExpanded=true;
             }
+        }
+        static Dictionary<string,object> DiscoveryRow(Candidate item){
+            return new Dictionary<string,object>{
+                {"role",item.Role},{"kind",KindLabel(item.Role)},{"ip",item.Ip},{"protocol",item.Protocol},{"evidence",item.Evidence},
+                {"brand",item.Brand},{"model",item.Model},{"controller",item.Controller},{"serial",item.Serial},{"port",item.Port},{"verified",item.VerifiedRole},
+                {"model_summary",String.Join(" · ",new[]{item.Brand,item.Model}.Where(text=>!String.IsNullOrWhiteSpace(text)))},
+                {"ab",item.AllenBradley},
+                {"reachability",item.Responded?"协议有回包":item.Ping?"Ping 有响应":"未证实"},
+                {"identity",item.Role=="conflict"?"身份冲突":item.VerifiedRole?"已识别":
+                    item.RockwellEndpoint?"Rockwell 设备 · CPU 待确认":item.Responded?"有回包 · 类型待确认":"未确认"},
+                {"state",item.Role=="conflict"?"请核对设备":item.VerifiedRole?"待连接":"待人工核对"}
+            };
         }
         static uint LocalAddress(string value,uint local,int prefix){
             uint address;
@@ -158,8 +183,11 @@ public partial class Tool {
                 catch(IOException){}catch(System.Net.Sockets.SocketException){}catch(TimeoutException){}
                 catch(AggregateException){}catch(InvalidOperationException){}
             }
-            var item=Classify(ip,role,protocol,modbus==null?"":String.Join(" / ",modbus.Values));
-            if(modbus!=null){modbus.TryGetValue(0,out item.Brand);modbus.TryGetValue(1,out item.Model);}
+            var item=Classify(ip,role,protocol,modbus==null?"":String.Join(" / ",modbus.Where(pair=>pair.Key!=2).OrderBy(pair=>pair.Key).Select(pair=>pair.Value)));
+            if(modbus!=null){
+                item.Responded=true;item.Evidence="Modbus TCP · "+String.Join(" / ",modbus.OrderBy(pair=>pair.Key).Select(pair=>pair.Value));
+                modbus.TryGetValue(0,out item.Brand);modbus.TryGetValue(1,out item.Model);
+            }
             if(modbus==null&&(protocol.Length==0||protocol=="yaskawa_hses")){
                 try{
                     var hses=StationProtocolIdentity.ReadYaskawa(local,address,ip==robotHost?robotPort:10040,ip==robotHost?700:200);
@@ -167,28 +195,52 @@ public partial class Tool {
                 }catch(System.Net.Sockets.SocketException){}
             }
             if(!item.Responded)try{item.Ping=ping(local,address).HasValue;}catch(System.ComponentModel.Win32Exception){}
+            bool knownPlc=role=="plc"&&(protocol.Length==0||IsEthernetIp(protocol)||protocol=="Modbus TCP");
+            if(knownPlc||role.Length==0&&item.Ping&&item.Role.Length==0){
+                string evidence;
+                var ethernetIp=ReadEthernetIpCandidate(local,address,out evidence);
+                if(ethernetIp!=null)MergeIdentity(item,ethernetIp);
+                else if(knownPlc&&!item.Responded)item.Evidence=evidence;
+            }
             return item;
         }
+        static StationProtocolIdentity.Identity ReadEthernetIpCandidate(uint local,uint address,out string evidence){
+            try{
+                var identity=StationProtocolIdentity.ReadEthernetIp(local,address,1100);
+                evidence=identity==null?"EtherNet/IP 回包未通过身份校验":"";
+                return identity;
+            }catch(System.Net.Sockets.SocketException error){
+                evidence="EtherNet/IP 未取得身份 · "+error.SocketErrorCode;
+                return null;
+            }
+        }
         static void MergeIdentity(Candidate item,StationProtocolIdentity.Identity found){
+            if(item.VerifiedRole&&found.Role.Length==0)return;
             if(item.Role!="conflict"&&found.Role.Length>0)
                 item.Role=item.Role.Length>0&&item.Role!=found.Role?"conflict":found.Role;
             item.VerifiedRole=item.Role!="conflict"&&(item.VerifiedRole||found.Role.Length>0);
             // A generic fieldbus identity must not replace evidence from a robot's own interface.
             if(item.Responded&&(item.Protocol=="yaskawa_hses"||item.Protocol=="KUKAVARPROXY")&&found.Role.Length==0)return;
             item.Responded=true;
-            if(!item.Configured||String.IsNullOrEmpty(item.Protocol)||found.Protocol=="yaskawa_hses")item.Protocol=found.Protocol;
+            if(!item.Configured||String.IsNullOrEmpty(item.Protocol)||found.Role.Length>0||
+                !item.VerifiedRole&&IsEthernetIp(found.Protocol)&&!IsEthernetIp(item.Protocol))item.Protocol=found.Protocol;
+            item.RockwellEndpoint=IsEthernetIp(found.Protocol)&&found.Brand=="Rockwell / Allen-Bradley";
+            item.AllenBradley=item.RockwellEndpoint&&found.Role=="plc";
             item.Brand=found.Brand;item.Model=found.Model??"";item.Serial=found.Serial??"";item.Controller=found.Controller??"";item.Port=found.Port;
-            item.Evidence=String.Join(" / ",new[]{found.Brand,found.Model,found.Controller,found.Serial,found.Version}.Where(text=>!String.IsNullOrWhiteSpace(text)));
+            item.Evidence=String.Join(" / ",new[]{found.Protocol,found.Brand,found.Model,found.Controller,found.Serial,found.Version}.Where(text=>!String.IsNullOrWhiteSpace(text)));
         }
         async Task AutoConnectRole(string role,string preferred,Func<Dictionary<string,object>,Task<string>> connect){
             var rows=discovered.Where(x=>Json.Str(x,"role")==role).ToArray();
             var verified=rows.Where(x=>Json.Bool(x,"verified")).ToArray();
-            var selected=preferred.Length==0?(verified.Length==1&&rows.Length==1?verified[0]:null):rows.FirstOrDefault(x=>Json.Str(x,"ip")==preferred);
-            foreach(var row in rows.Where(x=>!ReferenceEquals(x,selected)))SetDiscoveryState(row,"待选择设备");
+            var eligible=role=="plc"?verified:rows;
+            var selected=preferred.Length==0?(verified.Length==1&&(role=="plc"||rows.Length==1)?verified[0]:null):
+                eligible.FirstOrDefault(x=>Json.Str(x,"ip")==preferred);
+            foreach(var row in verified.Where(x=>!ReferenceEquals(x,selected)))SetDiscoveryState(row,"待选择设备");
             if(selected==null)return;
             await ConnectCandidate(selected,connect);
         }
         async Task ConnectSelected(Dictionary<string,object> row){
+            if(row==null)return;
             string role=Json.Str(row,"role");
             if(role=="plc")await ConnectCandidate(row,ConnectDiscoveredPlc);
             else if(role=="robot")await ConnectCandidate(row,ConnectDiscoveredRobot);
@@ -203,9 +255,12 @@ public partial class Tool {
         }
         void SetDiscoveryState(Dictionary<string,object> row,string state){
             row["state"]=state;
+            string address=Json.Str(row,"ip");
+            bool selected=Json.Str(SelectedDevice,"ip")==address;
             for(int i=0;i<discovered.Count;i++){
-                if(Json.Str(discovered[i],"ip")!=Json.Str(row,"ip"))continue;
+                if(Json.Str(discovered[i],"ip")!=address)continue;
                 discovered[i]=new Dictionary<string,object>(row);
+                if(selected)scanTable.SelectedItem=discovered[i];
                 break;
             }
         }
@@ -216,10 +271,12 @@ public partial class Tool {
                 if(plc.Text.Trim()!=ip){port.Text="502";unit.Text="1";}
                 plc.Text=ip;protocol.Text=connection;StartReading();
                 await tool.StationWait(()=>closed||!polling||readIdentity.Length>0,15);
-                return polling&&readIdentity.Length>0?"已连接 · 实时信号":sampleStatus.Text;
+                return sampleStatus.Text;
             }
-            if(!connection.Contains("AB")&&!connection.Equals("EtherNet/IP",StringComparison.OrdinalIgnoreCase))
+            if(!IsEthernetIp(connection))
                 return "待配置支持的 PLC 连接";
+            if(!Json.Bool(row,"ab")&&(Json.Bool(row,"verified")||!connection.Contains("AB")))
+                return "待配置对应厂商的 PLC 连接";
             if(tool.directConnected||tool.directBusy)
                 return tool.directDevice.SelectedIndex==0&&tool.directHost.Text.Trim()==ip
                     ?tool.directConnected&&tool.directHealthy?"已读取实时信号 · IO 直连":"正在连接 · IO 直连"

@@ -1,14 +1,23 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Globalization;
 using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Data;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 
 namespace MechMindExportTool {
+public sealed class GzcPillRadiusConverter : IMultiValueConverter {
+ public object Convert(object[] values,Type targetType,object parameter,CultureInfo culture){
+  if(values.Length!=2||!(values[0] is double)||!(values[1] is double))return new CornerRadius();
+  return new CornerRadius(Math.Max(0,Math.Min((double)values[0],(double)values[1]))/2);
+ }
+ public object[] ConvertBack(object value,Type[] targetTypes,object parameter,CultureInfo culture){throw new NotSupportedException();}
+}
 public static partial class GzcAppearance {
  public static readonly DependencyProperty SkinProperty=DependencyProperty.RegisterAttached("Skin",typeof(string),typeof(GzcAppearance),new FrameworkPropertyMetadata("soft",FrameworkPropertyMetadataOptions.Inherits));
  public static string GetSkin(DependencyObject d){return (string)d.GetValue(SkinProperty);}public static void SetSkin(DependencyObject d,string value){d.SetValue(SkinProperty,value);}
@@ -23,7 +32,7 @@ public partial class Tool {
  readonly string[] skinKeys={"soft","capsule"};
  readonly string[] skinTitles={"轻盈","胶囊"};
  void ReadPageAppearance(Dictionary<string,object> saved){teachingAppearance=Json.Str(saved,"teaching_appearance")=="light"?"light":"dark";programAppearance=Json.Str(saved,"program_appearance",teachingAppearance)=="light"?"light":"dark";pageMaterial=!saved.ContainsKey("glass_target")||Json.Str(saved,"page_material")=="glass"?"glass":"plain";glassTarget=Json.Str(saved,"glass_target","desktop")=="software"?"software":"desktop";glassTransparency=Math.Max(.1,Math.Min(.85,Json.Num(saved,"glass_transparency",.55)));glassCanvas=Json.Bool(saved,"glass_canvas",true);string skin=Json.Str(saved,"button_skin","soft");buttonSkin=skinKeys.Contains(skin)?skin:"soft";pageDensity=Json.Str(saved,"density")=="compact"?"compact":"comfortable";double radius=Json.Num(saved,"radius",8),intensity=Json.Num(saved,"intensity",.6);pageRadius=double.IsNaN(radius)||double.IsInfinity(radius)?8:Math.Max(0,Math.Min(16,radius));appearanceIntensity=double.IsNaN(intensity)||double.IsInfinity(intensity)?.6:Math.Max(0,Math.Min(1,intensity));sceneLayoutMode=Json.Str(saved,"scene_layout")=="split"?"split":"immersive";hoverPicture=Json.Str(saved,"hover_picture");pressPicture=Json.Str(saved,"press_picture");}
- void ApplyPageAppearance(){var r=Application.Current.Resources;r["Gzc.ButtonSkin"]=buttonSkin;r["Gzc.ButtonRadius"]=new CornerRadius(pageRadius);r["Gzc.PanelRadius"]=new CornerRadius(Math.Min(20,pageRadius+6));r["Gzc.TileRadius"]=new CornerRadius(Math.Min(22,pageRadius+8));r["Gzc.GlassRimOpacity"]=pageMaterial=="glass"?.85:0.0;r["Gzc.PanelPadding"]=new Thickness(pageDensity=="compact"?11:17);r["Gzc.ButtonPadding"]=pageDensity=="compact"?new Thickness(10,5,10,5):new Thickness(12,8,12,8);r["Gzc.HoverStrength"]=.2+.6*appearanceIntensity;r["Gzc.MotionEnabled"]=pressFeedback&&appearanceIntensity>0;r["Gzc.PressOffset"]=0.0;r["Gzc.PictureAvailable"]=r["Gzc.ButtonHoverImage"]!=null;
+ void ApplyPageAppearance(){var r=Application.Current.Resources;r["Gzc.ButtonSkin"]=buttonSkin;r["Gzc.PanelRadius"]=new CornerRadius(Math.Min(20,pageRadius+6));r["Gzc.TileRadius"]=new CornerRadius(Math.Min(22,pageRadius+8));r["Gzc.GlassRimOpacity"]=pageMaterial=="glass"?.85:0.0;r["Gzc.PanelPadding"]=new Thickness(pageDensity=="compact"?11:17);r["Gzc.ButtonPadding"]=pageDensity=="compact"?new Thickness(10,5,10,5):new Thickness(12,8,12,8);r["Gzc.HoverStrength"]=.2+.6*appearanceIntensity;r["Gzc.MotionEnabled"]=pressFeedback&&appearanceIntensity>0;r["Gzc.PressOffset"]=0.0;r["Gzc.PictureAvailable"]=r["Gzc.ButtonHoverImage"]!=null;
   r["Gzc.StationActionHeight"]=pageDensity=="compact"?34.0:38.0;
   r["Gzc.InputRadius"]=new CornerRadius(Math.Max(8,pageRadius));
   window.SetResourceReference(GzcAppearance.SkinProperty,"Gzc.ButtonSkin");window.SetResourceReference(GzcAppearance.PictureProperty,"Gzc.PictureAvailable");foreach(var pane in scenePanes)pane.Frame.SetResourceReference(Border.CornerRadiusProperty,"Gzc.PanelRadius");if(sceneStage!=null){var brush=new LinearGradientBrush(Color.FromRgb(20,27,36),Color.FromRgb(36,48,63),90);brush.Freeze();sceneStage.Background=brush;}if(convexStage!=null){convexStage.Background=glassCanvas&&pageMaterial=="glass"?GzcTheme.Brush("Background","#172535"):new SolidColorBrush(Color.FromRgb(23,37,53));}ApplySceneWorkspaceLayout();LoadButtonPictures();}

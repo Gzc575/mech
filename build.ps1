@@ -1,3 +1,8 @@
+param(
+    [string]$CleanPackage,
+    [string]$Python = 'python'
+)
+
 $taskApp=$PSScriptRoot
 $taskFx=Join-Path $env:WINDIR 'Microsoft.NET/Framework64/v4.0.30319'
 $taskRefs=@('System.dll','System.Core.dll','System.Security.dll','System.Web.Extensions.dll','System.Numerics.dll','System.Windows.Forms.dll','System.Drawing.dll','System.Xaml.dll','System.IO.Compression.dll','System.IO.Compression.FileSystem.dll','WPF/PresentationFramework.dll','WPF/PresentationCore.dll','WPF/WindowsBase.dll') | ForEach-Object {'/reference:'+(Join-Path $taskFx $_)}
@@ -7,3 +12,8 @@ $taskRefs += @('Windows.Foundation.winmd','Windows.Graphics.winmd','Windows.Stor
 $taskSources=Get-ChildItem -LiteralPath $taskApp -Filter '*.cs' | Where-Object Name -NotIn @('EyeCapture.cs','VizNativeSelection.cs') | ForEach-Object FullName
 & "$taskFx/csc.exe" /nologo /target:winexe /platform:x64 /codepage:65001 /main:MechMindExportTool.Tool /optimize+ "/out:$taskApp/MECH-GZC.exe" "/win32icon:$taskApp/app-icon.ico" $taskRefs $taskSources
 if($LASTEXITCODE -ne 0){throw 'Build failed'}
+
+if($CleanPackage){
+    & $Python (Join-Path $taskApp 'tools/package_clean.py') $CleanPackage
+    if($LASTEXITCODE -ne 0){throw 'Clean packaging failed'}
+}

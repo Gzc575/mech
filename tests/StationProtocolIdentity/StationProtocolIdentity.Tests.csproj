@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../StationProtocolIdentity.cs" Link="StationProtocolIdentity.cs" />
+    <Compile Include="../../StationSetupNetwork.cs" Link="StationSetupNetwork.cs" />
+  </ItemGroup>
+</Project>

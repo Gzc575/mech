@@ -198,6 +198,7 @@ button.panel-size-horizontal::after{width:3px;height:40px}
 .stop-detail p{margin:4px 0}
 .stop-detail code{white-space:pre-wrap}
 .row.stop-location{box-shadow:inset 3px 0 #d98a52;background:#d9874430}
+button:not(.panel-size-grip,.code){border-radius:999px}
 </style>
 <a class="skip" href="#program">跳到程序正文</a>
 <header class="brand"><span class="mark" aria-hidden="true">GZC</span><strong>MECH-GZC</strong><span>标准接口</span><span class="mode"><i class="dot"></i> 离线预览</span></header>
@@ -500,11 +501,12 @@ function resetStage(){
   updateStageControls();
 }
 function updateStageControls(){
-  $('step').disabled=!!timer||moving||editingText;
+  const empty=activeProgram==='blank'&&!entries.some(entry=>entry.text.trim());
+  $('step').disabled=empty||!!timer||moving||editingText;
   $('edit-source').disabled=!!timer||moving||desktopActive()&&!desktopProgram.editable;
   $('insert').disabled=!!timer||moving||editingText;
   $('undo').disabled=!!timer||moving||editingText||history.length===0;
-  $('run').disabled=!!timer||moving||editingText;
+  $('run').disabled=empty||!!timer||moving||editingText;
   $('stop').disabled=!timer&&!moving;
   document.querySelectorAll('[data-program]').forEach(button=>button.disabled=!!timer||moving||editingText);
   $('jog').disabled=!stageReady||!isYaskawa()||moving||!!timer;
@@ -1885,7 +1887,17 @@ $('teach-live').onclick=()=>requestDesktop('program-live-point',{target:selected
 $('controller-program').onclick=()=>requestDesktop('program-read');
 
 const initialProgram=new URLSearchParams(location.search).get('program');
-switchProgram(['pose','path','multi','estun'].includes(initialProgram)?initialProgram:'pose');
+const cleanDelivery=document.querySelector('meta[name="gzc-clean-delivery"]')!==null;
+if(['pose','path','multi','estun'].includes(initialProgram))switchProgram(initialProgram);
+else if(cleanDelivery){
+  activeProgram='blank';
+  entries=[makeEntry('')];
+  selected=active=entries[0];
+  sample={controller:'未选择控制器',file:'空白程序',type:'—',source:'等待读取控制柜程序',startEntry:active};
+  paintProgram();
+  setState('未读取程序');
+  refresh();
+}else switchProgram('pose');
 if(teachPopup)sendStage('hello');
 else $('sim-stage').src=$('sim-stage').dataset.src+'&appearance='+document.documentElement.dataset.teachingAppearance;
 </script>

@@ -38,10 +38,27 @@ internal static class StationProtocolIdentity {
     }
 
     internal static Identity[] DiscoverEthernetIp(uint local,int prefix){
+        byte[] context;
+        var request=EthernetIpIdentityRequest(out context);
+        byte[] responseContext=context;
+        return Broadcast(local,prefix,44818,0,request,(bytes,ip)=>ParseEthernetIp(bytes,ip,responseContext));
+    }
+    internal static Identity ReadEthernetIp(uint local,uint target,int timeout){
+        byte[] context;
+        var request=EthernetIpIdentityRequest(out context);
+        using(var socket=new UdpClient(new IPEndPoint(Address(local),0))){
+            socket.Connect(Address(target),44818);
+            socket.Client.ReceiveTimeout=timeout;
+            socket.Send(request,request.Length);
+            var sender=new IPEndPoint(IPAddress.Any,0);
+            return ParseEthernetIp(socket.Receive(ref sender),NetworkAddress.Format(target),context);
+        }
+    }
+    static byte[] EthernetIpIdentityRequest(out byte[] context){
         var request=new byte[24];request[0]=0x63;
-        byte[] context=Guid.NewGuid().ToByteArray().Take(8).ToArray();
+        context=Guid.NewGuid().ToByteArray().Take(8).ToArray();
         Array.Copy(context,0,request,12,8);
-        return Broadcast(local,prefix,44818,0,request,(bytes,ip)=>ParseEthernetIp(bytes,ip,context));
+        return request;
     }
     internal static Identity ParseEthernetIp(byte[] data,string ip,byte[] context){
         if(data.Length<26||BitConverter.ToUInt16(data,0)!=0x63||BitConverter.ToUInt16(data,2)!=data.Length-24||

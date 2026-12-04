@@ -7,7 +7,6 @@ namespace MechMindExportTool {
 internal static class StationSetupAppearance {
     public static void Apply(Window window) {
         window.Resources["Gzc.SetupWorkspaceAppearance"]=true;
-        window.Resources["Gzc.ButtonRadius"]=new CornerRadius(16);
         window.Resources["Gzc.PanelRadius"]=new CornerRadius(20);
         window.Resources["Gzc.InputRadius"]=new CornerRadius(14);
         window.Resources.MergedDictionaries.Add((ResourceDictionary)XamlReader.Parse(Styles));

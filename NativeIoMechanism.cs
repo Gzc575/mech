@@ -59,7 +59,9 @@ public partial class Tool {
         public bool FlipOutputs;
     }
     sealed class IoMechanismStation {
-        public int Index,Simulated,Face=-1;
+        public int Index,Simulated;
+        public readonly IoMechanismFaceDraft Draft=new IoMechanismFaceDraft();
+        public int Face{get{return Draft.Face;}}
         public int? Measured;
         public string DraftModel="",DraftUnit="mm",DraftDigest="";
         public IoMechanismBinding Binding;
@@ -137,7 +139,7 @@ public partial class Tool {
         body.ColumnDefinitions.Add(new ColumnDefinition{MinWidth=280});
         body.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(8)});
         body.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(318),MinWidth=240});
-        var stage=new Grid{Name="IoMechanismStage",Focusable=true,Background=GzcTheme.Brush("Background","#DCE8F4"),ClipToBounds=true};
+        var stage=new Grid{Name="IoMechanismStage",Focusable=true,AllowDrop=true,Background=GzcTheme.Brush("Background","#DCE8F4"),ClipToBounds=true};
         System.Windows.Automation.AutomationProperties.SetName(stage,"机构预览 · 空格试动");
         body.Children.Add(stage);
         var splitter=new GridSplitter{Width=8,HorizontalAlignment=HorizontalAlignment.Stretch,ResizeDirection=GridResizeDirection.Columns};
@@ -150,9 +152,9 @@ public partial class Tool {
         var signals=SLText("");inspector.Children.Add(signals);
         var nextOutputs=SLText("");nextOutputs.Visibility=Visibility.Collapsed;inspector.Children.Add(nextOutputs);
         var settings=new StackPanel();
-        var editor=new Expander{Header="模型与信号绑定",Content=settings};
+        var editor=new Expander{Header="模型与信号绑定",Content=settings,IsExpanded=true};
         inspector.Children.Add(editor);
-        var status=SLText("点击任意翻转台的活动面试动。",true);status.Margin=new Thickness(0,8,0,0);
+        var status=SLText("导入机构 STL，点选活动面，再拖入联动模块。",true);status.Margin=new Thickness(0,8,0,0);
         status.TextWrapping=TextWrapping.Wrap;Grid.SetRow(status,2);content.Children.Add(status);
         System.Windows.Automation.AutomationProperties.SetName(status,"三维联动状态");
 
@@ -178,6 +180,7 @@ public partial class Tool {
             var saved=ReadIoMechanism(fileFor(i));
             var slot=new IoMechanismStation{Index=i,Binding=saved,DraftModel=saved.Model,DraftUnit=saved.Unit,
                 Rotation=new AxisAngleRotation3D(new Vector3D(0,1,0),0),Group=new Model3DGroup(),Base=stationary.Clone()};
+            slot.Draft.Reset(-1,saved.LinkId);
             slot.Hinge=new RotateTransform3D(slot.Rotation);
             slot.Model=new GeometryModel3D(demoPart,demonstrator.Material){BackMaterial=demonstrator.Material,Transform=slot.Hinge};
             slot.Surface=new GeometryModel3D{Transform=slot.Hinge,Material=tint,BackMaterial=tint};
@@ -194,7 +197,9 @@ public partial class Tool {
         Action refreshEditor=null;
         var cancel=new CancellationTokenSource();
         bool closed=false,loading=false;
-        GzcIoLink pending=null;IoMechanismStation pendingSlot=null;int expected=0;bool outputsConfirmed=false;
+        GzcIoLink pending=null,trial=null;IoMechanismStation pendingSlot=null;int expected=0;bool outputsConfirmed=false;
+        DiCapture trialCapture=null;
+        bool trialSucceeded=false;
         var stopwatch=System.Diagnostics.Stopwatch.StartNew();double deadline=0;
 
         Action<IoMechanismStation,int> showEndpoint=(slot,value)=>{
@@ -241,8 +246,9 @@ public partial class Tool {
             orbit.Apply(true);
         };
         orbit.Changed+=placeLabels;stage.SizeChanged+=(s,e)=>placeLabels();
-        Action<IoMechanismStation,int> selectFace=(slot,index)=>{
-            slot.Face=index;slot.Picked.Clear();slot.Surface.Geometry=null;
+        Action<IoMechanismStation> renderFace=slot=>{
+            int index=slot.Face;
+            slot.Picked.Clear();slot.Surface.Geometry=null;
             if(slot.Mesh==null)return;
             if(index<0){
                 slot.Model.Geometry=slot.Original;
@@ -297,7 +303,8 @@ public partial class Tool {
                 slot.Mesh=prepared.Item2;slot.Original=prepared.Item1;slot.Model.Geometry=prepared.Item1;
                 slot.Group.Children.Remove(slot.Base);
                 slot.DraftModel=path;slot.DraftUnit=unit;slot.DraftDigest=prepared.Item3;
-                selectFace(slot,face);fit();
+                slot.Draft.Reset(face,slot.Draft.LinkId);
+                renderFace(slot);fit();
                 status.Text=face>=0?"已载入绑定。":"点一下活动件表面作为触发面。";
                 return prepared.Item3;
             }finally{loading=false;}
@@ -309,7 +316,8 @@ public partial class Tool {
             foreach(var slot in slots.Where(item=>item!=source&&item.DraftModel.Length==0)){
                 slot.DraftModel=source.DraftModel;slot.DraftUnit=source.DraftUnit;slot.DraftDigest=source.DraftDigest;
                 slot.Original=source.Original;slot.Mesh=source.Mesh;
-                selectFace(slot,-1);
+                slot.Draft.Reset(-1,slot.Draft.LinkId);
+                renderFace(slot);
             }
             fit();
         };
@@ -323,14 +331,24 @@ public partial class Tool {
                 if(!closed){
                     shareGeometry(selected);
                     modelName.Text="翻转台 "+(selected.Index+1)+" · "+Path.GetFileName(selected.DraftModel);
-                    status.Text="模型已带入空白翻转台。点当前台的活动件选面。";
+                    refreshEditor();
+                    status.Text="点选机构的活动面，再把联动模块拖到高亮区。";
                 }
             }catch(Exception e){if(!closed)status.Text=e.GetBaseException().Message;}
         });modelTools.Children.Add(import);
         var candidates=ioLinks.Where(link=>link.context==context).ToArray();
-        var linkChoice=new ComboBox{ItemsSource=candidates,DisplayMemberPath="name",
-            SelectedValuePath="id",SelectedValue=binding.LinkId,Margin=new Thickness(0,0,0,6)};
-        settings.Children.Add(SLText("翻转 · 已有 DO 联动"));settings.Children.Add(linkChoice);
+        var moduleChoice=new ComboBox{ItemsSource=candidates,DisplayMemberPath="name",
+            SelectedValuePath="id",SelectedIndex=candidates.Length==0?-1:0,Margin=new Thickness(0,0,0,6)};
+        System.Windows.Automation.AutomationProperties.SetName(moduleChoice,"待测试或拖放的联动模块");
+        var modulePanel=new StackPanel{Margin=new Thickness(0,4,0,6)};
+        modulePanel.Children.Add(SLText("联动模块",true));modulePanel.Children.Add(moduleChoice);
+        var moduleActions=new WrapPanel();
+        modulePanel.Children.Add(moduleActions);
+        var moduleCheck=SLText(candidates.Length==0?"当前 IO 来源下还没有联动模块。":"",false);
+        modulePanel.Children.Add(moduleCheck);
+        inspector.Children.Insert(inspector.Children.IndexOf(editor),SLCard(modulePanel));
+        var faceState=SLText("",true);inspector.Children.Add(faceState);
+        var faceActions=new WrapPanel();inspector.Children.Add(faceActions);
         var sameGroup=new GzcIoLink{id="",name="同组反向"};
         var returnChoice=new ComboBox{ItemsSource=(new[]{sameGroup}).Concat(candidates).ToArray(),DisplayMemberPath="name",
             SelectedValuePath="id",SelectedValue=binding.ReturnId,Margin=new Thickness(0,0,0,6)};
@@ -356,11 +374,42 @@ public partial class Tool {
         var angle=SLField(advanced,"翻转角度 °",binding.Angle.ToString(SI));
         var timeout=SLField(advanced,"到位等待秒数",binding.Timeout.ToString(SI));
         bool filling=false;
+        Action refreshFace=null;
+        var undoFace=SLButton("撤回上一步",()=>{
+            if(loading||pending!=null||simulation.IsChecked!=true||!selected.Draft.Undo())return;
+            renderFace(selected);
+            refreshFace();
+            status.Text="已撤回上一次选面、绑定或解除。";
+        });
+        var changeFace=SLButton("更换绑定面",()=>{
+            if(loading||pending!=null||simulation.IsChecked!=true||selected.Mesh==null)return;
+            editor.IsExpanded=true;
+            status.Text="请点选新的活动面。联动模块和参数会保留，应用后生效。";
+            stage.Focus();
+        });
+        var detach=SLButton("解除绑定",()=>{
+            if(loading||pending!=null||simulation.IsChecked!=true)return;
+            selected.Draft.Detach();
+            refreshFace();
+            status.Text="已解除草稿中的模块绑定。应用后生效。";
+        });
+        faceActions.Children.Add(changeFace);faceActions.Children.Add(undoFace);faceActions.Children.Add(detach);
+        refreshFace=()=>{
+            string linkId=selected.Draft.LinkId;
+            var assigned=candidates.FirstOrDefault(link=>link.id==linkId);
+            faceState.Text=(selected.Face<0?"未选活动面":"已选活动面")+" · "+
+                (assigned==null?(linkId.Length==0?"未绑定模块":"原模块不可用"):assigned.name);
+            changeFace.IsEnabled=selected.Mesh!=null&&selected.Face>=0;
+            undoFace.IsEnabled=selected.Draft.CanUndo;
+            detach.IsEnabled=linkId.Length>0;
+            faceActions.IsEnabled=simulation.IsChecked==true;
+        };
         refreshEditor=()=>{
             filling=true;
             modelName.Text="翻转台 "+(selected.Index+1)+(selected.Mesh==null?" · 示例":" · "+Path.GetFileName(selected.DraftModel));
             unitPick.SelectedItem=selected.DraftUnit;
-            linkChoice.SelectedValue=binding.LinkId;
+            if(selected.Draft.LinkId.Length>0&&candidates.Any(link=>link.id==selected.Draft.LinkId))
+                moduleChoice.SelectedValue=selected.Draft.LinkId;
             returnChoice.SelectedValue=binding.ReturnId;
             flip.IsChecked=binding.FlipOutputs;
             homeDi.Text=binding.HomeRule;
@@ -369,6 +418,7 @@ public partial class Tool {
             for(int i=0;i<3;i++)pivotFields[i].Text=binding.Pivot[i].ToString(SI);
             angle.Text=binding.Angle.ToString(SI);timeout.Text=binding.Timeout.ToString(SI);
             position.Text=simulation.IsChecked==true?"仿真 · "+(selected.Simulated==1?"翻转端":"复位端"):"实机 · 读取到位 DI";
+            refreshFace();
             filling=false;
         };
         Action<IoMechanismStation> choose=slot=>{
@@ -385,12 +435,14 @@ public partial class Tool {
         };
         var save=SLButton("应用绑定",()=>{
             try{
-                if(loading||pending!=null)throw new Exception("请等待当前操作结束。");
+                if(loading||pending!=null||trial!=null)throw new Exception("请等待当前操作结束。");
                 if(context!=IoLinkContext)throw new Exception("工作站已切换，请重新打开三维联动。");
                 if(selected.DraftModel.Length>0&&selected.Face<0)throw new Exception("请点一下活动件的触发面。");
                 if(selected.DraftModel.Length>0&&selected.DraftUnit!=Convert.ToString(unitPick.SelectedItem))throw new Exception("STL 单位已改变，请核对活动件。");
-                var link=linkChoice.SelectedItem as GzcIoLink;
-                var returnLink=returnChoice.SelectedItem as GzcIoLink;
+                var link=ioLinks.FirstOrDefault(item=>item.id==selected.Draft.LinkId&&item.context==context);
+                if(selected.Draft.LinkId.Length>0&&(link==null||!candidates.Contains(link)))
+                    throw new Exception("所选联动模块已修改或删除，请重新打开窗口并绑定。");
+                var returnLink=link==null?null:returnChoice.SelectedItem as GzcIoLink;
                 if(returnLink==sameGroup)returnLink=null;
                 if(returnLink!=null&&(link==null||returnLink==link))throw new Exception("请选择翻转联动，复位另选一组或使用同组反向。");
                 var homeConditions=IoMechanismPosition.Parse(homeDi.Text);
@@ -414,6 +466,7 @@ public partial class Tool {
                     angle=next.Angle,timeout=next.Timeout,pivot=next.Pivot,home_rule=next.HomeRule,end_rule=next.EndRule,link_id=next.LinkId,
                     link_outputs=next.LinkOutputs,flip_outputs=next.FlipOutputs,return_id=next.ReturnId,return_outputs=next.ReturnOutputs}),new UTF8Encoding(false));
                 if(File.Exists(filename))File.Replace(temp,filename,null);else File.Move(temp,filename);
+                selected.Draft.Reset(next.Face,next.LinkId);
                 binding=selected.Binding=next;selected.Simulated=0;applyHinge(selected);editor.IsExpanded=false;refreshEditor();
                 status.Text="绑定已应用 · 点击触发面试动。";
             }catch(Exception e){status.Text=e.GetBaseException().Message;}
@@ -421,7 +474,7 @@ public partial class Tool {
 
         Func<IoMechanismStation,int,GzcIoLink> activeLink=(slot,destination)=>{
             var config=slot.Binding;
-            if(loading||config.Model.Length==0||slot.Mesh==null||slot.Face!=config.Face||slot.Face<0||
+            if(loading||config.Model.Length==0||slot.Mesh==null||slot.Face!=config.Face||slot.Face<0||slot.Draft.LinkId!=config.LinkId||
                slot.DraftModel!=config.Model||slot.DraftDigest!=config.Digest||slot.DraftUnit!=config.Unit||
                context!=IoLinkContext||!IoOverviewHasCurrentRoute())return null;
             bool other=destination==0&&config.ReturnId.Length>0;
@@ -435,6 +488,11 @@ public partial class Tool {
             status.Text=message;
         };
         Action<GzcIoLink,bool,string> completed=(link,success,reason)=>{
+            if(link==trial){
+                trialSucceeded=success;
+                moduleCheck.Text=success?"实机测试 · DO 已读回，正在记录本轮 DI。":"实机测试失败 · "+reason;
+                if(!success){trial=null;trialCapture=null;}
+            }
             if(link!=pending)return;
             if(!success){fail("DO 写出未确认 · "+reason);return;}
             outputsConfirmed=true;status.Text="DO 已写出 · 等待 "+(expected==1?"翻转":"复位")+"到位 DI。";
@@ -442,6 +500,13 @@ public partial class Tool {
         IoLinkCompleted+=completed;
         var refresh=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(180)};
         refresh.Tick+=(s,e)=>{
+            if(trial!=null&&trialCapture!=null&&trialSucceeded){
+                bool same=ioLinkDisplayCapture==trialCapture&&trialCapture.SourceContext==MobileContext();
+                var bitsNow=(same?feedbackBits():null)??new Dictionary<string,int>();
+                moduleCheck.Text="实机测试 · "+(same?ioLinkObservationState:"本轮观察已结束")+
+                    "\n"+trialCapture.Format(bitsNow,false,DiLabel);
+                if(!same||!ioLinkObserving){trial=null;trialCapture=null;}
+            }
             if(!live.IsChecked.GetValueOrDefault())return;
             var bits=feedbackBits();
             var endpoint=IoMechanismPosition.ReadRules(bits,binding.HomeConditions,binding.EndConditions);
@@ -471,6 +536,125 @@ public partial class Tool {
                 if(actual.HasValue&&actual!=slot.Measured){slot.Measured=actual;showEndpoint(slot,actual.Value);}
             }
         };
+        Func<GzcIoLink> checkedModule=()=>{
+            var module=moduleChoice.SelectedItem as GzcIoLink;
+            if(module==null||!ioLinks.Contains(module)||context!=IoLinkContext)
+                throw new InvalidOperationException("当前模块或工站已变化，请重新选择联动模块。");
+            module.Validate();
+            return module;
+        };
+        Func<IEnumerable<Signal>,string> describeOutputs=targets=>
+            string.Join(" · ",targets.Select(signal=>"DO"+signal.port+"="+signal.value));
+        var testModule=SLButton("测试模块",()=>{
+            try{
+                if(trial!=null||ioLinkPending!=null)return;
+                var module=checkedModule();
+                var targets=module.Targets();
+                string route;
+                if(feedbackBits()==null)route="当前离线，未核对实际点位。";
+                else{
+                    IoLinkPlan(module,"mechanism_preview",targets);
+                    route="当前 DO 映射和读回可用。";
+                }
+                moduleCheck.Text="本次目标 · "+describeOutputs(targets)+"\n"+
+                    "反向目标 · "+describeOutputs(module.Targets(!module.reverse))+"\n"+route+" 检查过程中未写入 DO。";
+                if(homeDi.Text.Trim().Length>0||endDi.Text.Trim().Length>0){
+                    IoMechanismPosition.Parse(homeDi.Text);
+                    IoMechanismPosition.Parse(endDi.Text);
+                    moduleCheck.Text+="\n到位条件 · 复位 "+homeDi.Text.Trim()+" / 翻转 "+endDi.Text.Trim();
+                }
+            }catch(Exception error){moduleCheck.Text=error.GetBaseException().Message;}
+        });
+        var testHardware=SLButton("实机测试",()=>{
+            try{
+                if(trial!=null||pending!=null||loading||ioLinkPending!=null)return;
+                var module=checkedModule();
+                RequireExecution();
+                var targets=module.Targets();
+                IoLinkPlan(module,"mechanism_test_preview",targets);
+                if(MessageBox.Show(ioMechanismWindow,"将执行「"+module.name+"」："+describeOutputs(targets)+"。请确认现场允许试动。",
+                    "确认实机测试",MessageBoxButton.OKCancel,MessageBoxImage.Warning)!=MessageBoxResult.OK)return;
+                trial=module;trialSucceeded=false;
+                ExecuteIoLink(module);
+                trialCapture=ioLinkDisplayCapture;
+                moduleCheck.Text="实机测试 · 等待 DO 读回。";
+            }catch(Exception error){trial=null;trialCapture=null;moduleCheck.Text=error.GetBaseException().Message;}
+        });
+        moduleActions.Children.Add(testModule);moduleActions.Children.Add(testHardware);
+
+        Func<Point,RayMeshGeometry3DHitTestResult> hitFace=point=>{
+            RayMeshGeometry3DHitTestResult hit=null;
+            VisualTreeHelper.HitTest(view,null,result=>{
+                var candidate=result as RayMeshGeometry3DHitTestResult;
+                if(candidate!=null&&slots.Any(slot=>candidate.ModelHit==slot.Model||candidate.ModelHit==slot.Base)&&
+                   (hit==null||candidate.DistanceToRayOrigin<hit.DistanceToRayOrigin))hit=candidate;
+                return HitTestResultBehavior.Continue;
+            },new PointHitTestParameters(point));
+            return hit;
+        };
+        Action<GzcIoLink> bindModule=module=>{
+            if(!editor.IsExpanded||simulation.IsChecked!=true||loading||pending!=null||trial!=null||
+               selected.Mesh==null||selected.Face<0)
+                throw new InvalidOperationException("先在仿真模式点选活动面，再绑定联动模块。");
+            if(module==null||module.context!=context||IoLinkContext!=context||!ioLinks.Contains(module))
+                throw new InvalidOperationException("当前联动模块或工站已变化，请重新选择。");
+            module.Validate();
+            selected.Draft.Bind(selected.Face,module.id);
+            refreshFace();
+            status.Text="已放置「"+module.name+"」 · 确认后点「应用绑定」。";
+        };
+        const string moduleDragFormat="MechMind.Gzc.IoMechanism.Module";
+        var dragHandle=SLButton("拖放模块",()=>{
+            status.Text="按住「拖放模块」，拖到高亮的活动面。";
+        });
+        dragHandle.Cursor=Cursors.Hand;
+        dragHandle.IsEnabled=candidates.Length>0;
+        Point? dragOrigin=null;
+        dragHandle.PreviewMouseLeftButtonDown+=(s,e)=>dragOrigin=e.GetPosition(dragHandle);
+        dragHandle.PreviewMouseLeftButtonUp+=(s,e)=>dragOrigin=null;
+        dragHandle.PreviewMouseMove+=(s,e)=>{
+            if(e.LeftButton!=MouseButtonState.Pressed){dragOrigin=null;return;}
+            if(!dragOrigin.HasValue)return;
+            Vector movement=e.GetPosition(dragHandle)-dragOrigin.Value;
+            if(Math.Abs(movement.X)<SystemParameters.MinimumHorizontalDragDistance&&
+               Math.Abs(movement.Y)<SystemParameters.MinimumVerticalDragDistance)return;
+            dragOrigin=null;
+            try{
+                if(!editor.IsExpanded||simulation.IsChecked!=true||loading||pending!=null||trial!=null||selected.Face<0)
+                    throw new InvalidOperationException("先点选活动面，再拖放模块。");
+                var module=checkedModule();
+                var payload=new DataObject(moduleDragFormat,module.id);
+                if(DragDrop.DoDragDrop(dragHandle,payload,DragDropEffects.Link)==DragDropEffects.None)
+                    status.Text="未放置模块。请拖到已高亮的活动面。";
+            }catch(Exception error){status.Text=error.GetBaseException().Message;}
+        };
+        dragHandle.PreviewKeyDown+=(s,e)=>{
+            if(e.Key!=Key.Enter&&e.Key!=Key.Space)return;
+            e.Handled=true;
+            if(e.IsRepeat)return;
+            try{bindModule(checkedModule());}catch(Exception error){status.Text=error.GetBaseException().Message;}
+        };
+        moduleActions.Children.Add(dragHandle);
+        Func<DragEventArgs,bool> overChosenFace=e=>{
+            if(!e.Data.GetDataPresent(moduleDragFormat)||!editor.IsExpanded||simulation.IsChecked!=true||
+               loading||pending!=null||trial!=null||selected.Picked.Count==0||context!=IoLinkContext)return false;
+            var hit=hitFace(e.GetPosition(view));
+            return hit!=null&&hit.ModelHit==selected.Model&&
+                selected.Picked.Contains(selected.Mesh.FindFace(hit.VertexIndex1,hit.VertexIndex2,hit.VertexIndex3));
+        };
+        stage.PreviewDragOver+=(s,e)=>{
+            e.Effects=overChosenFace(e)?DragDropEffects.Link:DragDropEffects.None;
+            e.Handled=true;
+        };
+        stage.PreviewDrop+=(s,e)=>{
+            e.Effects=DragDropEffects.None;e.Handled=true;
+            if(!overChosenFace(e))return;
+            try{
+                var id=e.Data.GetData(moduleDragFormat) as string;
+                bindModule(candidates.FirstOrDefault(module=>module.id==id));
+                e.Effects=DragDropEffects.Link;
+            }catch(Exception error){status.Text=error.GetBaseException().Message;}
+        };
 
         var gesture=new GzcSurfacePickGesture();
         Action simulate=()=>{
@@ -497,15 +681,9 @@ public partial class Tool {
         };
         stage.PreviewMouseMove+=(s,e)=>gesture.Move(e.GetPosition(stage));
         stage.PreviewMouseLeftButtonUp+=(s,e)=>{
-            if(!gesture.End(e.GetPosition(stage),GzcOrbitController.ControlHit(e.OriginalSource as DependencyObject,stage))||loading||pending!=null)return;
-            RayMeshGeometry3DHitTestResult hit=null;
-            VisualTreeHelper.HitTest(view,null,result=>{
-                var candidate=result as RayMeshGeometry3DHitTestResult;
-                if(candidate!=null&&slots.Any(slot=>candidate.ModelHit==slot.Model||candidate.ModelHit==slot.Base)){
-                    if(hit==null||candidate.DistanceToRayOrigin<hit.DistanceToRayOrigin)hit=candidate;
-                }
-                return HitTestResultBehavior.Continue;
-            },new PointHitTestParameters(e.GetPosition(view)));
+            if(!gesture.End(e.GetPosition(stage),GzcOrbitController.ControlHit(e.OriginalSource as DependencyObject,stage))||
+               loading||pending!=null||trial!=null)return;
+            var hit=hitFace(e.GetPosition(view));
             if(hit==null)return;
             var clicked=slots.First(slot=>hit.ModelHit==slot.Model||hit.ModelHit==slot.Base);
             choose(clicked);
@@ -514,7 +692,10 @@ public partial class Tool {
                 int face=selected.Mesh==null?-1:selected.Mesh.FindFace(hit.VertexIndex1,hit.VertexIndex2,hit.VertexIndex3);
                 if(editor.IsExpanded){
                     if(selected.Mesh==null){status.Text="请为翻转台 "+(selected.Index+1)+" 导入机构 STL，随后点击活动件的触发面。";return;}
-                    selectFace(selected,face);status.Text="已选触发面 · 核对联动和到位 DI 后应用。";return;
+                    selected.Draft.Select(face);renderFace(selected);refreshFace();
+                    status.Text=selected.Draft.LinkId.Length==0?"已选活动面 · 将模块拖到高亮区。":
+                        "已选活动面 · 当前模块和参数已保留，确认后应用绑定。";
+                    return;
                 }
                 if(selected.Mesh!=null&&!selected.Picked.Contains(face))return;
                 if(simulation.IsChecked==true){
@@ -543,6 +724,7 @@ public partial class Tool {
                 simulation.IsChecked=true;status.Text="实机需要绑定活动件、触发面、已有联动和到位 DI。";return;
             }
             editor.IsExpanded=false;editor.IsEnabled=false;
+            refreshFace();
             foreach(var slot in slots)slot.Measured=null;
             status.Text=manualArmed?"已使能 · 点击绑定面执行。":"在 IO 控制台开启已有的手动使能。";
         };
@@ -562,7 +744,8 @@ public partial class Tool {
                     string digest=await loadModel(slot,config.Model,config.Unit,-1,true);
                     if(closed)return;
                     if(digest!=config.Digest){status.Text="翻转台 "+(slot.Index+1)+" 的 STL 已变化，请重新选面。";continue;}
-                    selectFace(slot,config.Face);status.Text="点击已绑定的面试动。";
+                    slot.Draft.Reset(config.Face,config.LinkId);renderFace(slot);
+                    status.Text="点击已绑定的面试动。";
                 }catch(Exception error){if(!closed)status.Text="翻转台 "+(slot.Index+1)+" 未载入 · "+error.GetBaseException().Message;}
             }
             if(!closed){

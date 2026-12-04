@@ -25,6 +25,8 @@ def solution_plan(source, destination):
     plan = Exporter(source).plan()
     report = plan.report()
     digest = hashlib.sha256()
+    digest.update(json.dumps((str(source), str(target), report["problems"]), ensure_ascii=False,
+                             sort_keys=True).encode("utf-8"))
     for path, copied in sorted(plan.files.values(), key=lambda entry: str(entry[1])):
         info = os.stat(io_path(path))
         digest.update(json.dumps((str(path), str(copied), info.st_size, info.st_mtime_ns), ensure_ascii=False).encode("utf-8"))
@@ -38,24 +40,29 @@ def solution_plan(source, destination):
 def summary(source, target, report, stamp):
     def entry(problem):
         return {key: problem.get(key, "") for key in ("file", "value", "reason")}
+    problems = report["problems"]
+    missing = report["missing_dependencies"]
     return {
         "type": "result", "source": str(source), "destination": str(target), "stamp": stamp,
         "files": report["files"], "bytes": report["bytes"], "rewrites": len(report["rewrites"]),
-        "recipes": len(report["recipes"]), "blocked": len(report["problems"]),
-        "review": len(report["review_items"]), "issues": [entry(x) for x in (report["problems"] + report["review_items"])[:40]],
+        "recipes": len(report["recipes"]), "blocked": len(problems), "missing": len(missing),
+        "can_continue": bool(missing) and not report["blocking_errors"],
+        "review": len(report["review_items"]), "issues": [entry(x) for x in problems + report["review_items"]],
     }
 
 
-def transfer(source, destination, expected=None, *, create=False, progress=None):
+def transfer(source, destination, expected=None, *, create=False, allow_missing=False, progress=None):
     if progress:
         progress("检查方案依赖", "", 0, 0)
     source, target, plan, report, stamp = solution_plan(source, destination)
     result = summary(source, target, report, stamp)
+    if allow_missing and (not create or expected is None):
+        raise ValueError("请先检查并确认缺失依赖后再继续转移。")
     if expected is None and (not create or report["problems"]):
         return result
     if expected is not None and expected != stamp:
         raise ValueError("方案内容或依赖已变化，请重新检查。")
-    if report["problems"]:
+    if report["problems"] and not (allow_missing and result["can_continue"]):
         raise ValueError("存在缺失或无效的必要依赖，请先处理检查结果。")
     if progress:
         progress("准备目标目录", "", 0, 0)
@@ -65,7 +72,7 @@ def transfer(source, destination, expected=None, *, create=False, progress=None)
         if scratch.parent != target.parent or inside(scratch, source):
             raise ValueError("暂存目录超出目标范围。")
         candidate = scratch / target.name
-        plan.export(candidate, make_zip=False, progress=progress)
+        plan.export(candidate, make_zip=False, allow_missing=allow_missing, progress=progress)
         if progress:
             progress("生成正式目录", "", report["files"], report["files"])
         if inside(target.resolve(strict=False), source):
@@ -81,12 +88,14 @@ def main():
     parser.add_argument("destination")
     parser.add_argument("--stamp")
     parser.add_argument("--create", action="store_true")
+    parser.add_argument("--allow-missing", action="store_true")
     args = parser.parse_args()
     def progress(stage, file, done, total):
         print(json.dumps(dict(type="progress", stage=stage, file=file, done=done, total=total), ensure_ascii=True), flush=True)
 
     try:
-        result = transfer(args.source, args.destination, args.stamp, create=args.create, progress=progress if args.create else None)
+        result = transfer(args.source, args.destination, args.stamp, create=args.create,
+                          allow_missing=args.allow_missing, progress=progress if args.create else None)
     except Exception as error:
         print(json.dumps({"type": "error", "message": str(error)}, ensure_ascii=True))
         return 1

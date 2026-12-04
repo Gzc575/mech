@@ -111,6 +111,17 @@ public partial class Tool {
        if(StandardTargetAdapter()=="yaskawa_hses"&&openTest!=null)openTest("teaching-test-open");
        else window.Dispatcher.BeginInvoke(new Action(()=>standardProgramDock.BringIntoView(new Rect(0,0,1,1))));
       }
+     }else if(request=="read-viz-model"){
+      if(!System.Diagnostics.Process.GetProcessesByName("mmind_viz").Any(process=>process.Id!=robotClonePid)){
+       PostStandardTeaching(new{kind="viz-model-status",message="未发现打开的 Viz。请在 Viz 打开工程，或从旁边导入本地模型。"});
+      }else{
+       SetupJump("NavRobotPose");
+       liveRobotFollow.IsChecked=true;
+       if(liveConnected&&!livePointsOnly)LiveUpdateViews();
+       else LiveConnect(false);
+      }
+     }else if(request=="show-offline-model"){
+      ShowOfflineRobotTeaching();
      }else if(request=="show-program-window"){
       ShowStandardProgramWindow(env,folder);
      }else if(request=="program-window-stage"){

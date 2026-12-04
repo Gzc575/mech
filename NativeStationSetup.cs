@@ -28,7 +28,6 @@ public partial class Tool {
     sealed partial class StationSetupWorkspace {
         readonly Tool tool;
         readonly ComboBox adapters=new ComboBox{MinWidth=230,DisplayMemberPath="Label"};
-        readonly ComboBox reachable=new ComboBox{MinWidth=145};
         readonly ComboBox protocol=new ComboBox{MinWidth=145,IsEditable=true,
             ItemsSource=new[]{"Modbus TCP","EtherNet/IP（AB）","S7","SLMP","其他"},SelectedIndex=0};
         readonly TextBox plc=Field("",147), robot=Field("",147), port=Field("502",77), unit=Field("1",65),
@@ -45,6 +44,9 @@ public partial class Tool {
         readonly TextBlock status, sampleStatus, mappingStatus;
         readonly DataGrid inputGrid,outputGrid;
         DataGrid abInputGrid,abOutputGrid;
+        readonly DataGrid scanTable;
+        readonly Button checkNetwork;
+        readonly Expander manualNetwork;
         readonly StackPanel endpoints;
         readonly WrapPanel rangeBar;
         readonly CheckBox readInputs=new CheckBox{Content="离散输入",IsChecked=true},
@@ -65,29 +67,36 @@ public partial class Tool {
             var root=new DockPanel{Margin=new Thickness(20)};
             var heading=tool.SLText("工作站初始化",true);heading.FontSize=22;
             heading.Margin=new Thickness(0,0,0,12);DockPanel.SetDock(heading,Dock.Top);root.Children.Add(heading);
-            status=tool.SLText("请选择网卡与设备地址。");status.TextWrapping=TextWrapping.Wrap;
+            status=tool.SLText("选择网卡后即可检查设备。");status.TextWrapping=TextWrapping.Wrap;
             DockPanel.SetDock(status,Dock.Bottom);root.Children.Add(status);
             var tabs=new TabControl{Name="StationSetupTabs"};
             root.Children.Add(tabs);
             Window.Content=root;
 
             var network=new StackPanel();
+            var flow=new StackPanel();
+            flow.Children.Add(tool.SLText("检查设备",true));
             var nic=Bar();
-            StationSetupAppearance.Field(adapters);
-            nic.Children.Add(tool.SLText("网卡"));
-            nic.Children.Add(adapters);
-            nic.Children.Add(tool.SLButton("刷新网卡",RefreshAdapters));
-            nic.Children.Add(tool.SLButton("检查并自动连接",()=>Run(Scan),true));
-            network.Children.Add(tool.SLCard(nic));
-            var found=Bar();
-            StationSetupAppearance.Field(reachable);
-            found.Children.Add(tool.SLText("可达地址"));
-            found.Children.Add(reachable);
-            found.Children.Add(tool.SLButton("用作 PLC",()=>PickAddress(plc)));
-            found.Children.Add(tool.SLButton("用作机器人",()=>PickAddress(robot)));
-            network.Children.Add(found);
+            AddField(nic,"网卡",adapters);
+            checkNetwork=tool.SLButton("检查并连接",()=>Run(Scan),true);
+            nic.Children.Add(checkNetwork);
+            flow.Children.Add(nic);
+            var progress=tool.SLText("");
+            progress.SetBinding(TextBlock.TextProperty,new Binding("Text"){Source=status});
+            flow.Children.Add(progress);
+            var mainCard=tool.SLCard(flow);
+            mainCard.Margin=new Thickness(0,0,0,10);
+            network.Children.Add(mainCard);
 
             endpoints=new StackPanel();
+            manualNetwork=new Expander{Header="手动配置地址与协议",Content=endpoints};
+            var deviceTools=Bar();
+            var usePlc=tool.SLButton("选中地址用作 PLC",()=>PickAddress(plc));
+            var useRobot=tool.SLButton("选中地址用作机器人",()=>PickAddress(robot));
+            deviceTools.Children.Add(usePlc);
+            deviceTools.Children.Add(useRobot);
+            deviceTools.Children.Add(tool.SLButton("刷新网卡",RefreshAdapters));
+            endpoints.Children.Add(deviceTools);
             var entry=new ComboBox{ItemsSource=new[]{"PLC 已有地址","PLC 首次设地址"},SelectedIndex=0,MinWidth=170};
             StationSetupAppearance.Field(entry);
             var first=Bar();
@@ -108,27 +117,64 @@ public partial class Tool {
             operations.Children.Add(tool.SLButton("撤回",UndoDraft));
             operations.Children.Add(tool.SLButton("恢复",RedoDraft));
             endpoints.Children.Add(operations);
-            network.Children.Add(tool.SLCard(endpoints));
+            var manualCard=tool.SLCard(manualNetwork);
+            manualCard.Margin=new Thickness(0,10,0,0);
             var deviceTable=Table(devices,"kind:设备种类","ip:地址","protocol:协议");
-            network.Children.Add(deviceTable);
+            var registered=new StackPanel();
+            registered.Children.Add(SignalTable(deviceTable,"尚未登记设备。"));
             var deviceActions=Bar();
             deviceActions.Children.Add(tool.SLButton("移除所选设备",()=>{
                 var selected=deviceTable.SelectedItem as Dictionary<string,object>;
                 if(selected!=null)ChangeDraft(()=>devices.Remove(selected));
             }));
-            network.Children.Add(deviceActions);
-            network.Children.Add(tool.SLText("本轮检查结果",true));
-            var scanTable=Table(discovered,"kind:设备种类","ip:地址","brand:品牌","model:型号",
-                "identity:识别状态","evidence:识别依据","state:连接与读回");
-            scanTable.SelectionChanged+=(s,e)=>{
-                var selected=scanTable.SelectedItem as Dictionary<string,object>;
-                if(selected!=null)reachable.SelectedItem=Json.Str(selected,"ip");
-            };
-            network.Children.Add(scanTable);
+            registered.Children.Add(deviceActions);
+            var registeredCard=tool.SLCard(new Expander{Header="已登记设备",Content=registered});
+            registeredCard.Margin=new Thickness(0,10,0,0);
+            var results=new StackPanel();
+            results.Children.Add(tool.SLText("本轮检查结果",true));
+            scanTable=Table(discovered,"kind:设备","ip:地址","model_summary:品牌与型号",
+                "reachability:地址响应","identity:设备身份","state:连接与读回");
+            results.Children.Add(SignalTable(scanTable,"检查后显示设备身份及连接结果。"));
+            var evidence=tool.SLText("");
+            results.Children.Add(evidence);
             var scanActions=Bar();
-            scanActions.Children.Add(tool.SLButton("连接选中设备",()=>Run(()=>ConnectSelected(scanTable.SelectedItem as Dictionary<string,object>))));
-            network.Children.Add(scanActions);
-            tabs.Items.Add(Page("网络与设备",network));
+            var connectSelected=tool.SLButton("连接选中设备",()=>Run(()=>ConnectSelected(SelectedDevice)));
+            var configureSelected=tool.SLButton("手动配置选中设备",()=>{
+                manualNetwork.IsExpanded=true;
+                if(Json.Str(SelectedDevice,"role")=="plc")PickAddress(plc);
+                else if(Json.Str(SelectedDevice,"role")=="robot")PickAddress(robot);
+                manualNetwork.BringIntoView();
+            });
+            scanActions.Children.Add(connectSelected);
+            scanActions.Children.Add(configureSelected);
+            results.Children.Add(scanActions);
+            Action updateSelection=()=>{
+                var selected=SelectedDevice;
+                string role=Json.Str(selected,"role");
+                string state=Json.Str(selected,"state");
+                bool connectedNow=(state.StartsWith("已连接",StringComparison.Ordinal)||state.StartsWith("已读取",StringComparison.Ordinal))&&
+                    !state.Contains("等待");
+                string detail=Json.Str(selected,"evidence");
+                evidence.Text=String.Join("\n",new[]{detail.Length==0?"":"协议依据 · "+detail,
+                    state.Length==0?"":"连接与读回 · "+state}.Where(line=>line.Length>0));
+                evidence.Visibility=evidence.Text.Length==0?Visibility.Collapsed:Visibility.Visible;
+                connectSelected.Visibility=selected!=null&&(role=="plc"||role=="robot")&&!connectedNow?
+                    Visibility.Visible:Visibility.Collapsed;
+                configureSelected.Visibility=selected!=null&&!connectedNow&&!polling?Visibility.Visible:Visibility.Collapsed;
+                scanActions.Visibility=selected==null||connectedNow?Visibility.Collapsed:Visibility.Visible;
+                usePlc.IsEnabled=useRobot.IsEnabled=selected!=null;
+            };
+            scanTable.SelectionChanged+=(s,e)=>updateSelection();
+            adapters.SelectionChanged+=(s,e)=>UpdateNetworkAction();
+            network.Children.Add(tool.SLCard(results));
+            network.Children.Add(manualCard);
+            network.Children.Add(registeredCard);
+            var networkTab=Page("网络与设备",network);
+            tabs.SelectionChanged+=(s,e)=>{
+                if(e.Source==tabs)status.Visibility=tabs.SelectedItem==networkTab?Visibility.Collapsed:Visibility.Visible;
+            };
+            tabs.Items.Add(networkTab);
+            updateSelection();
 
             var signals=new StackPanel();
             rangeBar=Bar();
@@ -210,7 +256,7 @@ public partial class Tool {
             tabs.Items.Add(Page("Viz 映射与核对",mapping));
             timer.Tick+=(s,e)=>ReadSample();
             Window.Closed+=(s,e)=>{closed=true;timer.Stop();connectionEpoch++;};
-            RefreshAdapters();LoadDraft();
+            RefreshAdapters();LoadDraft();UpdateNetworkAction();
         }
 
         static TextBox Field(string value,double width){return new TextBox{Text=value,Width=width,Margin=new Thickness(4,0,14,6),VerticalContentAlignment=VerticalAlignment.Center};}
@@ -336,12 +382,18 @@ public partial class Tool {
         async void Run(Func<Task> action){
             if(busy)return;
             busy=true;
+            UpdateNetworkAction();
             try{await action();}catch(Exception error){if(!closed)status.Text=error.GetBaseException().Message;}
-            finally{busy=false;}
+            finally{busy=false;UpdateNetworkAction();}
         }
+        void UpdateNetworkAction(){
+            checkNetwork.IsEnabled=!busy&&adapters.SelectedItem!=null;
+            checkNetwork.Content=busy?"处理中…":"检查并连接";
+        }
+        Dictionary<string,object> SelectedDevice{get{return scanTable.SelectedItem as Dictionary<string,object>;}}
         void PickAddress(TextBox field){
-            var address=reachable.SelectedItem as string;
-            if(address!=null&&field.Text!=address)ChangeDraft(()=>field.Text=address);
+            string address=Json.Str(SelectedDevice,"ip");
+            if(address.Length>0&&!polling&&field.Text!=address)ChangeDraft(()=>field.Text=address);
         }
         void Recommend(){
             Run(async ()=>{
@@ -381,10 +433,27 @@ public partial class Tool {
                 throw new InvalidOperationException("本页支持 Modbus TCP 读点。AB PLC 可使用「AB PLC · IO 直连」。");
         }
         async Task Identify(){
-            CheckModbus();var adapter=Adapter();uint local=NetworkAddress.Parse(adapter.ip),target=Target(adapter,plc.Text);
+            tool.RequireApplicationAccess();
+            var adapter=Adapter();
+            string enteredAddress=plc.Text.Trim(),selectedProtocol=protocol.Text.Trim();
+            uint local=NetworkAddress.Parse(adapter.ip),target=Target(adapter,enteredAddress);
+            string address=NetworkAddress.Format(target);
+            if(selectedProtocol!="Modbus TCP"&&!IsEthernetIp(selectedProtocol))
+                throw new InvalidOperationException("当前协议未接入身份读取，可核对并手动登记地址。");
             int tcpPort=Number(port,1,65535,"端口"),slave=Number(unit,0,255,"单元号");
-            var result=await Task.Run(()=>StationSetupNetwork.ReadModbusIdentity(local,target,tcpPort,slave));
-            if(!closed)status.Text=NetworkAddress.Format(target)+" · "+String.Join(" / ",result.Values);
+            var selected=new List<Candidate>{new Candidate{Ip=address,Role="plc",Protocol=selectedProtocol}};
+            status.Text="正在读取 "+address+" 的 PLC 身份…";
+            var result=await Task.Run(()=>ReadCandidate(local,target,selected,address,tcpPort,slave,"",0,NetworkAddress.Echo));
+            if(closed)return;
+            if(!ReferenceEquals(adapter,Adapter())||plc.Text.Trim()!=enteredAddress||protocol.Text.Trim()!=selectedProtocol)
+                throw new InvalidOperationException("读取期间设备配置已变化，请重新读取。");
+            var row=DiscoveryRow(result);
+            var previous=discovered.FirstOrDefault(item=>Json.Str(item,"ip")==address);
+            if(previous==null)discovered.Add(row);
+            else discovered[discovered.IndexOf(previous)]=row;
+            scanTable.SelectedItem=row;
+            scanTable.ScrollIntoView(row);
+            status.Text=address+" · "+Json.Str(row,"identity")+" · "+result.Evidence;
         }
         void Register(string role,TextBox field){
             try{
@@ -528,7 +597,7 @@ public partial class Tool {
         }
         void LoadDraft(){
             string previous=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"MECH-GZC-StationSetup","station-draft.json");
-            string path=File.Exists(DraftPath)?DraftPath:previous;
+            string path=tool.cleanDelivery||File.Exists(DraftPath)?DraftPath:previous;
             if(!File.Exists(path))return;
             try{
                 var draft=Json.Read(File.ReadAllText(path));

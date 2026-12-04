@@ -92,6 +92,7 @@ public partial class Tool {
     static readonly bool CorrectionFeatureEnabled=false;
     readonly string home=DeploymentFiles.Root;
     readonly string settingsFolder=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"MechMindPortableExport");
+    readonly bool cleanDelivery;
     Window window;FrameworkElement io;TabItem library;
     ObservableCollection<Step> steps=new ObservableCollection<Step>();
     ObservableCollection<Block> blocks=new ObservableCollection<Block>();
@@ -294,13 +295,15 @@ public partial class Tool {
     void TryClose(){if(exportProcess==null&&ioProcess==null)window.Close();}
     public Tool():this(null,true){}
     public Tool(string isolatedSettingsRoot):this(isolatedSettingsRoot,false){}
-    Tool(string isolatedSettingsRoot,bool requireAccess){
+    Tool(string isolatedSettingsRoot,bool requireAccess,bool cleanDelivery=false){
+        this.cleanDelivery=cleanDelivery;
         if(!String.IsNullOrWhiteSpace(isolatedSettingsRoot)){settingsFolder=Path.GetFullPath(isolatedSettingsRoot);cacheFolder=Path.Combine(settingsFolder,"cache");}cacheFolder=ResolveCacheLocation(cacheFolder);GzcStorage.Configure(cacheFolder);
         // Initializers may start asynchronous previews before Application.Run installs a UI context.
         if(SynchronizationContext.Current==null)SynchronizationContext.SetSynchronizationContext(new System.Windows.Threading.DispatcherSynchronizationContext(System.Windows.Threading.Dispatcher.CurrentDispatcher));
         window=(Window)Load("主窗口.xaml");window.Title="MECH-GZC · v"+FileVersionInfo.GetVersionInfo(typeof(Tool).Assembly.Location).FileVersion+" · 工作区版";if(File.Exists(Path.Combine(home,"app-icon.ico")))window.Icon=new System.Windows.Media.Imaging.BitmapImage(new Uri(Path.Combine(home,"app-icon.ico")));if(File.Exists(Path.Combine(home,"app-icon.png")))E<Image>("BrandIcon").Source=new System.Windows.Media.Imaging.BitmapImage(new Uri(Path.Combine(home,"app-icon.png")));io=Load("IO页面.xaml");Grid.SetColumn(io,1);E<Grid>("MainLayout").Children.Add(io);library=(TabItem)Load("动作块库.xaml");I<TabControl>("Tabs").Items.Add(library);
         InitManualPanel();InitIo();LoadSettings();InitExportModes();InitDependencyReview();if(CorrectionFeatureEnabled)InitCorrection();Modes();Click(window,"NavExport",()=>{io.Visibility=Visibility.Collapsed;E<UIElement>("ExportPage").Visibility=Visibility.Visible;E<Button>("NavExport").Background=GzcTheme.Map("Background",(Brush)new BrushConverter().ConvertFromString("#233D5D"));E<Button>("NavIo").Background=GzcTheme.Map("Background",Brushes.Transparent);});Click(window,"NavIo",()=>{io.Visibility=Visibility.Visible;ResumeIoWorkspace();E<UIElement>("ExportPage").Visibility=Visibility.Collapsed;E<Button>("NavIo").Background=GzcTheme.Map("Background",(Brush)new BrushConverter().ConvertFromString("#233D5D"));E<Button>("NavExport").Background=GzcTheme.Map("Background",Brushes.Transparent);});
-        InitSceneLocator();InitRobotPose();InitCollisionModel();InitVizLive();InitRobotControl();InitFlexibleWindows();InitThemeSystem();BuildRobotSetupToolbar();InitSetupWorkspace();InitInlinePaneSizes();InitIoViewport();InitIoTimeline();InitUiDiagnostics();InitActionHierarchy();InitMobileControl(String.IsNullOrWhiteSpace(isolatedSettingsRoot));InitSceneVizObjects();InitStationWorkspace();InitConnectionStatus(String.IsNullOrWhiteSpace(isolatedSettingsRoot));InitWorkspacePolish();InitResourceCleanup();InitApplicationAccess(requireAccess);InitIoOverviewSource();ShowSetupWorkspace();
+        bool allowStartupPreferences=(cleanDelivery&&requireAccess)||String.IsNullOrWhiteSpace(isolatedSettingsRoot);
+        InitSceneLocator();InitRobotPose();InitCollisionModel();InitVizLive();InitRobotControl();InitFlexibleWindows();InitThemeSystem();BuildRobotSetupToolbar();InitSetupWorkspace();InitInlinePaneSizes();InitIoViewport();InitIoTimeline();InitUiDiagnostics();InitActionHierarchy();InitMobileControl(allowStartupPreferences);InitSceneVizObjects();InitStationWorkspace();InitConnectionStatus(allowStartupPreferences);InitWorkspacePolish();InitResourceCleanup();InitApplicationAccess(requireAccess);InitIoOverviewSource();ShowSetupWorkspace();
         foreach(string name in new[]{"AllLogs","HtmlOnly"})E<RadioButton>(name).Checked+=(s,e)=>Modes();E<CheckBox>("IncludeSolution").Checked+=(s,e)=>Modes();E<CheckBox>("IncludeSolution").Unchecked+=(s,e)=>Modes();
         foreach(var pair in new[]{new[]{"BrowseSuite","Suite","选择软件安装目录"},new[]{"BrowseOutput","Output","选择导出位置"},new[]{"BrowseSolution","Solution","选择直接包含 .msoln 的方案目录"}}){var p=pair;Click(window,p[0],()=>{var chosen=PickFolder(p[2],E<TextBox>(p[1]).Text);if(chosen!=null){E<TextBox>(p[1]).Text=p[1]=="Suite"?NormalizeSuite(chosen):chosen;if(p[1]=="Solution"&&CurrentSolutionProfile!="virtual"&&E<CheckBox>("IncludeSolutionData").IsChecked==true)LoadOrdinaryDataCatalog();}});}
         Click(window,"ExportRobotProgram",ShowRobotProgramExport);Click(window,"Start",StartExport);Click(window,"Cancel",()=>{if(cancelFile!=null)File.WriteAllText(cancelFile,"cancel");E<Button>("Cancel").IsEnabled=false;E<TextBlock>("Status").Text="正在停止导出…";});Click(window,"OpenOutput",()=>{if(Directory.Exists(lastFolder))Process.Start(new ProcessStartInfo("explorer.exe",Quote(lastFolder)){UseShellExecute=true});});
@@ -310,7 +313,18 @@ public partial class Tool {
     public Window MainWindow{get{return window;}}
     public void ValidateViews(){foreach(var n in new[]{"步骤编辑.xaml","动作块选择.xaml","动作块编辑.xaml"}){var w=Dialog(n);w.Close();}CheckGraph(new Block[0]);ValidateStationWorkspace();}
     [STAThread]public static int Main(string[] args){
-        try{var app=new Application();bool validate=args.Contains("--validate");var previewProfile=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"MECH-GZC-Scene-Preview");var tool=validate?new Tool(Path.Combine(Path.GetTempPath(),"MECH-GZC-validate-"+Guid.NewGuid().ToString("N"))):new Tool(previewProfile,true);if(validate){tool.ValidateViews();Console.WriteLine("All six native WPF views loaded; no workers started.");return 0;}app.DispatcherUnhandledException+=(sender,eventArgs)=>{eventArgs.Handled=true;tool.RecoverUiError(eventArgs.Exception);};app.Run(tool.MainWindow);return 0;}
+        try{
+            var app=new Application();
+            bool validate=args.Contains("--validate");
+            string local=Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            string delivery=CleanDeliveryProfile.Resolve(AppDomain.CurrentDomain.BaseDirectory,local);
+            string profile=delivery??Path.Combine(local,"MECH-GZC-Scene-Preview");
+            var tool=validate?new Tool(Path.Combine(Path.GetTempPath(),"MECH-GZC-validate-"+Guid.NewGuid().ToString("N")),false,true):
+                new Tool(profile,true,delivery!=null);
+            if(validate){tool.ValidateViews();Console.WriteLine("All six native WPF views loaded; no workers started.");return 0;}
+            app.DispatcherUnhandledException+=(sender,eventArgs)=>{eventArgs.Handled=true;tool.RecoverUiError(eventArgs.Exception);};
+            app.Run(tool.MainWindow);return 0;
+        }
         catch(Exception ex){string file=GzcStorage.LogPath("native_startup_error.txt");try{Directory.CreateDirectory(Path.GetDirectoryName(file));File.WriteAllText(file,ex.ToString());}catch{}if(args.Contains("--validate")){Console.Error.WriteLine(ex.ToString());return 1;}MessageBox.Show("工具未能启动："+ex.Message+"\n诊断文件："+file,"MECH-GZC",MessageBoxButton.OK,MessageBoxImage.Error);return 1;}
     }
 }
