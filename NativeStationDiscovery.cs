@@ -241,7 +241,7 @@ public partial class Tool {
         }
         static bool NeedsAbSettings(Dictionary<string,object> row){
             string state=Json.Str(row,"state");
-            return Json.Bool(row,"ab")&&(state=="待选择 AB PLC 配置"||state=="AB 配置地址待核对");
+            return Json.Bool(row,"ab")&&state.Contains("待配置 DI/DO 标签");
         }
         static bool NeedsManualSetup(Dictionary<string,object> row){
             return row!=null&&(!Json.Bool(row,"verified")||NeedsAbSettings(row)||
@@ -298,16 +298,15 @@ public partial class Tool {
                 return "待配置对应厂商的 PLC 连接";
             if(tool.directConnected||tool.directBusy)
                 return tool.directDevice.SelectedIndex==0&&tool.directHost.Text.Trim()==ip
-                    ?tool.directConnected&&tool.directHealthy?"已读取实时信号 · IO 直连":"正在连接 · IO 直连"
+                    ?tool.directConnected&&tool.directHealthy?(tool.directIdentityOnly?tool.directStatus.Text:"已读取实时信号 · IO 直连"):"正在连接 · IO 直连"
                     :"保留当前 IO 直连";
             if(tool.connected||tool.connectionIoPending)return "保留当前 IO 总表连接";
             string config=tool.directConfig.Text;
-            if(!File.Exists(config))return "待选择 AB PLC 配置";
-            var ab=Json.Value(Json.Read(File.ReadAllText(config)),"ab") as Dictionary<string,object>;
-            if(Json.Str(ab,"ip")!=ip)return "AB 配置地址待核对";
-            tool.directDevice.SelectedIndex=0;tool.directHost.Text=ip;tool.ConnectDirectIo();
+            var ab=File.Exists(config)?Json.Value(Json.Read(File.ReadAllText(config)),"ab") as Dictionary<string,object>:null;
+            bool identityOnly=Json.Str(ab,"ip")!=ip;
+            tool.directDevice.SelectedIndex=0;tool.directHost.Text=ip;tool.ConnectDirectIo(identityOnly);
             await tool.StationWait(()=>closed||!tool.directBusy,15);
-            return tool.directConnected&&tool.directHealthy?"已连接 · AB PLC 直连":tool.directStatus.Text;
+            return tool.directConnected&&tool.directHealthy&&!tool.directIdentityOnly?"已连接 · AB PLC 直连":tool.directStatus.Text;
         }
         async Task<string> ConnectDiscoveredRobot(Dictionary<string,object> row){
             string ip=Json.Str(row,"ip");

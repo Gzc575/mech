@@ -125,9 +125,9 @@ public partial class Tool {
     }
     static string Quote(string value){return "\""+value.Replace("\"","\\\"")+"\"";}
     Process StartWorker(string script,string args,Action<Dictionary<string,object>> handler,Action<int> exited){return StartWorker(script,args,handler,exited,null);}
-    Process StartWorker(string script,string args,Action<Dictionary<string,object>> handler,Action<int> exited,Action<string> stderrHandler){
+    Process StartWorker(string script,string args,Action<Dictionary<string,object>> handler,Action<int> exited,Action<string> stderrHandler,string runtime=null){
         string path=Path.Combine(home,"程序",script);if(!File.Exists(path))throw new Exception("缺少程序文件："+path+"。请完整解压 ZIP。");
-        var start=new ProcessStartInfo((script=="bundle_export.py"||script=="robot_control.py")?ExportPython():script=="mobile_control.py"?MobilePython():Python(),"-I -X utf8 -B "+Quote(path)+" "+args){UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true,RedirectStandardOutput=true,RedirectStandardError=true,StandardOutputEncoding=Encoding.UTF8,StandardErrorEncoding=Encoding.UTF8,WorkingDirectory=home};
+        var start=new ProcessStartInfo(runtime??((script=="bundle_export.py"||script=="robot_control.py")?ExportPython():script=="mobile_control.py"?MobilePython():Python()),"-I -X utf8 -B "+Quote(path)+" "+args){UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true,RedirectStandardOutput=true,RedirectStandardError=true,StandardOutputEncoding=Encoding.UTF8,StandardErrorEncoding=Encoding.UTF8,WorkingDirectory=home};
         start.EnvironmentVariables["PYTHONIOENCODING"]="utf-8";
         var p=new Process{StartInfo=start};p.Start();
         Task.Run(async ()=>{

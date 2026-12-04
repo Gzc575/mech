@@ -9,6 +9,7 @@ import time
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from plc_io_tool import Worker, InstalledAdapter, load_ab_config
 from robot_control import YaskawaHses, host
+from ab_identity_session import AbIdentitySession
 
 
 def port(value):
@@ -83,7 +84,9 @@ class DirectWorker(Worker):
                 raise ValueError('请选择 PLC 或机器人。')
             with self.adapter_lock:
                 try:
-                    if kind == 'plc':
+                    if kind == 'plc' and data.get('identity_only') is True:
+                        self.adapter = AbIdentitySession(data.get('host', ''))
+                    elif kind == 'plc':
                         config = copy.deepcopy(load_ab_config(data['path']))
                         if str(data.get('host', '')).strip():
                             config['ab']['ip'] = host(data['host'])
@@ -101,6 +104,9 @@ class DirectWorker(Worker):
             return
         if action not in ('manual_enable', 'manual_toggle', 'stop', 'disconnect', 'exit'):
             raise ValueError('IO 直连页不接受流程或 Viz 指令。')
+        if isinstance(self.adapter, AbIdentitySession) and (
+                action == 'manual_toggle' or action == 'manual_enable' and data.get('enabled')):
+            raise ValueError('当前为身份只读连接；请配置 DI/DO 标签后重新连接。')
         if action == 'manual_toggle':
             # Explicit compare with the value shown when the user clicked.
             with self.adapter_lock:
