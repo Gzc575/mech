@@ -5,7 +5,7 @@ namespace MechMindExportTool {public partial class Tool {
  void BuildIoLinkPanels(){
   ioLinkTab=new TabItem{Header="IO 联动",Tag="main"};var page=new StackPanel{Margin=new Thickness(0,10,0,0)};
   var columns=new Grid();columns.ColumnDefinitions.Add(new ColumnDefinition());columns.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(8)});columns.ColumnDefinitions.Add(new ColumnDefinition());
-  var left=new StackPanel();var heading=new DockPanel();var actions=new WrapPanel();actions.Children.Add(ActionButton("三维联动",ShowIoMechanism));actions.Children.Add(ActionButton("＋ 新建联动",()=>EditIoLink(null),true));DockPanel.SetDock(actions,Dock.Right);heading.Children.Add(actions);heading.Children.Add(Label("联动 DO",true));left.Children.Add(heading);ioLinkEmpty=Label("在 IO 总表勾选多个 DO 后合并，或直接新建联动。");left.Children.Add(ioLinkEmpty);
+  var left=new StackPanel();var heading=new DockPanel();var actions=new WrapPanel();actions.Children.Add(IoMechanismLauncher());actions.Children.Add(ActionButton("＋ 新建联动",()=>EditIoLink(null),true));DockPanel.SetDock(actions,Dock.Right);heading.Children.Add(actions);heading.Children.Add(Label("联动 DO",true));left.Children.Add(heading);ioLinkEmpty=Label("在 IO 总表勾选多个 DO 后合并，或直接新建联动。");left.Children.Add(ioLinkEmpty);
   var list=Reg("LinkDoCards",new ItemsControl{ItemsSource=ioLinkCards});list.ItemsPanel=(ItemsPanelTemplate)XamlReader.Parse("<ItemsPanelTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'><WrapPanel/></ItemsPanelTemplate>");
   list.Resources["SignalButton"]=io.FindResource("SignalButton");list.ItemTemplate=(DataTemplate)XamlReader.Parse(@"<DataTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:gzc='clr-namespace:MechMindExportTool;assembly=MECH-GZC'>
    <Grid Width='{Binding Path=(gzc:GzcIoCardSize.Width),RelativeSource={RelativeSource Self}}' Margin='0,0,8,8'>
@@ -42,8 +42,54 @@ namespace MechMindExportTool {public partial class Tool {
    </Grid>
   </DataTemplate>");
   right.Children.Add(inputs);ioLinkDiEmpty=Label("点击左侧联动执行。");right.Children.Add(ioLinkDiEmpty);var frame=Card(new ScrollViewer{Content=right,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled});columns.Children.Add(frame);RegisterIoPanePair(columns,leftFrame,frame,"io_link",520,heading,observeHead);page.Children.Add(columns);
+  workspaceSources["io_link_left"].WorkspaceView=()=>CreateIoLinkWorkspaceView(list,true);
+  workspaceSources["io_link_right"].WorkspaceView=()=>CreateIoLinkWorkspaceView(inputs,false);
+  RegisterWorkspacePane("io_mechanism","三维联动",()=>ioMechanismContent,()=>{if(ioMechanismWindow==null)CreateIoMechanismWindow();});
   list.AddHandler(Thumb.DragDeltaEvent,new DragDeltaEventHandler((s,e)=>{var thumb=e.OriginalSource as Thumb;if(thumb==null||Convert.ToString(thumb.Tag)!="GzcLinkCardGrip")return;ResizeIoCards(true,e.HorizontalChange,e.VerticalChange);e.Handled=true;}));list.AddHandler(Thumb.DragCompletedEvent,new DragCompletedEventHandler((s,e)=>SaveIoAreaLayout()));InstallIoCardEvents(inputs);
   list.SizeChanged+=(s,e)=>ApplyIoCardSize();inputs.SizeChanged+=(s,e)=>ApplyIoCardSize();ioLinkTab.Content=page;var tabs=I<TabControl>("Tabs");tabs.Items.Insert(tabs.Items.IndexOf(allIoTab)+1,ioLinkTab);RefreshIoLinks();
+ }
+ FrameworkElement CreateIoLinkWorkspaceView(ItemsControl original,bool output){
+  var contents=new StackPanel{Margin=new Thickness(12)};
+  var actions=new WrapPanel();
+  if(output){
+   actions.Children.Add(IoMechanismLauncher());
+   actions.Children.Add(ActionButton("＋ 新建联动",()=>EditIoLink(null),true));
+  }else actions.Children.Add(ActionButton("测试记录 / 两轮比较",ShowIoRoundComparison));
+  contents.Children.Add(actions);
+  var originalStatus=output?ioLinkEmpty:ioLinkDiTitle;
+  var status=Label("");
+  status.SetBinding(TextBlock.TextProperty,new Binding("Text"){Source=originalStatus});
+  status.SetBinding(UIElement.VisibilityProperty,new Binding("Visibility"){Source=originalStatus});
+  contents.Children.Add(status);
+  var cards=new ItemsControl{ItemsSource=original.ItemsSource,ItemsPanel=original.ItemsPanel,ItemTemplate=original.ItemTemplate};
+  if(output){
+   cards.Resources["SignalButton"]=io.FindResource("SignalButton");
+   cards.AddHandler(Thumb.DragDeltaEvent,new DragDeltaEventHandler((s,e)=>{
+    var thumb=e.OriginalSource as Thumb;
+    if(thumb==null||Convert.ToString(thumb.Tag)!="GzcLinkCardGrip")return;
+    ResizeIoCards(true,e.HorizontalChange,e.VerticalChange);e.Handled=true;
+   }));
+   cards.AddHandler(Thumb.DragCompletedEvent,new DragCompletedEventHandler((s,e)=>SaveIoAreaLayout()));
+  }
+  else InstallIoCardEvents(cards);
+  contents.Children.Add(cards);
+  return new ScrollViewer{Content=contents,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
+ }
+ Button IoMechanismLauncher(){
+  var button=ActionButton("三维联动",ShowIoMechanism);
+  button.ToolTip="单击打开，或拖进调试工作区";
+  Point? pressed=null;
+  button.PreviewMouseLeftButtonDown+=(s,e)=>pressed=e.GetPosition(button);
+  button.PreviewMouseLeftButtonUp+=(s,e)=>pressed=null;
+  button.LostMouseCapture+=(s,e)=>pressed=null;
+  button.PreviewMouseMove+=(s,e)=>{
+   if(!pressed.HasValue||e.LeftButton!=MouseButtonState.Pressed||(e.GetPosition(button)-pressed.Value).Length<7)return;
+   pressed=null;
+   button.ReleaseMouseCapture();
+   DragDrop.DoDragDrop(button,new DataObject(GzcDebugWorkspace.DragFormat,"io_mechanism"),DragDropEffects.Move);
+   e.Handled=true;
+  };
+  return button;
  }
  void ShowIoLinkWorkspace(GzcIoLink link){
   RefreshIoLinks();

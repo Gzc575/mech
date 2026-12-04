@@ -51,12 +51,17 @@ public partial class Tool {
         FrameworkElement grip=null,bool addButton=false,Action<bool> moved=null)
     {
         workspaceSources.Add(key,new GzcWorkspaceSource{Key=key,Title=title,Body=body,Prepare=prepare,Moved=moved});
+        SetWorkspacePaneGrip(key,grip,addButton);
+    }
+
+    private void SetWorkspacePaneGrip(string key,FrameworkElement grip,bool drag)
+    {
         if(grip==null)return;
         var paneMenu=grip.ContextMenu??new ContextMenu();
         var put=new MenuItem{Header="加入调试工作区"};
         put.Click+=(sender,args)=>OpenDebugWorkspace().Add(key);
         paneMenu.Items.Add(put);grip.ContextMenu=paneMenu;
-        if(!addButton)return;
+        if(!drag)return;
         InstallDragGrip(grip,()=>null,()=>{},GzcDebugWorkspace.DragFormat,key);
     }
 
@@ -87,6 +92,7 @@ internal sealed class GzcWorkspaceSource
 {
     public string Key,Title;
     public Func<FrameworkElement> Body;
+    public Func<FrameworkElement> WorkspaceView;
     public Action Prepare;
     public Action<bool> Moved;
     public Action<GzcDebugWorkspace,Point?> OpenWhenNeeded;
@@ -260,18 +266,23 @@ internal sealed class GzcDebugWorkspace
         if(pendingSizes.TryGetValue(key,out restored)){width=restored.Width;height=restored.Height;pendingSizes.Remove(key);}
         var origin=position??World(new Point(20+(panes.Count%9)*36,22+(panes.Count%9)*32));
         var pane=new Pane{Source=source,Body=body,Area=new Rect(origin,new Size(width,height))};
-        pane.Restore=TakeBody(pane);
+        if(source.WorkspaceView!=null)
+        {
+            pane.Body=source.WorkspaceView();
+            pane.Restore=()=>{};
+        }
+        else pane.Restore=TakeBody(pane);
         if(pane.Restore==null)return;
         try
         {
             MakeFrame(pane);panes.Add(pane);canvas.Children.Add(pane.Frame);Raise(pane);
             Place(pane,true);empty.Visibility=Visibility.Collapsed;
-            if(source.Moved!=null)source.Moved(true);
+            if(source.WorkspaceView==null&&source.Moved!=null)source.Moved(true);
         }
         catch
         {
             panes.Remove(pane);
-            if(pane.Layout!=null)pane.Layout.Children.Remove(body);
+            if(pane.Layout!=null)pane.Layout.Children.Remove(pane.Body);
             if(pane.Frame!=null)canvas.Children.Remove(pane.Frame);
             pane.Restore();
             throw;
@@ -285,13 +296,20 @@ internal sealed class GzcDebugWorkspace
         var decorator=body.Parent as Decorator;
         var control=body.Parent as ContentControl;
         if(panel==null&&decorator==null&&control==null)return null;
-        var placeholder=Button("返回原页面",()=>Return(pane.Source.Key));
-        placeholder.HorizontalAlignment=HorizontalAlignment.Center;
-        placeholder.VerticalAlignment=VerticalAlignment.Center;
-        placeholder.ToolTip=pane.Source.Title+" 已在调试工作区";
+        var placeholder=PanePreview(pane,"在调试工作区查看",()=>{Window.Activate();Add(pane.Source.Key);});
+        placeholder.Width=body.Width;
+        placeholder.Height=body.Height;
+        placeholder.MinWidth=Math.Max(body.MinWidth,Double.IsNaN(body.Width)&&body.HorizontalAlignment!=HorizontalAlignment.Stretch?body.ActualWidth:0);
+        placeholder.MinHeight=Math.Max(body.MinHeight,Double.IsNaN(body.Height)?body.ActualHeight:0);
+        placeholder.MaxWidth=body.MaxWidth;
+        placeholder.MaxHeight=body.MaxHeight;
+        placeholder.Margin=body.Margin;
+        placeholder.VerticalAlignment=body.VerticalAlignment;
+        placeholder.HorizontalAlignment=body.HorizontalAlignment;
         Grid.SetRow(placeholder,Grid.GetRow(body));Grid.SetColumn(placeholder,Grid.GetColumn(body));
         Grid.SetRowSpan(placeholder,Grid.GetRowSpan(body));Grid.SetColumnSpan(placeholder,Grid.GetColumnSpan(body));
         DockPanel.SetDock(placeholder,DockPanel.GetDock(body));
+        Panel.SetZIndex(placeholder,Panel.GetZIndex(body));
         double width=body.Width,height=body.Height,maxHeight=body.MaxHeight;
         var margin=body.Margin;
         var vertical=body.VerticalAlignment;
@@ -319,12 +337,23 @@ internal sealed class GzcDebugWorkspace
         };
     }
 
+    private Grid PanePreview(Pane pane,string caption,Action activate)
+    {
+        var preview=new Grid{ClipToBounds=true,Background=new VisualBrush(pane.Body){Stretch=Stretch.Uniform}};
+        var locate=Button(caption,activate);
+        locate.HorizontalAlignment=HorizontalAlignment.Right;
+        locate.VerticalAlignment=VerticalAlignment.Top;
+        locate.Margin=new Thickness(4,6,8,4);
+        preview.Children.Add(locate);
+        return preview;
+    }
+
     private void MakeFrame(Pane pane)
     {
         pane.Layout=new DockPanel();
         var grip=new DockPanel{Background=GzcTheme.Brush("Background","#D5E8F7"),Height=38};
         DockPanel.SetDock(grip,Dock.Top);pane.Layout.Children.Add(grip);
-        var close=Button("×",()=>Return(pane.Source.Key));close.ToolTip="返回原页面";
+        var close=Button("×",()=>Return(pane.Source.Key));close.ToolTip="从工作区移除";
         var floatButton=Button("↗",()=>Float(pane.Source.Key));floatButton.ToolTip="独立浮窗";
         foreach(var button in new[]{close,floatButton}){DockPanel.SetDock(button,Dock.Right);grip.Children.Add(button);}
         pane.Caption=new TextBlock{Text=NameOf(pane.Source),Margin=new Thickness(12,0,0,0),VerticalAlignment=VerticalAlignment.Center,TextTrimming=TextTrimming.CharacterEllipsis};
@@ -393,7 +422,6 @@ internal sealed class GzcDebugWorkspace
     private double RadiusOf(string key){double value;return radii.TryGetValue(key,out value)?value:radius;}
     private void Raise(Pane pane)
     {
-        if(pane.Float!=null)return;
         foreach(var item in panes.Where(item=>item!=pane))Panel.SetZIndex(item.Frame,Panel.GetZIndex(item.Frame)>0?Panel.GetZIndex(item.Frame)-1:0);
         Panel.SetZIndex(pane.Frame,panes.Count);
         active=pane;
@@ -405,7 +433,7 @@ internal sealed class GzcDebugWorkspace
         pane.Frame.Width=pane.Area.Width;pane.Frame.Height=pane.Area.Height;
         if(!elastic||!separate)return;
         var occupied=new List<Rect>{WithGap(pane.Area)};
-        foreach(var other in panes.Where(item=>item!=pane&&item.Float==null))
+        foreach(var other in panes.Where(item=>item!=pane))
         {
             Rect before=other.Area,outside=WithGap(before);
             if(occupied.Any(r=>r.IntersectsWith(outside)))
@@ -440,15 +468,18 @@ internal sealed class GzcDebugWorkspace
         var pane=panes.FirstOrDefault(item=>item.Source.Key==key);
         if(pane==null)return;
         if(pane.Float!=null){pane.Float.Activate();return;}
+        var preview=PanePreview(pane,"定位浮窗",()=>{if(pane.Float!=null)pane.Float.Activate();});
         pane.Layout.Children.Remove(pane.Body);
+        pane.Layout.Children.Add(preview);
         var pop=new GzcDebugFloatingPanel(NameOf(pane.Source),pane.Area.Width,pane.Area.Height,RadiusOf(key),pane.Body);
         pop.Icon=Window.Icon;pop.Resources.MergedDictionaries.Add(Window.Resources);
-        pane.Float=pop;pane.Frame.Visibility=Visibility.Collapsed;
+        pane.Float=pop;
         pop.Renamed+=name=>SetName(pane,name);
         pop.Closed+=delegate{
             pop.ReleaseBody();pane.Float=null;
+            pane.Layout.Children.Remove(preview);
             if(closing)return;
-            pane.Layout.Children.Add(pane.Body);pane.Frame.Visibility=Visibility.Visible;Raise(pane);
+            pane.Layout.Children.Add(pane.Body);Raise(pane);
         };
         pop.Show();
         if(atPointer)pop.MoveToPointer();
@@ -461,7 +492,7 @@ internal sealed class GzcDebugWorkspace
         if(pane.Float!=null)pane.Float.Close();
         pane.Layout.Children.Remove(pane.Body);canvas.Children.Remove(pane.Frame);panes.Remove(pane);
         pane.Restore();
-        if(pane.Source.Moved!=null)pane.Source.Moved(false);
+        if(pane.Source.WorkspaceView==null&&pane.Source.Moved!=null)pane.Source.Moved(false);
         empty.Visibility=panes.Count==0?Visibility.Visible:Visibility.Collapsed;
         if(active==pane)active=panes.LastOrDefault();
     }
@@ -500,7 +531,7 @@ internal sealed class GzcDebugWorkspace
     private void Fit()
     {
         var bounds=Rect.Empty;
-        foreach(var pane in panes.Where(item=>item.Float==null))bounds.Union(pane.Area);
+        foreach(var pane in panes)bounds.Union(pane.Area);
         if(bounds.IsEmpty)return;
         Zoom(Math.Min((viewport.ActualWidth-30)/bounds.Width,(viewport.ActualHeight-30)/bounds.Height)/zoom,Center());
         camera.X=Center().X-(bounds.X+bounds.Width/2)*zoom;camera.Y=Center().Y-(bounds.Y+bounds.Height/2)*zoom;

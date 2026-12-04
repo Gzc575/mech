@@ -49,6 +49,7 @@ internal static class IoMechanismPosition {
 
 public partial class Tool {
     Window ioMechanismWindow;
+    FrameworkElement ioMechanismContent;
     sealed class IoMechanismBinding {
         public string Model="",Unit="mm",Digest="",LinkId="",LinkOutputs="",ReturnId="",ReturnOutputs="";
         public int Face=-1,Axis=1,HomeDi=-1,EndDi=-1;
@@ -118,7 +119,12 @@ public partial class Tool {
     }
 
     void ShowIoMechanism(){
-        if(ioMechanismWindow!=null){ioMechanismWindow.Activate();return;}
+        if(ioMechanismWindow==null)CreateIoMechanismWindow();
+        if(!ioMechanismWindow.IsVisible)ioMechanismWindow.Show();
+        else ioMechanismWindow.Activate();
+    }
+
+    void CreateIoMechanismWindow(){
         RequireApplicationAccess();
         string context=IoLinkContext,fileBase=IoMechanismFile(context);
         Func<int,string> fileFor=index=>index==0?fileBase:Path.Combine(Path.GetDirectoryName(fileBase),
@@ -134,6 +140,8 @@ public partial class Tool {
         var live=new RadioButton{Content="实机",Margin=new Thickness(0,5,0,6)};
         modes.Children.Add(simulation);modes.Children.Add(live);
         var title=SLText("三维联动",true);title.FontSize=22;header.Children.Add(title);content.Children.Add(header);
+        title.Background=Brushes.Transparent;
+        SetWorkspacePaneGrip("io_mechanism",title,true);
 
         var body=new Grid();Grid.SetRow(body,1);content.Children.Add(body);
         body.ColumnDefinitions.Add(new ColumnDefinition{MinWidth=280});
@@ -572,7 +580,7 @@ public partial class Tool {
                 RequireExecution();
                 var targets=module.Targets();
                 IoLinkPlan(module,"mechanism_test_preview",targets);
-                if(MessageBox.Show(ioMechanismWindow,"将执行「"+module.name+"」："+describeOutputs(targets)+"。请确认现场允许试动。",
+                if(MessageBox.Show(Window.GetWindow(content),"将执行「"+module.name+"」："+describeOutputs(targets)+"。请确认现场允许试动。",
                     "确认实机测试",MessageBoxButton.OKCancel,MessageBoxImage.Warning)!=MessageBoxResult.OK)return;
                 trial=module;trialSucceeded=false;
                 ExecuteIoLink(module);
@@ -730,12 +738,17 @@ public partial class Tool {
         };
         ioMechanismWindow=new Window{Title="MECH-GZC · 三维联动",Owner=window,Width=1080,Height=730,MinWidth=620,MinHeight=420,
             Content=content,WindowStartupLocation=WindowStartupLocation.CenterOwner,Background=GzcTheme.Brush("Background","#F2F5FA")};
+        ioMechanismContent=content;
         ioMechanismWindow.Resources.MergedDictionaries.Add(window.Resources);
         StationSetupAppearance.Apply(ioMechanismWindow);
+        ioMechanismWindow.Closing+=(s,e)=>WorkspaceReleasePane("io_mechanism");
         ioMechanismWindow.Closed+=(s,e)=>{
-            closed=true;cancel.Cancel();refresh.Stop();IoLinkCompleted-=completed;ioMechanismWindow=null;
+            closed=true;cancel.Cancel();refresh.Stop();IoLinkCompleted-=completed;ioMechanismWindow=null;ioMechanismContent=null;
         };
-        ioMechanismWindow.Loaded+=async (s,e)=>{
+        bool initialized=false;
+        content.Loaded+=async (s,e)=>{
+            if(initialized)return;
+            initialized=true;
             foreach(var slot in slots)applyHinge(slot);
             fit();refresh.Start();
             foreach(var slot in slots.Where(item=>item.Binding.Model.Length>0)){
@@ -754,7 +767,6 @@ public partial class Tool {
                 refreshEditor();
             }
         };
-        ioMechanismWindow.Show();
     }
 }
 }

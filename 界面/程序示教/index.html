@@ -180,6 +180,10 @@ button.panel-size-horizontal::after{width:3px;height:40px}
 .pose-sync-status[data-live="true"]{color:var(--cyan)}
 .pose-sync-status[hidden]{display:none}
 .right>[hidden]+.panel-size-grip{display:none}
+.teaching-movable{position:relative}
+.teaching-panel-grip{cursor:grab;touch-action:none;user-select:none}
+.teaching-movable.dragging .teaching-panel-grip{cursor:grabbing}
+.teaching-movable[data-moved]{box-shadow:var(--glass-shadow,0 8px 24px #172d4340)}
 .live-pose-frame{margin-bottom:10px;color:var(--muted);font-size:12px}
 .live-pose-values{white-space:pre-wrap;font:12px/1.6 Consolas,"Microsoft YaHei UI",monospace;color:var(--ink);margin:0}
 .live-joints{display:grid;grid-template-columns:repeat(3,1fr);gap:5px;margin-top:8px}
@@ -197,7 +201,7 @@ button:not(.panel-size-grip,.code){border-radius:999px}
 </section>
 <main class="shell" id="model-workspace">
  <header class="bar"><span class="brand-mark" aria-hidden="true">▧</span><span class="brand">MECH-GZC</span><span>标准接口</span><span class="mode"><i class="dot"></i><span id="teachingMode">离线预览</span></span></header>
- <section class="head"><div><h1>程序示教</h1><p>安川 YASKAWA GP12</p></div><div class="toolbar"><button id="open-floating-program" aria-expanded="false" aria-controls="floating-program">程序窗口</button><button id="reset">恢复初始姿态</button><button id="openLiveWorkspace" hidden>实机作业</button><button id="programAdd" class="primary">加入点</button><button id="sendDraft" class="primary" hidden>更新在线草稿定点</button></div></section>
+ <section class="head"><div><h1>程序示教</h1><p>安川 YASKAWA GP12</p></div><div class="toolbar"><button id="restorePanelPositions" hidden>还原布局</button><button id="open-floating-program" aria-expanded="false" aria-controls="floating-program">程序窗口</button><button id="reset">恢复初始姿态</button><button id="openLiveWorkspace" hidden>实机作业</button><button id="programAdd" class="primary">加入点</button><button id="sendDraft" class="primary" hidden>更新在线草稿定点</button></div></section>
  <div class="work">
   <section class="view" aria-label="三维示教画面">
    <div class="stage-title"><strong id="workspaceStageGrip">机器人三维姿态</strong><button id="addTeachingToWorkspace" class="quiet" type="button" hidden aria-label="加入调试工作区" title="加入调试工作区">↗</button><div class="segmented" aria-label="视角"><span class="pose-sync"><button id="actualView" aria-pressed="false">同步实机位姿</button><span id="poseSyncState" class="pose-sync-status" role="status" hidden></span></span><button data-view="iso" aria-pressed="true">等轴</button><button data-view="front" aria-pressed="false">正视</button><button data-view="side" aria-pressed="false">侧视</button></div></div>
@@ -2110,5 +2114,6 @@ stage.addEventListener('wheel',()=>requestAnimationFrame(()=>{if(embeddedOnly||p
 </script>
 </body>
 <script defer src="./panel-sizes.js"></script>
+<script defer src="./panel-positions.js"></script>
 </html>
 
