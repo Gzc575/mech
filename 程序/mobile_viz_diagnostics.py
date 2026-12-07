@@ -2,7 +2,7 @@
 import datetime,json,os,re,time,uuid,threading
 from collections import deque
 from pathlib import Path
-from viz_scene_reader import normalized
+from viz_scene_reader import normalized, same_project
 
 ANSI=re.compile(r'\x1b\[[0-9;]*m')
 STAMP=re.compile(r'^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?)')
@@ -20,20 +20,22 @@ def epoch(line):
     except ValueError:return None
 
 class LogTail:
-    def __init__(self):self.directory=None;self.path=None;self.position=0;self.partial=b'';self.shared=False;self.note='';self.bind_at=0
+    def __init__(self, executable='mmind_viz.exe', label='Viz'):
+        self.executable=executable;self.label=label
+        self.directory=None;self.path=None;self.position=0;self.partial=b'';self.shared=False;self.note='';self.bind_at=0
     def bind(self,source):
         self.directory=None;self.path=None;self.position=0;self.partial=b'';self.note='';self.bind_at=time.time()
         try:
             import psutil
             p=psutil.Process(source['pid'])
-            if p.name().lower()!='mmind_viz.exe' or p.create_time()!=source['created']:raise ValueError('Viz来源已变化')
+            if p.name().lower()!=self.executable or p.create_time()!=source['created']:raise ValueError(self.label+' 来源已变化')
             directory=Path(p.exe()).parent
-            self.shared=sum(1 for x in psutil.process_iter(['name','exe']) if (x.info['name'] or '').lower()=='mmind_viz.exe' and x.info['exe'] and normalized(str(Path(x.info['exe']).parent))==normalized(str(directory)))>1
+            self.shared=sum(1 for x in psutil.process_iter(['name','exe']) if (x.info['name'] or '').lower()==self.executable and x.info['exe'] and normalized(str(Path(x.info['exe']).parent))==normalized(str(directory)))>1
             self.directory=directory/'logs'
             paths=list(self.directory.glob('*.log'))
             if paths:self.path=max(paths,key=lambda x:x.stat().st_mtime);self.position=self.path.stat().st_size
-            if self.shared:self.note='多个Viz共用日志目录，日志仅作参考，不据此确定结束原因。'
-        except Exception as e:self.note='本次未接入Viz日志：'+clean(e,180)
+            if self.shared:self.note='多个 '+self.label+' 进程共用日志目录，日志仅作参考。'
+        except Exception as e:self.note='本次未接入 '+self.label+' 日志：'+clean(e,180)
     def read(self):
         if not self.directory:return []
         try:
@@ -42,13 +44,13 @@ class LogTail:
             latest=max(paths,key=lambda x:x.stat().st_mtime)
             size=latest.stat().st_size
             if latest!=self.path:self.path=latest;self.position=0;self.partial=b''
-            if size<self.position:self.position=0;self.partial=b'';self.note='Viz日志已截断；缺口部分不能用于判断。'
+            if size<self.position:self.position=0;self.partial=b'';self.note=self.label+' 日志已截断；缺口部分不能用于判断。'
             if size-self.position>262144:
                 self.position=size-262144;self.partial=b'';self.note='日志增长较快，本次日志存在读取缺口。'
             with latest.open('rb') as f:f.seek(self.position);raw=f.read(262144);self.position=f.tell()
             chunks=(self.partial+raw).split(b'\n');self.partial=chunks.pop()
             return [(str(latest),clean(x.decode('utf8',errors='replace'),5000)) for x in chunks]
-        except OSError as e:self.note='Viz日志暂不可读：'+clean(e,180);return []
+        except OSError as e:self.note=self.label+' 日志暂不可读：'+clean(e,180);return []
 
 def exit_info(result):
     if not isinstance(result,dict):return {}
@@ -102,13 +104,14 @@ def planning_details(value,path='',depth=0,result=None):
     return result
 
 class VizEndDiagnostics:
-    def __init__(self,report_dir=None,tail=None,inbox=None):
+    def __init__(self,report_dir=None,tail=None,inbox=None,subscribe=True):
         self.report_dir=Path(report_dir) if report_dir else None;self.tail=tail or LogTail()
-        self.inbox=inbox or VizEventInbox();self.source={};self.active=None;self.last=None;self.recent=deque(maxlen=10)
+        self.inbox=inbox or VizEventInbox();self.subscribe=subscribe;self.source={};self.active=None;self.last=None;self.recent=deque(maxlen=10)
         self.log_job=None;self.log_rows=deque(maxlen=160);self.last_poll=None;self.last_history_stamp=0
     def bind(self,source):
         self.source=dict(source);self.active=None;self.last=None;self.recent.clear();self.log_job=None;self.log_rows.clear();self.last_poll=None;self.last_history_stamp=0;self.tail.bind(source);self.inbox.close();
-        if self.tail.directory is not None:self.inbox.bind(source,self.tail.shared)
+        if not self.subscribe:self.inbox.note=''
+        elif self.tail.directory is not None:self.inbox.bind(source,self.tail.shared)
         else:self.inbox.note="Viz日志或事件来源未核实，使用已连接进程的运行返回与规划接口。"
     def prime(self,history_loader):
         try:
@@ -131,11 +134,11 @@ class VizEndDiagnostics:
             stamp=epoch(line)
             if stamp is None:continue
             match=JOB.search(line)
-            if match and 'QJsonObject(' in line and 'project_dir' in line:
+            if match and '结束于' not in line and 'QJsonObject(' in line and 'project_dir' in line:
                 try:
                     payload=line.split('QJsonObject(',1)[1].rsplit(')',1)[0];project=json.loads(payload).get('project_dir','')
                 except (ValueError,IndexError):project=''
-                self.log_job=dict(id=match[1],project=project,started_at=stamp,matched=normalized(project)==normalized(self.source.get('project','')) and not self.tail.shared)
+                self.log_job=dict(id=match[1],project=project,started_at=stamp,matched=bool(project and self.source.get('project') and same_project(project,self.source['project']) and not self.tail.shared))
                 if self.log_job['matched'] and not self.active:
                     if self.last and self.last['started_at']-.5<=stamp<=self.last['ended_at']+1:self.log_job['report_id']=self.last['id']
                     else:self.begin(origin='log',started=stamp)
@@ -144,6 +147,11 @@ class VizEndDiagnostics:
             self.log_rows.append(dict(time=stamp,line=clean(line),file=path,job_id=job['id']))
             if match and match[1]==job['id'] and '结束于' in line:
                 completed=job;completed['ended_at']=stamp;self.log_job=None
+                if 'QJsonObject(' in line:
+                    try:
+                        value=json.loads(line.split('QJsonObject(',1)[1].rsplit(')',1)[0])
+                        if exit_info(value):completed['result']=value
+                    except (ValueError,IndexError):pass
         return completed
     def observe(self,execution,history_loader,reply=None,reply_seen=False,request_error='',run_id=None,sample_at=0):
         now=time.time();running=execution.get('running')
@@ -171,6 +179,8 @@ class VizEndDiagnostics:
             if run['stopped_at'] is None:run['stopped_at']=now
             if now-run['stopped_at']>=.65 or run['reply_seen'] or ended_job:
                 result=run.get('reply') if run['reply_seen'] else execution
+                if not exit_info(result) and ended_job and ended_job.get('result'):
+                    result=ended_job['result']
                 report=self._report(run,result,history_loader,ended_job)
                 self.last=report;self.recent.appendleft(report);self.active=None;self._save(report)
         elif self.last and reply_seen and run_id==self.last['id'] and not self.last.get('exit_info'):
@@ -199,8 +209,9 @@ class VizEndDiagnostics:
                 names=row.get('task_name_list') or []
                 planning.append(dict(timestamp_us=tick,tasks=[clean(x,180) for x in names[:20]],is_success=row.get('is_success') if isinstance(row.get('is_success'),bool) else None,plan_consumed_time=row.get('plan_consumed_time')))
             planning.sort(key=lambda x:x['timestamp_us'])
-            if planning and planning[-1]['is_success'] is False:
-                try:failure_details=planning_details(history_loader(dict(timestamp_us=planning[-1]['timestamp_us'],include_result=True)))
+            failed=next((record for record in reversed(planning) if record['is_success'] is False),None)
+            if failed:
+                try:failure_details=planning_details(history_loader(dict(timestamp_us=failed['timestamp_us'],include_result=True)))
                 except Exception as e:notes.append('失败规划详情暂不可读：'+clean(e,160))
         except Exception as e:notes.append('规划历史暂不可读：'+clean(e,200))
         logs=[dict(x) for x in self.log_rows if run['started_at']-.5<=x['time']<=end+1][-24:]

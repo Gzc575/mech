@@ -479,6 +479,7 @@ class Reader:
 def main():
     global _request_id
     reader = Reader()
+    failures = None
     sample_sequence = 0
     try:
         for line in sys.stdin:
@@ -488,7 +489,11 @@ def main():
                 _request_id = command.get('request_id',0)
                 action = command.get('action')
                 if action == 'exit': break
-                if action == 'attach': emit('attached', **reader.attach(command.get('project',''), int(command.get('pid',0)),allow_points_only=True))
+                if action == 'attach':
+                    if failures is not None:
+                        failures.close()
+                        failures = None
+                    emit('attached', **reader.attach(command.get('project',''), int(command.get('pid',0)),allow_points_only=True))
                 elif action == 'scene':
                     emit('scene_begin', count=0)
                     scene = reader.scene(on_mesh=lambda mesh:emit('mesh',item=mesh))
@@ -511,10 +516,21 @@ def main():
                     reader.guard()
                     emit('record', request=command, data=reader.call('getVisionRecordPoses',
                         {k:command[k] for k in ('vision_name','date','timestamp') if k in command}))
+                elif action == 'failure_diagnostics':
+                    try:
+                        if failures is None:
+                            from desktop_viz_failures import DesktopVizFailures
+                            failures = DesktopVizFailures(reader)
+                        emit('failure_diagnostics', **failures.poll())
+                    except Exception as e:
+                        emit('failure_diagnostics', issues=[], message='当前 Viz 诊断暂不可读：'+str(e)[:220])
                 elif action == 'detach': reader.close();emit('detached')
                 else: raise ValueError('不支持的只读操作。')
             except Exception as e: emit('error', message=str(e), action=command.get('action') if isinstance(command,dict) else '')
-    finally: reader.close()
+    finally:
+        if failures is not None:
+            failures.close()
+        reader.close()
 
 def local_project(pid):
     """Resolve the project of one known Viz process without attaching to equipment."""
