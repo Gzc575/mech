@@ -91,6 +91,16 @@ public partial class Tool {
         station.Children.Add(pathBar);
         stationSummary=ConfigurationStatus();
         station.Children.Add(stationSummary);
+        automaticProjectStatus=ConfigurationStatus();
+        automaticProjectStatus.Visibility=Visibility.Collapsed;
+        station.Children.Add(automaticProjectStatus);
+        applyDetectedProject=SLButton("使用检测到的方案",()=>{
+            if(detectedSolution.Length==0)return;
+            configurationSchemePath.Text=detectedSolution;
+            UseConfigurationScheme();
+        });
+        applyDetectedProject.Visibility=Visibility.Collapsed;
+        station.Children.Add(applyDetectedProject);
         schemeChanges=new StackPanel();
         station.Children.Add(schemeChanges);
         E<TextBox>("Solution").TextChanged+=(s,e)=>{

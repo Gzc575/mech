@@ -2,7 +2,7 @@ using System;using System.Collections.Generic;using System.IO;using System.Linq;
 namespace MechMindExportTool {public partial class Tool {
  Window sceneToolPicker;bool sceneToolReadBusy;int sceneToolReadEpoch;
  Dictionary<string,object> SceneVizToolBinding{get{return sceneEntry==null?null:Json.Value(sceneEntry.config,"viz_tool_binding") as Dictionary<string,object>;}}
- async Task<Dictionary<string,object>> SceneToolProcess(string script,object data,bool geometry=false){string folder=Path.Combine(cacheFolder,"scene_viz_tools");Directory.CreateDirectory(folder);string file=Path.Combine(folder,Guid.NewGuid().ToString("N")+".json");File.WriteAllText(file,Json.Write(data),new UTF8Encoding(false));try{return await SceneProcess(geometry?SceneRuntimePython():Python(),"-I -X utf8 -B "+Quote(Path.Combine(home,"程序",script))+" "+Quote(file));}finally{try{File.Delete(file);}catch{}}}
+ async Task<Dictionary<string,object>> SceneToolProcess(string script,object data,bool geometry=false,string runtime=null){string folder=Path.Combine(cacheFolder,"scene_viz_tools");Directory.CreateDirectory(folder);string file=Path.Combine(folder,Guid.NewGuid().ToString("N")+".json");File.WriteAllText(file,Json.Write(data),new UTF8Encoding(false));try{return await SceneProcess(runtime??(geometry?SceneRuntimePython():Python()),"-I -X utf8 -B "+Quote(Path.Combine(home,"程序",script))+" "+Quote(file));}finally{try{File.Delete(file);}catch{}}}
  async void SceneChooseVizTool(bool currentOnly=false,Action after=null){
   if(sceneToolReadBusy||sceneBusy||sceneRepeatRunning)return;
   if(sceneToolPicker!=null){sceneToolPicker.Activate();return;}
