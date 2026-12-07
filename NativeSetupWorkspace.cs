@@ -94,13 +94,8 @@ public partial class Tool {
         automaticProjectStatus=ConfigurationStatus();
         automaticProjectStatus.Visibility=Visibility.Collapsed;
         station.Children.Add(automaticProjectStatus);
-        applyDetectedProject=SLButton("使用检测到的方案",()=>{
-            if(detectedSolution.Length==0)return;
-            configurationSchemePath.Text=detectedSolution;
-            UseConfigurationScheme();
-        });
-        applyDetectedProject.Visibility=Visibility.Collapsed;
-        station.Children.Add(applyDetectedProject);
+        readCurrentProjectButton=SLButton("读取并切换当前方案",()=>ReadOpenProjects(true));
+        station.Children.Add(readCurrentProjectButton);
         schemeChanges=new StackPanel();
         station.Children.Add(schemeChanges);
         E<TextBox>("Solution").TextChanged+=(s,e)=>{
@@ -373,20 +368,24 @@ public partial class Tool {
     }
 
     void UseConfigurationScheme() {
-        try {
-            RequireApplicationAccess();
-            if(pendingIoConfiguration!=null||connectionIoPending)throw new InvalidOperationException("请等 IO 操作结束后再切换方案。");
-            StationRequireSwitch();
-            string input=configurationSchemePath.Text.Trim().Trim('"');
-            if (input.Length==0) throw new ArgumentException("请输入方案目录，或选择一个方案文件夹。");
-            string path=Path.GetFullPath(input);
-            if (File.Exists(path) && Path.GetFileName(path).Equals(".msoln",StringComparison.OrdinalIgnoreCase)) path=Path.GetDirectoryName(path);
-            if (!File.Exists(Path.Combine(path,".msoln"))) throw new ArgumentException("此目录找不到 .msoln，请选择方案根目录。");
-            SaveSettings(path);
-            E<TextBox>("Solution").Text=path;
-            configurationSchemePath.Text=path;
-            stationSummary.Text="方案已保存";
-        } catch (Exception error) { stationSummary.Text=error.GetBaseException().Message; }
+        try { ApplyConfigurationScheme(configurationSchemePath.Text); }
+        catch(Exception error){stationSummary.Text=error.GetBaseException().Message;}
+    }
+
+    void ApplyConfigurationScheme(string input){
+        RequireApplicationAccess();
+        if(pendingIoConfiguration!=null||connectionIoPending||directConnected||directBusy)
+            throw new InvalidOperationException("请先结束 IO 操作并断开 IO，再切换方案。");
+        StationRequireSwitch();
+        input=input.Trim().Trim('"');
+        if(input.Length==0)throw new ArgumentException("请输入方案目录，或选择一个方案文件夹。");
+        string path=Path.GetFullPath(input);
+        if(File.Exists(path)&&Path.GetFileName(path).Equals(".msoln",StringComparison.OrdinalIgnoreCase))path=Path.GetDirectoryName(path);
+        if(!File.Exists(Path.Combine(path,".msoln")))throw new ArgumentException("此目录找不到 .msoln，请选择方案根目录。");
+        SaveSettings(path);
+        E<TextBox>("Solution").Text=path;
+        configurationSchemePath.Text=path;
+        stationSummary.Text="方案已保存";
     }
 
     void SetupRefresh() {

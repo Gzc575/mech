@@ -83,8 +83,7 @@ public partial class Tool {
   var panel=new StackPanel();
   var options=new StackPanel();
   options.Children.Add(SLText("启动",true));
-  options.Children.Add(CreateStartupOption("自动读取已打开的 Vision 工程",automaticVisionProject,value=>SaveProjectReadPreferences(value,automaticVizProject)));
-  options.Children.Add(CreateStartupOption("自动读取已打开的 Viz 工程",automaticVizProject,value=>SaveProjectReadPreferences(automaticVisionProject,value)));
+  options.Children.Add(CreateStartupOption("自动读取当前方案",automaticProjectRead,SaveProjectReadPreferences));
   options.Children.Add(CreateStartupOption("启动时自动连接设备",automaticConnections,value=>{
    StationWrite(ConnectionPreferencesPath,new{automatic=value});
    automaticConnections=value;
