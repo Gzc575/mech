@@ -18,7 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 WRITE_ACTIONS = frozenset(('io_rename', 'io_enable', 'io_toggle', 'io_trial', 'block_run', 'link_run', 'link_save', 'io_stop', 'io_connect',
                           'observe_start', 'observe_stop', 'viz_attach', 'viz_run', 'viz_stop',
                           'viz_speed', 'robot_connect', 'robot_arm', 'robot_lock', 'robot_servo', 'robot_speed',
-                          'station_select_model'))
+                          'station_select_model', 'device_reconnect'))
 
 # Administrator login remains available alongside the user's optional access code.
 # Digests avoid placing the configured passwords in status messages or snapshots.
@@ -234,6 +234,8 @@ class MobileServer(ThreadingHTTPServer):
                     raise ValueError('主控正在处理上一项操作。')
                 if data.get('model') not in {model['id'] for model in control.get('models', [])}:
                     raise ValueError('当前方案没有这个工件型号。')
+            if data['action'] in ('device_reconnect', 'viz_attach') and (state.get('viz') or self.viz_state).get('running') is True:
+                raise ValueError('等 Viz 停止后再重连。')
             if data['action'] in ('viz_run', 'viz_speed', 'viz_stop'):
                 source = data.get('source') or {}
                 expected_pid = int(state.get('preferred_viz_pid') or 0)
@@ -291,7 +293,7 @@ class Handler(BaseHTTPRequestHandler):
             if not self.authorized():
                 return self.reply(401, dict(ok=False, message='请先配对电脑。'))
             return self.reply(200, dict(self.server.bridge.snapshot(), viz=dict(self.server.viz_state,sample_age=max(0,time.time()-self.server.viz_state.get('sampled_at',0))),phone_count=len(self.server.sessions)))
-        files = {'/': ('mobile.html', 'text/html; charset=utf-8'), '/mobile.css': ('mobile.css', 'text/css; charset=utf-8'), '/mobile.js': ('mobile.js', 'text/javascript; charset=utf-8'), '/icon.png': ('app-icon.png', 'image/png')}
+        files = {'/': ('mobile.html', 'text/html; charset=utf-8'), '/mobile.css': ('mobile.css', 'text/css; charset=utf-8'), '/mobile.js': ('mobile.js', 'text/javascript; charset=utf-8'), '/icon.png': ('app-icon.png', 'image/png'), '/wallpaper.png': ('wallpaper.png', 'image/png')}
         if path not in files:
             return self.reply(404, dict(ok=False, message='未找到页面。'))
         name, mime = files[path]
