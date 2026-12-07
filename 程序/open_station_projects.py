@@ -1,7 +1,11 @@
 """Read the open local Vision/Viz projects to identify an existing solution."""
 import argparse
 import json
+import sys
 from pathlib import Path
+
+# The desktop starts this worker in isolated mode.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 
 def solution_root(value):
