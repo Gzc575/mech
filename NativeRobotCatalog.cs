@@ -9,7 +9,7 @@ using System.Windows.Media.Imaging;
 namespace MechMindExportTool {
 public partial class Tool {
  static readonly Dictionary<string,string> robotCatalogAdapters=new Dictionary<string,string>{
-  {"ABB","abb_rws"},{"DENSO","denso_bcap"},{"UR","ur_dashboard"},{"YASKAWA","yaskawa_hses"}
+  {"ABB","abb_rws"},{"DENSO","denso_bcap"},{"UR","ur_dashboard"},{"ROKAE","rokae_xcore"},{"YASKAWA","yaskawa_hses"}
  };
  static readonly Dictionary<string,string> robotCatalogBrandNames=new Dictionary<string,string>{
   {"ESTUN","埃斯顿"},{"YASKAWA","安川"},{"FANUC","发那科"},{"KUKA","库卡"},{"KAWASAKI","川崎"},

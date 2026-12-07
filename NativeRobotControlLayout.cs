@@ -6,14 +6,15 @@ using System.Windows.Threading;
 
 namespace MechMindExportTool {
 public partial class Tool {
- ComboBox controlProtocolPicker;
+ ComboBox controlProtocolPicker,controlTerminator;
+ FrameworkElement controlTerminatorFields;
  FrameworkElement controlOperationCard;
  Button controlDisconnect;
  TextBlock controlCatalogModel;
  static readonly string[][] RobotControlProtocols={
   new[]{"yaskawa_hses","安川 · 高速以太网"},new[]{"abb_rws","ABB · RWS 1.x"},
   new[]{"ur_dashboard","UR · Dashboard / SSH"},new[]{"denso_bcap","DENSO · RC8 b-CAP"},
-  new[]{"gateway","通用机器人控制服务"}
+  new[]{"rokae_xcore","珞石 · xCore TCP"},new[]{"gateway","通用机器人控制服务"}
  };
 
  void ShowRobotControl(){
@@ -29,8 +30,16 @@ public partial class Tool {
   connection.Children.Add(controlAddressPanel);
   BuildRobotAddressFields(controlAddressPanel);
   var connectActions=new WrapPanel();
-  controlConnect=SLButton("连接",()=>{try{ControlConnect();}catch(Exception error){controlMessage.Text=error.Message;}},true);
-  controlDisconnect=ControlButton("断开",()=>{ControlStop();controlMessage.Text="已断开。";});
+  controlConnect=SLButton("连接",()=>{
+   try{
+    standardConnectPending=standardConnectFromDialog;
+    ControlConnect();
+   }catch(Exception error){
+    controlMessage.Text=error.Message;
+    StandardControllerConnectFailed(error.Message);
+   }
+  },true);
+  controlDisconnect=ControlButton("断开",()=>{ControlStop();standardConnectPending=standardConnectFromDialog=false;controlMessage.Text="已断开。";});
   connectActions.Children.Add(controlConnect);
   connectActions.Children.Add(controlDisconnect);
   connectActions.Children.Add(SLButton("在哪里看 IP？",ShowRobotIpGuide));
@@ -86,7 +95,7 @@ public partial class Tool {
    if(controlConnected&&!controlBusy)ControlSend(new{action="state"});
    ControlButtons();
   };
-  dialog.Closed+=(s,e)=>{ControlStop();controlTimer.Stop();controlWindow=null;};
+  dialog.Closed+=(s,e)=>{ControlStop();standardConnectPending=standardConnectFromDialog=false;controlTimer.Stop();controlWindow=null;};
   StationControlProfile();
   ControlButtons();
   controlTimer.Start();
@@ -118,6 +127,13 @@ public partial class Tool {
   GzcNumericWheel.EnableInteger(controlPort,1,65535);
   profile.Children.Add(endpoints);
   controlIpFields=endpoints;
+  var framing=new StackPanel();
+  framing.Children.Add(SLText("终止符"));
+  controlTerminator=new ComboBox{ItemsSource=new[]{"CR","LF","CRLF"},SelectedIndex=0,
+   Width=128,HorizontalAlignment=HorizontalAlignment.Left,Margin=new Thickness(0,2,0,8)};
+  framing.Children.Add(controlTerminator);
+  profile.Children.Add(framing);
+  controlTerminatorFields=framing;
   var web=new StackPanel();controlUrlFields=web;profile.Children.Add(web);
   controlUrl=ControlField(web,"服务地址","","RobotControlUrl");
   var brand=new StackPanel();controlBrandFields=brand;profile.Children.Add(brand);
@@ -134,7 +150,7 @@ public partial class Tool {
   controlProtocolPicker.SelectionChanged+=(s,e)=>{
    var selected=controlProtocolPicker.SelectedItem as ComboBoxItem;
    if(selected==null)return;
-   controlAdapter=Convert.ToString(selected.Tag);
+   SetRobotControlProtocol(Convert.ToString(selected.Tag));
    ControlConnectionFields();
    ControlOverrideButtons();
   };
@@ -142,7 +158,8 @@ public partial class Tool {
  }
 
  void SelectRobotControlAdapter(string adapter){
-  controlAdapter=adapter;
+  SetRobotControlProtocol(adapter);
+  if(controlProtocolPicker==null)return;
   controlProtocolPicker.SelectedItem=controlProtocolPicker.Items.OfType<ComboBoxItem>()
    .FirstOrDefault(item=>Convert.ToString(item.Tag)==adapter);
   ControlConnectionFields();

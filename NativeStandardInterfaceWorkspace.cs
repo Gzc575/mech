@@ -12,7 +12,9 @@ namespace MechMindExportTool {
 public partial class Tool {
  ScrollViewer standardInterfacePage,stationControlPage;
  const string EstunProgramAdapter="estun_rcs2";
- Button stationWorkspaceNav,standardNext,standardVisionCycle;
+ Button stationWorkspaceNav,standardNext,standardVisionCycle,standardConnectionSettings,standardRokaeModules;
+ bool standardConnectPending,standardConnectFromDialog;
+ string standardConnectError="";
  ContentControl standardOnlineHost,standardEstunHost;
  ScrollViewer standardProgramDock;
  bool stationWorkspaceIsMain;
@@ -41,7 +43,7 @@ public partial class Tool {
   foreach(var info in RobotControlProtocols)
    standardTarget.Items.Add(new ComboBoxItem{Tag=info[0],Content=info[1]});
   standardTarget.Items.Add(new ComboBoxItem{Tag=EstunProgramAdapter,Content="埃斯顿 · RCS2"});
-  standardTarget.SelectedItem=FindStandardTarget(controlAdapter);
+  standardTarget.SelectedItem=FindStandardTarget(Json.Str(stationRobotProfile,"adapter",controlAdapter))??FindStandardTarget(controlAdapter);
   targets.Children.Add(standardTarget);
   targets.Children.Add(SizeStationAction(SLButton("型号库",()=>ShowRobotModelCatalog(true))));
   Button teachingExamples=null;
@@ -63,6 +65,10 @@ public partial class Tool {
   var programButtons=new StackPanel{Orientation=Orientation.Horizontal};
   standardVisionCycle=SizeStationAction(SLButton("到点拍照程序",ShowNativeVisionCycle));
   programButtons.Children.Add(standardVisionCycle);
+  standardConnectionSettings=SizeStationAction(SLButton("连接设置",()=>ShowStandardRobotConnection(StandardTargetAdapter())));
+  standardRokaeModules=SizeStationAction(SLButton("RL 程序",ToggleRokaeProgramWorkspace));
+  programButtons.Children.Add(standardConnectionSettings);
+  programButtons.Children.Add(standardRokaeModules);
   programButtons.Children.Add(standardNext);
   DockPanel.SetDock(programButtons,Dock.Right);
   programActions.Children.Add(programButtons);
@@ -87,6 +93,8 @@ public partial class Tool {
   standardEstunHost.IsVisibleChanged+=(s,e)=>UpdateStandardProgramWorkspace();
   body.Children.Add(workspace);
   standardTarget.SelectionChanged+=(s,e)=>{
+   standardConnectError="";
+   standardConnectFromDialog=false;
    bool estun=StandardTargetAdapter()==EstunProgramAdapter;
    if(estun)standardOnlineHost.Visibility=Visibility.Collapsed;
    else standardEstunHost.Visibility=Visibility.Collapsed;
@@ -322,18 +330,27 @@ public partial class Tool {
 
  void ToggleStandardProgramWorkspace(){
   var host=StandardTargetAdapter()==EstunProgramAdapter?standardEstunHost:standardOnlineHost;
-  if(host!=null&&host.Visibility==Visibility.Visible){
+  if(host!=null&&host.Visibility==Visibility.Visible&&(StandardTargetAdapter()!="rokae_xcore"||controlConnected)){
    host.Visibility=Visibility.Collapsed;
    UpdateStandardProgramWorkspace();
    return;
   }
   OpenStandardProgramOrConnection();
  }
+ void ToggleRokaeProgramWorkspace(){
+  if(standardOnlineHost.Visibility==Visibility.Visible)standardOnlineHost.Visibility=Visibility.Collapsed;
+  else ShowOnlineRobotProgram(standardOnlineHost);
+  UpdateStandardProgramWorkspace();
+ }
  void UpdateStandardProgramWorkspace(){
   if(standardProgramDock==null||standardNext==null)return;
   bool opened=standardOnlineHost.Visibility==Visibility.Visible||standardEstunHost.Visibility==Visibility.Visible;
   standardProgramDock.Visibility=opened?Visibility.Visible:Visibility.Collapsed;
-  standardNext.Content=opened?"收起程序工作区":StandardTargetAdapter()==EstunProgramAdapter?"配置程序连接":
+  string target=StandardTargetAdapter();
+  bool offlineRokae=target=="rokae_xcore"&&!controlConnected;
+  standardRokaeModules.Visibility=offlineRokae?Visibility.Visible:Visibility.Collapsed;
+  standardRokaeModules.Content=opened?"收起 RL 程序":"RL 程序";
+  standardNext.Content=opened&&!offlineRokae?"收起程序工作区":target==EstunProgramAdapter?"配置程序连接":
    controlConnected?"打开程序工作区":"连接控制器";
  }
  void OpenStandardProgramOrConnection(){
@@ -345,12 +362,65 @@ public partial class Tool {
    UpdateStandardProgramWorkspace();
    return;
   }
+  if(CanConnectStandardSavedRobot(target)){
+   bool wasVisible=controlWindow!=null&&controlWindow.IsVisible;
+   ShowRobotControl();
+   if(!wasVisible)controlWindow.Hide();
+   StationControlProfile();
+   standardConnectError="";
+   try{
+    standardConnectPending=true;
+    ControlConnect();
+   }catch(Exception error){
+    StandardControllerConnectFailed(error.GetBaseException().Message);
+   }
+   return;
+  }
+  ShowStandardRobotConnection(target);
+  standardConnectFromDialog=true;
+ }
+
+ void ShowStandardRobotConnection(string target){
   ShowRobotControl();
+  if(controlConnected||controlBusy)return;
   SelectRobotControlAdapter(target);
   if(target==standardModelAdapter){
    controlProfileName.Text=standardModelId;
    controlCatalogModel.Text=standardModelName;
   }
+ }
+
+ bool CanConnectStandardSavedRobot(string target){
+  if(!RobotControlProtocolInstalled(target)||RobotUsesWebEndpoint(target)||
+   Json.Str(stationRobotProfile,"adapter")!=target)return false;
+  string host=Json.Str(stationRobotProfile,"host");
+  var robot=Json.Value(stationInspection,"robot") as Dictionary<string,object>;
+  string stationHost=Json.Str(robot,"host");
+  string root=E<TextBox>("Solution").Text.Trim();
+  string savedRoot=Json.Str(stationRobotProfile,"solution_root");
+  double port=Json.Num(stationRobotProfile,"port",DefaultRobotPort(target));
+  bool sameStation=stationHost.Length>0?String.Equals(host,stationHost,StringComparison.OrdinalIgnoreCase):
+   String.Equals(root.TrimEnd('\\','/'),savedRoot.TrimEnd('\\','/'),StringComparison.OrdinalIgnoreCase);
+  return host.Length>0&&port>=1&&port<=65535&&Math.Truncate(port)==port&&sameStation;
+ }
+
+ void StandardControllerConnected(){
+  if(!standardConnectPending)return;
+  standardConnectPending=false;
+  if(standardConnectFromDialog&&controlWindow!=null&&controlAdapter!="gateway")controlWindow.Hide();
+  standardConnectFromDialog=false;
+  standardConnectError="";
+  window.Dispatcher.BeginInvoke(new Action(()=>{
+   if(controlConnected&&controlAdapter!="gateway"&&standardInterfacePage!=null&&standardInterfacePage.IsVisible)
+    OpenStandardProgramOrConnection();
+  }));
+ }
+
+ void StandardControllerConnectFailed(string message){
+  if(!standardConnectPending)return;
+  standardConnectPending=false;
+  standardConnectError=message;
+  RefreshStandardInterfaceConnection();
  }
 
  void UseStandardRobotModel(Dictionary<string,object> model,string adapter){
@@ -370,7 +440,7 @@ public partial class Tool {
   bool estun=target==EstunProgramAdapter;
   if(standardVisionCycle!=null)standardVisionCycle.Visibility=estun||target=="yaskawa_hses"?Visibility.Visible:Visibility.Collapsed;
   bool hasEditor=controlAdapter=="abb_rws"||controlAdapter=="yaskawa_hses"||
-   controlAdapter=="ur_dashboard"||controlAdapter=="denso_bcap";
+   controlAdapter=="ur_dashboard"||controlAdapter=="denso_bcap"||controlAdapter=="rokae_xcore";
   string state="未连接";
   if(controlConnected){
    string host="";
@@ -380,11 +450,19 @@ public partial class Tool {
    }else host=controlHost.Text.Trim();
    state="已连接"+(host.Length>0?" · "+host:"");
   }else if(controlBusy)state="正在连接…";
+  else if(standardConnectError.Length>0)state="连接失败 · "+standardConnectError;
+  else if(CanConnectStandardSavedRobot(target))
+   state="未连接 · "+Json.Str(stationRobotProfile,"host")+":"+Json.Num(stationRobotProfile,"port",DefaultRobotPort(target));
+  bool rokae=target=="rokae_xcore";
+  standardConnectionSettings.Visibility=!estun&&(controlConnected||CanConnectStandardSavedRobot(target))?
+   Visibility.Visible:Visibility.Collapsed;
+  standardConnectionSettings.IsEnabled=!controlBusy;
   PostStandardTeaching(new{kind="controller-connection",connected=controlConnected});
   standardController.Text=(target==standardModelAdapter?standardModelName+" · ":"")+state;
   UpdateStandardProgramWorkspace();
-  standardNext.IsEnabled=standardProgramDock.Visibility==Visibility.Visible||target.Length>0&&(controlConnected?hasEditor:!controlBusy);
+  standardNext.IsEnabled=target.Length>0&&(controlConnected?hasEditor:estun||!controlBusy);
   standardProgramStatus.Text=estun?"使用官方 SDK 加载、单步或运行柜内程序。执行能力由 SDK 和控制器模式决定。":
+   rokae?"珞石 xCore · 在线查看工程，本机编辑 RL 模块。":
    !controlConnected?"连接后读取柜内程序和可用的提交功能。":
    controlAdapter=="abb_rws"?"RAPID · 读取、编辑和编译，提交后核对任务正文。":
    controlAdapter=="yaskawa_hses"?"INFORM · 读取、编辑和上传 JBI，加载后核对正文。":
@@ -621,9 +699,37 @@ public partial class Tool {
    throw new InvalidOperationException("切换标准接口时侧栏位置或标题未正确更新。");
   ShowRobotControl();
   try{
-   if(controlProtocolPicker.Items.Count!=5||controlOperationCard.Visibility!=Visibility.Collapsed||controlDisconnect.IsEnabled)
+   if(controlProtocolPicker.Items.Count!=RobotControlProtocols.Length||
+    controlOperationCard.Visibility!=Visibility.Collapsed||controlDisconnect.IsEnabled)
     throw new InvalidOperationException("机器人控制页未连接状态未通过核验。");
-  }finally{controlWindow.Close();}
+   SelectRobotControlAdapter("rokae_xcore");
+   if(controlPort.Text.Length!=0||controlTerminatorFields.Visibility!=Visibility.Visible||
+    controlAuthFields.Visibility!=Visibility.Collapsed)
+    throw new InvalidOperationException("珞石连接字段未按协议切换。");
+   standardTarget.SelectedItem=FindStandardTarget("rokae_xcore");
+   ToggleRokaeProgramWorkspace();
+   if(standardOnlineHost.Content==null||standardOnlineHost.Visibility!=Visibility.Visible||
+    Convert.ToString(standardNext.Content)!="连接控制器"||
+    Convert.ToString(standardRokaeModules.Content)!="收起 RL 程序")
+    throw new InvalidOperationException("珞石离线程序区不可用。");
+   ToggleRokaeProgramWorkspace();
+   if(FindOnlineProgramText("MOVJ Home\nMOVJ Pick","movj",0,4,false)!=10||
+    FindOnlineProgramText("MOVJ Home\nMOVJ Pick","movj",10,4,true)!=0)
+    throw new InvalidOperationException("程序编辑器查找未通过核验。");
+   string trial=Path.Combine(settingsFolder,"rokae-editor-validation");
+   Directory.CreateDirectory(trial);
+   var source=Path.Combine(trial,"main.mod");
+   File.WriteAllText(source,"original");
+   File.WriteAllText(Path.Combine(trial,"main_point.json"),"{}");
+   string copy=SaveRokaeProgramCopy(source,trial,"edited");
+   string next=SaveRokaeProgramCopy(source,trial,"edited again");
+   if(File.ReadAllText(source)!="original"||File.ReadAllText(copy)!="edited"||copy==next||
+    !File.Exists(Path.Combine(Path.GetDirectoryName(copy),"main_point.json")))
+    throw new InvalidOperationException("珞石 RL 草稿另存未通过核验。");
+  }finally{
+   controlWindow.Close();
+   standardTarget.SelectedItem=FindStandardTarget("yaskawa_hses");
+  }
  }
 }
 }

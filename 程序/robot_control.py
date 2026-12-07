@@ -10,6 +10,7 @@ from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 import yaskawa_override
 from denso_program_online import DensoRc8
+from rokae_xcore import RokaeXCore
 from ur_program_online import UrDashboard
 
 OPS=('servo','manual_speed','auto_override')
@@ -201,8 +202,13 @@ def connect_denso(p):
  if port!=int(port):raise ValueError('TCP 端口须为整数。')
  return DensoRc8((host(p.get('host','')),int(port)))
 
+def connect_rokae(p):
+ port=p.get('port')
+ if type(port) is not int or not 1<=port<=65535:raise ValueError('填写珞石外部通信的 TCP 端口（1～65535）。')
+ return RokaeXCore((host(p.get('host','')),port),p.get('terminator','CR'))
+
 ADAPTERS={'yaskawa_hses':YaskawaHses,'abb_rws':AbbRws,'ur_dashboard':connect_ur,
-          'denso_bcap':connect_denso,'gateway':Gateway}
+          'denso_bcap':connect_denso,'rokae_xcore':connect_rokae,'gateway':Gateway}
 class Controller:
  def __init__(self):self.adapter=None;self.last=None;self.sample_at=0;self.armed_until=0;self.idle_seconds=10;self.session=''
  def disconnect(self):
@@ -226,6 +232,7 @@ class Controller:
    return dict(state,session=self.session,sampled_at=time.time(),unlocked=self.armed_until>time.monotonic(),unlock_remaining=max(0,self.armed_until-time.monotonic()))
   except Exception:self.disconnect();raise
  def arm(self,seconds=10):
+  if isinstance(self.adapter,RokaeXCore):raise ValueError('珞石连接为只读。')
   seconds=number(seconds,1,float('inf'));self.poll();self.idle_seconds=seconds;self.armed_until=time.monotonic()+seconds;return self.poll()
  def verify_override(self,session):
   self.armed_until=0

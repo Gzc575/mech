@@ -20,6 +20,7 @@ from xml.etree.ElementTree import ParseError, parse
 
 from robot_program_upload import abb_identity, fields, one_text
 from denso_program_online import DensoProgram, DensoRc8
+from rokae_xcore import RokaeXCore
 from ur_program_online import UrScriptProgram, UrDashboard
 from yaskawa_program_files import FileTransfer, JOB_NAME, active_job, checked_name, select_job
 from native_vision_cycle import integer, read_pulse_text, yaskawa_job
@@ -610,6 +611,10 @@ def online_program(controller, command):
         raise ValueError('控制器连接已变化，请重新读取。')
     transport = controller.adapter
     action = command['action']
+    if isinstance(transport, RokaeXCore):
+        if action == 'program_online_tasks':
+            return transport.projects()
+        raise ValueError('珞石连接只能读取工程列表。请打开本机 RL 模块编辑。')
     if action == 'program_online_pose':
         if not isinstance(transport, (UrDashboard, DensoRc8)):
             raise ValueError('该控制器尚未接入独立的实机位姿读取。')

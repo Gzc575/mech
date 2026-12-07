@@ -45,6 +45,8 @@ public partial class Tool {
   DateTime lastExecutionTime=DateTime.MinValue;
   bool pending=false,updating=false,newDraft=false,canCreateOnline=false;
   bool testDraft=false;
+  string rokaeDraftPath="";
+  Func<bool> rokae=()=> (controlConnected?controlAdapter:StandardTargetAdapter())=="rokae_xcore";
   bool testFromTeaching=false;
   int testSlot=0;
   string testSession="";
@@ -54,7 +56,7 @@ public partial class Tool {
   testStatus.TextWrapping=TextWrapping.Wrap;
   Button sampleA=null,sampleB=null,generateTest=null;
   var controls=new List<Button>();
-  Button submit=null,preview=null,save=null,create=null,deploy=null,openSource=null;
+  Button submit=null,preview=null,save=null,create=null,deploy=null,openSource=null,list=null,read=null;
   Button executeOnce=null,executeStep=null,executeStop=null,executionArm=null,releaseHold=null;
   string lastTeachingState="";
   Button capturePoint=null,applyVisual=null,readVisual=null,addRapidPoint=null,buildRound=null;
@@ -72,34 +74,47 @@ public partial class Tool {
     Array.Clear(testPoints,0,testPoints.Length);
     if(!pending)testStatus.Text="分别在两个位置停稳后采样。";
    }
-   bool testAvailable=controlConnected&&deployment=="job"&&listedSession==controlSession;
+   bool testAvailable=!rokae()&&rokaeDraftPath.Length==0&&controlConnected&&deployment=="job"&&listedSession==controlSession;
    testPanel.Visibility=testAvailable?Visibility.Visible:Visibility.Collapsed;
    if(sampleA!=null)sampleA.IsEnabled=sampleB.IsEnabled=testAvailable&&!pending&&!controlBusy;
    if(generateTest!=null)generateTest.IsEnabled=testAvailable&&!pending&&!controlBusy&&testPoints.All(value=>value!=null);
    foreach(var button in controls)button.IsEnabled=!pending;
    task.IsEnabled=module.IsEnabled=editor.IsEnabled=!pending;
+   bool projectOnly=rokae(),localRokae=rokaeDraftPath.Length>0;
+   if(projectOnly&&(!controlConnected||listedSession!=controlSession))active.Text="";
+   if(list!=null){
+    list.Content=projectOnly?"刷新工程列表":"刷新程序列表";
+    list.IsEnabled=!pending&&controlConnected;
+    list.Visibility=projectOnly&&!controlConnected?Visibility.Collapsed:Visibility.Visible;
+   }
+   task.Visibility=module.Visibility=projectOnly?Visibility.Collapsed:Visibility.Visible;
+   if(read!=null){read.Visibility=projectOnly?Visibility.Collapsed:Visibility.Visible;read.IsEnabled=!pending&&controlConnected&&module.SelectedItem!=null;}
+   if(create!=null)create.Visibility=projectOnly?Visibility.Collapsed:Visibility.Visible;
+   if(preview!=null)preview.Visibility=projectOnly||localRokae?Visibility.Collapsed:Visibility.Visible;
+   if(submit!=null)submit.Visibility=projectOnly||localRokae?Visibility.Collapsed:Visibility.Visible;
    bool draft=revision.Length>0&&!editor.IsReadOnly&&editor.Text!=original&&readSession==controlSession;
-   if(preview!=null)preview.IsEnabled=!pending&&draft;
-   if(submit!=null)submit.IsEnabled=!pending&&readSession==controlSession&&
+   if(preview!=null)preview.IsEnabled=!projectOnly&&!localRokae&&!pending&&draft;
+   if(submit!=null)submit.IsEnabled=!projectOnly&&!localRokae&&!pending&&readSession==controlSession&&
     (newDraft?canCreateOnline&&controlConnected&&editor.Text.Trim().Length>0:draft&&reviewed==editor.Text);
    if(submit!=null)submit.Content=newDraft?"新建到控制柜":"写回程序";
    if(save!=null)save.IsEnabled=!pending&&(newDraft||revision.Length>0);
-   if(create!=null)create.IsEnabled=!pending&&task.SelectedItem!=null;
+   if(create!=null)create.IsEnabled=!projectOnly&&!pending&&controlConnected&&task.SelectedItem!=null;
    if(openSource!=null){
-    openSource.Visibility=deployment.Length>0?Visibility.Visible:Visibility.Collapsed;
-    openSource.IsEnabled=!pending&&controlConnected&&task.SelectedItem!=null;
+    openSource.Content=projectOnly?"打开 RL 模块":"打开源程序";
+    openSource.Visibility=projectOnly||(controlConnected&&deployment.Length>0)?Visibility.Visible:Visibility.Collapsed;
+    openSource.IsEnabled=!pending&&(projectOnly||controlConnected&&task.SelectedItem!=null);
    }
    if(deploy!=null){
-    deploy.Visibility=deployment.Length>0?Visibility.Visible:Visibility.Collapsed;
+    deploy.Visibility=!projectOnly&&!localRokae&&controlConnected&&deployment.Length>0?Visibility.Visible:Visibility.Collapsed;
     deploy.Content=deployment=="job"?"上传、加载并核验":"编译、传输并核验";
-    deploy.IsEnabled=!pending&&controlConnected&&readSession==controlSession&&editor.Text.Trim().Length>0&&
+    deploy.IsEnabled=!projectOnly&&!localRokae&&!pending&&controlConnected&&readSession==controlSession&&editor.Text.Trim().Length>0&&
      (draft||newDraft&&(deployment=="compile"||cycleRevision.Length>0||testDraft));
    }
-   cyclePanel.Visibility=deployment=="job"?Visibility.Visible:Visibility.Collapsed;
+   cyclePanel.Visibility=!projectOnly&&!localRokae&&controlConnected&&deployment=="job"?Visibility.Visible:Visibility.Collapsed;
    if(generateYaskawa!=null)generateYaskawa.IsEnabled=!pending&&deployment=="job"&&controlConnected&&
     readSession==controlSession&&revision.Length>0&&editor.Text==original;
    if(executeOnce!=null){
-    bool supported=deployment=="compile"||deployment=="job";
+    bool supported=!projectOnly&&!localRokae&&controlConnected&&(deployment=="compile"||deployment=="job");
     executionPanel.Visibility=supported?Visibility.Visible:Visibility.Collapsed;
     var pointer=Json.Value(execution,"progpointer") as Dictionary<string,object>;
     bool same=controlConnected&&revision.Length>0&&readSession==controlSession&&
@@ -118,9 +133,9 @@ public partial class Tool {
      (DateTime.UtcNow-lastExecutionTime).TotalSeconds<4;
    }
    if(capturePoint!=null){
-    bool current=!pending&&controlConnected&&readSession==controlSession&&revision.Length>0&&!editor.IsReadOnly;
+    bool current=!projectOnly&&!localRokae&&!pending&&controlConnected&&readSession==controlSession&&revision.Length>0&&!editor.IsReadOnly;
     bool stopped=Json.Str(execution,"execution")=="stopped"&&!Json.Bool(execution,"alarm");
-    bool rapidDraft=!pending&&controlConnected&&readSession==controlSession&&deployment=="compile"&&!editor.IsReadOnly;
+    bool rapidDraft=!projectOnly&&!localRokae&&!pending&&controlConnected&&readSession==controlSession&&deployment=="compile"&&!editor.IsReadOnly;
     capturePoint.IsEnabled=current&&stopped&&(deployment=="compile"||deployment=="job");
     pointTarget.IsEnabled=current||rapidDraft;
     readVisual.IsEnabled=rapidDraft&&stopped;
@@ -146,13 +161,13 @@ public partial class Tool {
    try{ControlSend(command);pending=true;status.Text=message;}catch(Exception error){status.Text=error.Message;}
    refresh();
   };
-  var list=SLButton("刷新程序列表",()=>{
-   if(!canDiscard())return;
-   send(new{action="program_online_tasks",session=controlSession},"正在读取控制器任务…");
+  list=SLButton("刷新程序列表",()=>{
+   if(!rokae()&&!canDiscard())return;
+   send(new{action="program_online_tasks",session=controlSession},rokae()?"正在读取珞石工程…":"正在读取控制器任务…");
   });
   controls.Add(list);target.Children.Add(list);
   target.Children.Add(task);target.Children.Add(module);
-  var read=SLButton("读取并编辑",()=>{
+  read=SLButton("读取并编辑",()=>{
    if(task.SelectedItem==null||module.SelectedItem==null){status.Text="请选择程序对象。";return;}
    if(!canDiscard())return;
    send(new{action="program_online_read",session=controlSession,task=task.SelectedItem.ToString(),
@@ -163,6 +178,7 @@ public partial class Tool {
    if(task.SelectedItem==null||!canDiscard())return;
    string filename=PromptOnlineProgramName();
    if(filename==null)return;
+   rokaeDraftPath="";
    newDraft=true;
    testDraft=false;
    cycleSource=cycleRevision="";
@@ -180,13 +196,26 @@ public partial class Tool {
   });
   target.Children.Add(create);
   openSource=SLButton("打开源程序",()=>{
-   if(task.SelectedItem==null||!canDiscard())return;
+   bool localRokae=rokae();
+   if((!localRokae&&task.SelectedItem==null)||!canDiscard())return;
    bool rapid=deployment=="compile";
-   var picker=new Microsoft.Win32.OpenFileDialog{Filter=rapid?"RAPID 模块 (*.mod)|*.mod":"INFORM 作业 (*.JBI)|*.JBI",CheckFileExists=true};
+   var picker=new Microsoft.Win32.OpenFileDialog{Filter=localRokae?"珞石 RL 模块 (*.mod)|*.mod":rapid?"RAPID 模块 (*.mod)|*.mod":"INFORM 作业 (*.JBI)|*.JBI",CheckFileExists=true};
    if(picker.ShowDialog(owner())!=true)return;
    try{
     if(new FileInfo(picker.FileName).Length>1024*1024)throw new InvalidOperationException("源程序超过 1 MiB。");
     string content=File.ReadAllText(picker.FileName,new UTF8Encoding(false,true));
+    if(localRokae){
+     rokaeDraftPath=Path.GetFullPath(picker.FileName);
+     loadedTask=readSession=revision="";
+     loadedModule=Path.GetFileName(rokaeDraftPath);
+     original=savedDraft=content;
+     newDraft=true;
+     editor.IsReadOnly=false;
+     editor.Text=content;
+     status.Text=loadedModule+" · RL 草稿";
+     refresh();
+     return;
+    }
     string pattern=rapid?@"^\s*MODULE\s+([A-Za-z][A-Za-z0-9_]{0,31})\b":@"^//NAME[ \t]+([A-Z0-9_+-]{1,32})[ \t]*\r?$";
     var match=Regex.Match(content,pattern,RegexOptions.Multiline|(rapid?RegexOptions.IgnoreCase:RegexOptions.None));
     if(!match.Success)throw new InvalidOperationException("无法从源程序确定模块或作业名。");
@@ -203,6 +232,7 @@ public partial class Tool {
      readSession=controlSession;
      original=revision="";
     }
+    rokaeDraftPath="";
     savedDraft=content;
     editor.IsReadOnly=false;
     editor.Text=content;
@@ -455,6 +485,7 @@ public partial class Tool {
   foreach(var button in new[]{sampleA,sampleB,generateTest})testActions.Children.Add(button);
   testFields.Children.Add(testActions);testFields.Children.Add(testStatus);
   testPanel.Content=testFields;panel.Children.Add(testPanel);
+  InstallOnlineProgramNavigation(panel,editor,()=>save);
   panel.Children.Add(editor);
   var actions=new WrapPanel();
   preview=SLButton("查看改动",()=>send(new{action="program_online_preview",session=controlSession,
@@ -499,6 +530,16 @@ public partial class Tool {
   },true);
   actions.Children.Add(deploy);
   save=SLButton("另存本机",()=>{
+   if(rokaeDraftPath.Length>0){
+    string destination=PickFolder("选择 RL 草稿保存位置",Path.GetDirectoryName(rokaeDraftPath));
+    if(destination==null)return;
+    try{
+     string copy=SaveRokaeProgramCopy(rokaeDraftPath,destination,editor.Text);
+     savedDraft=editor.Text;
+     status.Text="RL 草稿已保存 · "+copy;
+    }catch(Exception error){status.Text=error.GetBaseException().Message;}
+    return;
+   }
    string extension=Path.GetExtension(loadedModule);
    if(extension.Length==0)extension=".mod";
    var picker=new Microsoft.Win32.SaveFileDialog{FileName=Path.GetFileNameWithoutExtension(loadedModule),
@@ -515,6 +556,9 @@ public partial class Tool {
   });
   actions.Children.Add(save);
   panel.Children.Add(actions);panel.Children.Add(diff);
+  diff.TextChanged+=(s,e)=>{diff.Visibility=diff.Text.Length>0?Visibility.Visible:Visibility.Collapsed;};
+  diff.Visibility=Visibility.Collapsed;
+  module.SelectionChanged+=(s,e)=>{if(!updating)refresh();};
   task.SelectionChanged+=(s,e)=>{
    module.Items.Clear();
    if(!updating&&task.SelectedItem!=null)
@@ -553,6 +597,7 @@ public partial class Tool {
      ControlSend(new{action="program_online_pose",session=controlSession});
     return;
    }
+   if(rokae())return;
    if(!controlConnected&&lastExecutionSample.Length>0){
     executionStatus.Text="连接已断开 · 最后读回 "+lastExecutionSample;
     if(!traceGap&&inline!=null)StandardTeachingActual(readSession+"|"+loadedTask+"|"+loadedModule,null,true);
@@ -687,6 +732,17 @@ public partial class Tool {
     reviewed=null;status.Text=Json.Str(data,"message");refresh();return;
    }
    var result=Json.Value(data,"program") as Dictionary<string,object>;
+   if(action=="program_online_tasks"&&rokae()){
+    listedSession=controlSession;
+    deployment="";
+    string current=Json.Str(result,"active_project");
+    var projects=((IEnumerable)Json.Value(result,"tasks")).Cast<object>().Select(Convert.ToString).ToArray();
+    active.Text=(current.Length>0?"当前 RL 工程 · "+current:"当前没有加载 RL 工程")+
+      (projects.Length>0?"\n柜内工程 · "+String.Join("、",projects):"");
+    if(rokaeDraftPath.Length==0)status.Text="工程列表已读取 · 打开 RobotAssist 导出的 RL 模块开始编辑";
+    refresh();
+    return;
+   }
    if(action=="program_online_generate_cycle"){
     testDraft=false;
     cycleSource=Json.Str(result,"source_module");cycleRevision=Json.Str(result,"source_revision");
@@ -709,6 +765,7 @@ public partial class Tool {
     activeModule=Json.Str(result,"active_module");
     status.Text=Json.Str(result,"identity")+" · 请选择任务";
     updating=true;
+    rokaeDraftPath="";
     task.Items.Clear();module.Items.Clear();editor.Clear();editor.IsReadOnly=true;newDraft=false;original=savedDraft=revision="";
     foreach(object item in (IEnumerable)Json.Value(result,"tasks"))task.Items.Add(item);
     updating=false;
@@ -719,6 +776,7 @@ public partial class Tool {
     var current=module.Items.OfType<string>().FirstOrDefault(name=>name.Equals(activeModule,StringComparison.OrdinalIgnoreCase));
     if(current!=null||module.Items.Count==1){
      module.SelectedItem=current??module.Items[0];
+     refresh();
      read.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
     }
    }else if(action=="program_online_preview"){
@@ -798,7 +856,8 @@ public partial class Tool {
    UpdateStandardProgramWorkspace();
    refreshInlineProgram=makeVisible=>{
     if(makeVisible){inline.Visibility=Visibility.Visible;UpdateStandardProgramWorkspace();}
-    if(!pending&&controlConnected&&(makeVisible?readSession:listedSession)!=controlSession)
+    refresh();
+    if(!pending&&controlConnected&&(rokae()||!makeVisible?listedSession:readSession)!=controlSession)
      list.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
    };
   }else{
@@ -808,6 +867,7 @@ public partial class Tool {
    onlineProgramWindow.Closed+=(s,e)=>{executionTimer.Stop();onlineProgramEvent=null;onlineProgramWindow=null;};
    onlineProgramWindow.Show();
   }
+  if(rokae()&&!controlConnected)status.Text="打开 RobotAssist 导出的 RL 模块开始编辑。";
   refresh();
   executionTimer.Start();
   if(controlConnected)list.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));

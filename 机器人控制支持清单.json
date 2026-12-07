@@ -19,6 +19,15 @@
     "note": "自动倍率仅 AUTO 模式；需控制器开放 RWS 和相应账号权限；其他 RWS 版本不能直接视为已适配。"
   },
   {
+    "adapter": "rokae_xcore",
+    "name": "珞石 xCore 外部通信",
+    "servo": false,
+    "manual_speed": false,
+    "auto_override": false,
+    "hardware_verified": false,
+    "note": "TCP 读回运行、伺服和故障状态以及 RL 工程；打开 RobotAssist 导出的模块进行本机编辑。"
+  },
+  {
     "adapter": "gateway",
     "name": "通用机器人控制服务 v1",
     "servo": "由对应品牌驱动声明",
