@@ -19,22 +19,28 @@ public partial class Tool {
         var action=E<Button>("ExportStepGroup");
         try{
             RequireApplicationAccess();
-            string source=PickFile("Viz / Vision 工程 (*.viz;*.vis)|*.viz;*.vis");
-            if(source==null)return;
+            string solution=StationIoRoot;
+            if(solution.Length==0||!File.Exists(Path.Combine(solution,".msoln")))
+                solution=PickFolder("选择工作站方案目录",solution);
+            if(solution==null)return;
             action.IsEnabled=false;
-            string command="-I -X utf8 -B "+Quote(Path.Combine(home,"程序","project_procedure_export.py"))+
-                " "+Quote(source);
-            var report=await SceneProcess(ExportPython(),command);
+            string reader="-I -X utf8 -B "+Quote(Path.Combine(home,"程序","project_procedure_export.py"));
+            var inventory=await SceneProcess(ExportPython(),reader+" --projects "+Quote(solution));
+            var projects=Json.Rows(Json.Value(inventory,"projects"));
+            string source=Json.Str(projects[0],"path");
+            var report=await SceneProcess(ExportPython(),reader+" "+Quote(source));
             var group=Json.Value(report,"group") as Dictionary<string,object>;
             if(group==null)throw new InvalidOperationException("未找到可预览的工程流程。");
-            projectFlowWindow=CreateProjectFlowWindow(source,command,Json.Str(report,"kind")=="viz",group);
+            projectFlowWindow=CreateProjectFlowWindow(source,reader,Json.Str(report,"kind")=="viz",group,projects);
             projectFlowWindow.Closed+=(s,e)=>projectFlowWindow=null;
             projectFlowWindow.Show();
         }catch(Exception error){MessageBox.Show(window,error.GetBaseException().Message,"工程流程");}
         finally{action.IsEnabled=true;}
     }
 
-    Window CreateProjectFlowWindow(string source,string command,bool viz,Dictionary<string,object> root){
+    Window CreateProjectFlowWindow(string source,string reader,bool viz,Dictionary<string,object> root,
+        List<Dictionary<string,object>> projects){
+        string command=reader+" "+Quote(source);
         var panel=new DockPanel{Margin=new Thickness(14)};
         var header=new DockPanel{Margin=new Thickness(0,0,0,8)};
         DockPanel.SetDock(header,Dock.Top);
@@ -42,6 +48,12 @@ public partial class Tool {
         var actions=new WrapPanel();
         DockPanel.SetDock(actions,Dock.Right);
         header.Children.Add(actions);
+        var projectSelector=new ComboBox{MinWidth=185,MaxWidth=310,Margin=new Thickness(0,0,7,0),
+            VerticalAlignment=VerticalAlignment.Center,Visibility=projects.Count>1?Visibility.Visible:Visibility.Collapsed};
+        foreach(var project in projects)
+            projectSelector.Items.Add((Json.Str(project,"kind")=="viz"?"Viz":"Vision")+" · "+Json.Str(project,"name"));
+        projectSelector.SelectedIndex=0;
+        actions.Children.Add(projectSelector);
         var title=SLText("",true);
         title.TextWrapping=TextWrapping.Wrap;
         header.Children.Add(title);
@@ -65,7 +77,7 @@ public partial class Tool {
         var flowCard=new Border{CornerRadius=new CornerRadius(13),ClipToBounds=true,
             Background=new SolidColorBrush(Color.FromArgb(105,223,237,251)),Margin=new Thickness(0,0,8,0)};
         layout.Children.Add(flowCard);
-        var canvas=new Canvas();
+        var canvas=new Canvas{Background=Brushes.Transparent};
         var scale=new ScaleTransform(1,1);
         canvas.LayoutTransform=scale;
         var scroll=new ScrollViewer{Content=canvas,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,
@@ -93,20 +105,27 @@ public partial class Tool {
         var trail=new List<Dictionary<string,object>>{root};
         var selected=new HashSet<string>();
         var buttons=new Dictionary<string,Button>();
+        var stepsById=new Dictionary<string,Dictionary<string,object>>();
+        var positions=new Dictionary<string,Rect>();
+        var marquee=new Rectangle{Stroke=Brushes.DodgerBlue,StrokeThickness=1,
+            Fill=new SolidColorBrush(Color.FromArgb(45,48,143,246)),Visibility=Visibility.Collapsed,IsHitTestVisible=false};
         string name=Path.GetFileNameWithoutExtension(source);
         string childKey=viz?"tasks":"steps";
         bool busy=false;
         Window view=null;
-        Button back=null,enter=null,copy=null,save=null;
+        Button back=null,copy=null,save=null;
         Dictionary<string,object> focus=null;
         Action update=()=>{
             back.IsEnabled=!busy&&trail.Count>1;
-            enter.IsEnabled=!busy&&Json.Value(focus,childKey)!=null;
+            projectSelector.IsEnabled=!busy;
             var caption=selected.Count==0?"整个组合":selected.Count==1?"所选步骤":"所选 "+selected.Count+" 步";
             copy.Content="复制"+caption;
-            copy.IsEnabled=save.IsEnabled=!busy&&(viz||selected.Count==0||Json.Value(focus,childKey)!=null);
-            foreach(var item in buttons)
-                item.Value.Opacity=selected.Count==0||selected.Contains(item.Key)?1:.59;
+            copy.IsEnabled=save.IsEnabled=!busy;
+            foreach(var item in buttons){
+                bool active=selected.Contains(item.Key);
+                item.Value.BorderBrush=active?Brushes.DodgerBlue:GzcTheme.Map("BorderBrush",Brushes.SlateGray);
+                item.Value.BorderThickness=new Thickness(active?2:1);
+            }
             selection.Text=focus==null?"步骤参数":ProjectStepName(focus);
             var visible=new Dictionary<string,string>{
                 {"taskID","步骤编号"},{"motion_type","运动方式值"},{"waitMovePrecisely","等待运动精确到达"},
@@ -119,13 +138,12 @@ public partial class Tool {
         };
         Action render=null;
         render=()=>{
-            selected.Clear();buttons.Clear();canvas.Children.Clear();focus=null;
+            selected.Clear();buttons.Clear();stepsById.Clear();positions.Clear();canvas.Children.Clear();focus=null;
             var current=trail.Last();
             title.Text=String.Join(" / ",new[]{name}.Concat(trail.Skip(1).Select(ProjectStepName)));
             var nodes=Json.Rows(Json.Value(current,childKey));
             var entry=Json.Value(current,"entry") as Dictionary<string,object>;
             if(entry!=null)nodes.Insert(0,entry);
-            var positions=new Dictionary<string,Rect>();
             var raw=nodes.Select((node,i)=>{
                 var xy=(Json.Value(node,"scene_pos") as System.Collections.IEnumerable);
                 var values=xy==null?new object[0]:xy.Cast<object>().ToArray();
@@ -179,23 +197,75 @@ public partial class Tool {
                 string id=Json.Str(step,"guid");
                 var bounds=positions[id];
                 var label=ProjectStepName(step);
+                bool nested=Json.Value(step,childKey)!=null;
+                if(!ReferenceEquals(step,entry))stepsById.Add(id,step);
                 var caption=new TextBlock{Text=label,TextTrimming=TextTrimming.CharacterEllipsis};
+                var row=new DockPanel{LastChildFill=true};
+                var icon=ProjectStepIcon(Json.Str(step,"type"),nested);
+                DockPanel.SetDock(icon,Dock.Left);
+                row.Children.Add(icon);
+                if(nested){
+                    var disclosure=new TextBlock{Text="›",Margin=new Thickness(5,0,0,0),VerticalAlignment=VerticalAlignment.Center};
+                    DockPanel.SetDock(disclosure,Dock.Right);
+                    row.Children.Add(disclosure);
+                }
+                row.Children.Add(caption);
                 var button=SLButton(label,()=>{
+                    if(busy)return;
                     if(ReferenceEquals(step,entry)){selected.Clear();focus=null;update();return;}
-                    if(!viz||(Keyboard.Modifiers&ModifierKeys.Control)==0)selected.Clear();
+                    if(nested&&(Keyboard.Modifiers&ModifierKeys.Control)==0){
+                        trail.Add(step);render();return;
+                    }
+                    if((Keyboard.Modifiers&ModifierKeys.Control)==0)selected.Clear();
                     if(!selected.Add(id))selected.Remove(id);
-                    focus=selected.Count>0?step:null;
+                    focus=selected.Count==1?stepsById[selected.First()]:null;
                     update();
                 });
-                button.Content=caption;
-                button.ToolTip=label+" · "+Json.Str(step,"type");
+                button.Content=row;
+                System.Windows.Automation.AutomationProperties.SetName(button,label);
+                button.ToolTip=nested?label+" · 单击进入，Ctrl+单击选中":label+" · "+Json.Str(step,"type");
                 button.Width=bounds.Width;button.Height=bounds.Height;button.Margin=new Thickness(0);
+                button.HorizontalContentAlignment=HorizontalAlignment.Stretch;
                 Canvas.SetLeft(button,bounds.X);Canvas.SetTop(button,bounds.Y);
                 canvas.Children.Add(button);
                 buttons[id]=button;
             }
+            canvas.Children.Add(marquee);
             scroll.ScrollToTop();scroll.ScrollToLeftEnd();update();
         };
+
+        Point dragStart=new Point();
+        bool dragging=false;
+        var kept=new HashSet<string>();
+        canvas.MouseLeftButtonDown+=(s,e)=>{
+            if(busy||!ReferenceEquals(e.OriginalSource,canvas)||!canvas.CaptureMouse())return;
+            dragging=true;dragStart=e.GetPosition(canvas);
+            kept.Clear();
+            if((Keyboard.Modifiers&ModifierKeys.Control)!=0)kept.UnionWith(selected);
+            selected.Clear();selected.UnionWith(kept);focus=null;update();
+            e.Handled=true;
+        };
+        Action<Point> selectArea=point=>{
+            var area=new Rect(dragStart,point);
+            marquee.Visibility=Visibility.Visible;
+            Canvas.SetLeft(marquee,area.X);Canvas.SetTop(marquee,area.Y);
+            marquee.Width=area.Width;marquee.Height=area.Height;
+            selected.Clear();selected.UnionWith(kept);
+            if(area.Width>=SystemParameters.MinimumHorizontalDragDistance||area.Height>=SystemParameters.MinimumVerticalDragDistance)
+                selected.UnionWith(ProjectFlowHits(area,positions,stepsById.Keys));
+            focus=selected.Count==1?stepsById[selected.First()]:null;
+            update();
+        };
+        canvas.MouseMove+=(s,e)=>{if(dragging)selectArea(e.GetPosition(canvas));};
+        canvas.MouseLeftButtonUp+=(s,e)=>{
+            if(!dragging)return;
+            selectArea(e.GetPosition(canvas));
+            dragging=false;
+            canvas.ReleaseMouseCapture();
+            marquee.Visibility=Visibility.Collapsed;
+            e.Handled=true;
+        };
+        canvas.LostMouseCapture+=(s,e)=>{dragging=false;marquee.Visibility=Visibility.Collapsed;};
 
         Func<bool,Task> output=async clipboard=>{
             if(busy)return;
@@ -216,10 +286,6 @@ public partial class Tool {
             try{
                 var route=trail.Skip(1).Select(g=>" --route "+Quote(Json.Str(g,"guid")));
                 var picks=selected.Select(id=>" --select "+Quote(id));
-                if(!viz&&selected.Count==1&&Json.Value(focus,childKey)!=null){
-                    route=route.Concat(new[]{" --route "+Quote(Json.Str(focus,"guid"))});
-                    picks=new string[0];
-                }
                 var report=await SceneProcess(ExportPython(),command+" "+Quote(target)+String.Concat(route)+String.Concat(picks));
                 if(clipboard){
                     var data=new DataObject();
@@ -241,10 +307,31 @@ public partial class Tool {
         };
 
         back=SLButton("上一级",()=>{trail.RemoveAt(trail.Count-1);render();});
-        enter=SLButton("打开组合",()=>{if(focus!=null&&Json.Value(focus,childKey)!=null){trail.Add(focus);render();}});
         copy=SLButton("复制整个组合",async()=>await output(true),true);
         save=SLButton("导出 JSON",async()=>await output(false));
-        foreach(var button in new[]{back,enter,copy,save})actions.Children.Add(button);
+        foreach(var button in new[]{back,copy,save})actions.Children.Add(button);
+        int activeProject=0;
+        projectSelector.SelectionChanged+=async(s,e)=>{
+            int index=projectSelector.SelectedIndex;
+            if(busy||index<0||index==activeProject)return;
+            busy=true;update();
+            try{
+                string next=Json.Str(projects[index],"path");
+                string nextCommand=reader+" "+Quote(next);
+                var document=await SceneProcess(ExportPython(),nextCommand);
+                var nextGroup=Json.Value(document,"group") as Dictionary<string,object>;
+                if(nextGroup==null)throw new InvalidOperationException("未找到可预览的工程流程。");
+                activeProject=index;source=next;command=nextCommand;
+                viz=Json.Str(document,"kind")=="viz";childKey=viz?"tasks":"steps";
+                name=Path.GetFileNameWithoutExtension(source);
+                trail.Clear();trail.Add(nextGroup);
+                status.Text="";footer.Visibility=Visibility.Collapsed;
+                render();
+            }catch(Exception error){
+                status.Text=error.GetBaseException().Message;
+                projectSelector.SelectedIndex=activeProject;
+            }finally{busy=false;update();}
+        };
         view=new Window{Title="MECH-GZC · 工程流程",Content=panel,Width=1180,Height=760,
             MinWidth=790,MinHeight=530,WindowStartupLocation=WindowStartupLocation.CenterOwner,FontFamily=window.FontFamily};
         if(window.IsVisible)view.Owner=window;
@@ -252,6 +339,11 @@ public partial class Tool {
         StationSetupAppearance.Apply(view);
         view.Closing+=(s,e)=>{if(busy)e.Cancel=true;};
         view.PreviewKeyDown+=(s,e)=>{
+            if(!busy&&e.Key==Key.A&&Keyboard.Modifiers==ModifierKeys.Control&&
+               !details.IsKeyboardFocusWithin&&!references.IsKeyboardFocusWithin){
+                selected.Clear();selected.UnionWith(stepsById.Keys);
+                focus=null;update();e.Handled=true;return;
+            }
             if(e.Key==Key.Escape&&selected.Count>0){
                 selected.Clear();focus=null;update();e.Handled=true;return;
             }
@@ -266,6 +358,31 @@ public partial class Tool {
 
     static string ProjectStepOption(object value){
         return value is bool?((bool)value?"已勾选":"未勾选"):Convert.ToString(value,SI);
+    }
+
+    static IEnumerable<string> ProjectFlowHits(Rect area,Dictionary<string,Rect> positions,IEnumerable<string> ids){
+        return ids.Where(id=>area.IntersectsWith(positions[id]));
+    }
+
+    static FrameworkElement ProjectStepIcon(string type,bool group){
+        string kind=type.ToLowerInvariant();
+        string symbol="·";
+        string color="#55728B";
+        if(group){symbol="▦";color="#7259AF";}
+        else if(kind.Contains("visual")||kind.Contains("camera")||kind.Contains("pointcloud")){
+            symbol="◎";color="#087C88";
+        }else if(kind.Contains("move")||kind.Contains("trajectory")){
+            symbol="↗";color="#246BB0";
+        }else if(kind.Contains("set_do")){symbol="DO";color="#A85A19";}
+        else if(kind.Contains("check_di")){symbol="DI";color="#23784A";}
+        else if(kind.Contains("wait")){symbol="◷";color="#87691A";}
+        else if(kind.Contains("entry")||kind.Contains("exit")){symbol="◆";color="#23784A";}
+        else if(kind.Contains("branch")){symbol="⑂";color="#7259AF";}
+        var brush=(Brush)new BrushConverter().ConvertFromString(color);
+        return new Border{Width=25,Height=24,CornerRadius=new CornerRadius(6),Margin=new Thickness(0,0,6,0),
+            BorderBrush=brush,BorderThickness=new Thickness(1),
+            Child=new TextBlock{Text=symbol,Foreground=brush,FontSize=symbol.Length>1?9:15,FontWeight=FontWeights.SemiBold,
+                HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center}};
     }
 
     static string ProjectStepName(Dictionary<string,object> step){
