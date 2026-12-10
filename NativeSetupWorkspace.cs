@@ -374,7 +374,7 @@ public partial class Tool {
 
     void ApplyConfigurationScheme(string input){
         RequireApplicationAccess();
-        if(pendingIoConfiguration!=null||connectionIoPending||directConnected||directBusy)
+        if(stationIoBusy||pendingIoConfiguration!=null||connectionIoPending||directConnected||directBusy)
             throw new InvalidOperationException("请先结束 IO 操作并断开 IO，再切换方案。");
         StationRequireSwitch();
         input=input.Trim().Trim('"');
@@ -383,7 +383,10 @@ public partial class Tool {
         if(File.Exists(path)&&Path.GetFileName(path).Equals(".msoln",StringComparison.OrdinalIgnoreCase))path=Path.GetDirectoryName(path);
         if(!File.Exists(Path.Combine(path,".msoln")))throw new ArgumentException("此目录找不到 .msoln，请选择方案根目录。");
         SaveSettings(path);
-        E<TextBox>("Solution").Text=path;
+        connectionSelectionTimer.Stop();
+        connectionSelectionPending=false;
+        suppressSchemeAutoConnect=true;
+        try{E<TextBox>("Solution").Text=path;}finally{suppressSchemeAutoConnect=false;}
         configurationSchemePath.Text=path;
         stationSummary.Text="方案已保存";
     }
@@ -395,9 +398,7 @@ public partial class Tool {
     }
 
     void OpenIoConfiguration() {
-        ShowSetupWorkspace();
-        I<TextBox>("ConfigPath").BringIntoView();
-        I<TextBox>("ConfigPath").Focus();
+        ShowStationIoConfiguration();
     }
 
     string CurrentIoConfiguration() {

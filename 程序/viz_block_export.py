@@ -10,8 +10,8 @@ ZERO = '{00000000-0000-0000-0000-000000000000}'
 def load_mapping(suite, config_path, mapping_path=None):
     config_path = Path(config_path).resolve()
     config = json.loads(config_path.read_text(encoding='utf-8-sig'))
-    if config.get('plc_type') != 'ab':
-        raise ValueError('请使用已确认的 AB PLC 配置。')
+    if config.get('plc_type') not in ('ab', 'siemens'):
+        raise ValueError('请使用当前工作站支持的 PLC 配置。')
     candidates = sorted((config_path.parent / 'io_map').glob('*.json'))
     if mapping_path:
         selected = Path(mapping_path).resolve()
@@ -31,7 +31,7 @@ def load_mapping(suite, config_path, mapping_path=None):
     if errors: raise ValueError('IO 映射无效：' + '; '.join(e['message'] for e in errors))
     expected = config.get('service_name') or 'plc_io'
     if normalized['plc_service'] != expected:
-        raise ValueError('IO 映射引用的 PLC 服务与所选 AB 配置不一致。')
+        raise ValueError('IO 映射引用的 PLC 服务与所选 PLC 配置不一致。')
     return dict(path=str(selected), config=normalized,
                 segments={kind: module.segments_for(normalized, kind) for kind in ('di', 'do')},
                 source_root=str(config_path.parent.parent))

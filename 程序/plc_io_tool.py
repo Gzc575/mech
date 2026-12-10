@@ -209,6 +209,14 @@ def load_ab_config(path):
     return raw
 
 
+def load_io_config(path, suite):
+    from station_io_config import native_config, read_config, validate
+    raw = read_config(Path(path))
+    if raw.get('plc_type') == 'ab':
+        return load_ab_config(path)
+    return native_config(suite).normalize_config(validate(raw, suite))
+
+
 def display_mapping(data):
     """Read numbering metadata only. Never connect or modify the selected IO map."""
     path = data.get('path') or data.get('config_path')
@@ -239,8 +247,8 @@ class InstalledAdapter:
         for service in services:
             candidate = ServiceCaller(address=service['ip'] + ':' + str(service['port']))
             status = json.loads(candidate.call('getPlcStatus', {}, timeout=2).decode())
-            ab = config['ab']
-            if all(status.get(k) == v for k, v in dict(plc_type='ab', ip=ab['ip'], di_tag=ab['di_tag'], do_tag=ab['do_tag'], heartbeat=ab['heartbeat_tag']).items()):
+            from station_io_config import match_plc
+            if match_plc(status, config):
                 self.caller = candidate; break
         if self.caller:
             self.mode = '复用当前通信组件 PLC 服务'
@@ -551,7 +559,7 @@ class Worker:
     def command(self, data):
         action = data.get('action')
         if action == 'config':
-            self.config = load_ab_config(data['path']); self.emit('config', '已读取 AB 配置。', config=self.config)
+            self.config = load_io_config(data['path'], data['suite']); self.emit('config', '已读取 PLC 配置。', config=self.config)
             self.numbering = display_mapping(data);self.emit('io_mapping', **self.numbering)
         elif action == 'read_viz_do':
             from io_mapping_probe import extract_viz_do
@@ -593,7 +601,7 @@ class Worker:
             self.emit('viz_exported', message, result=result)
         elif action == 'connect':
             if self.adapter: raise ValueError('已经连接，请先断开。')
-            self.config = load_ab_config(data['path'])
+            self.config = load_io_config(data['path'], data['suite'])
             numbering = display_mapping(data)  # Validate before any hardware contact.
             with self.adapter_lock:
                 from workstation_panel import WorkstationPanel,WorkstationPlcView

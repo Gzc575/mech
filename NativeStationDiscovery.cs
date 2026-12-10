@@ -304,6 +304,7 @@ public partial class Tool {
             string config=tool.directConfig.Text;
             var ab=File.Exists(config)?Json.Value(Json.Read(File.ReadAllText(config)),"ab") as Dictionary<string,object>:null;
             bool identityOnly=Json.Str(ab,"ip")!=ip;
+            if(identityOnly)tool.stationIoDeviceHint=ip;
             tool.directDevice.SelectedIndex=0;tool.directHost.Text=ip;tool.ConnectDirectIo(identityOnly);
             await tool.StationWait(()=>closed||!tool.directBusy,15);
             return tool.directConnected&&tool.directHealthy&&!tool.directIdentityOnly?"已连接 · AB PLC 直连":tool.directStatus.Text;

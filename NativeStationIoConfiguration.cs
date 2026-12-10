@@ -1,0 +1,273 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+
+namespace MechMindExportTool {
+public partial class Tool {
+    TextBlock stationIoCardStatus;
+    string stationIoDeviceHint="";
+    bool stationIoBusy;
+
+    string StationIoRoot { get {return E<TextBox>("Solution").Text.Trim();} }
+
+    void InitStationIoConfiguration(){
+        var content=new DockPanel();
+        var edit=SLButton("配置连接",()=>ShowStationIoConfiguration());
+        DockPanel.SetDock(edit,Dock.Right);
+        content.Children.Add(edit);
+        var summary=new StackPanel();
+        summary.Children.Add(SLText("连接配置",true));
+        stationIoCardStatus=SLText("");
+        summary.Children.Add(stationIoCardStatus);
+        content.Children.Add(summary);
+        var card=SLCard(content);
+        card.Margin=new Thickness(0,6,0,8);
+        foreach(UIElement child in ioScrollContent.Children)Grid.SetRow(child,Grid.GetRow(child)+1);
+        ioScrollContent.RowDefinitions.Insert(0,new RowDefinition{Height=GridLength.Auto});
+        ioScrollContent.Children.Add(card);
+        E<TextBox>("Solution").TextChanged+=(s,e)=>LoadStationIoPaths(true);
+        LoadStationIoPaths(false);
+    }
+
+    void LoadStationIoPaths(bool switching){
+        var config=I<TextBox>("ConfigPath");
+        var mapping=I<TextBox>("MappingPath");
+        string root=StationIoRoot;
+        if(switching){
+            stationIoDeviceHint="";
+            config.Text="";
+            mapping.Text="";
+            I<TextBox>("IoHubAddress").Text="";
+            I<TextBlock>("ConfigInfo").Text="";
+            ReadSignalMapping(new Dictionary<string,object>());
+        }
+        stationIoCardStatus.Text="请先选择工作站方案";
+        if(root.Length==0)return;
+        try {
+            string path=Path.Combine(root,"io","plc_io_config.json");
+            if(!File.Exists(path)){
+                stationIoCardStatus.Text=Directory.Exists(root)?"缺少 PLC 配置 · 可直接新建":"工作站方案目录无法访问";
+                return;
+            }
+            config.Text=path;
+            var raw=Json.Read(File.ReadAllText(path));
+            string type=Json.Str(raw,"plc_type").ToLowerInvariant();
+            var details=Json.Value(raw,type) as Dictionary<string,object>;
+            string ip=Json.Str(details,"ip");
+            bool valid=ip.Length>0&&(type=="ab"?
+                new[]{"di_tag","do_tag","heartbeat_tag"}.All(key=>Json.Str(details,key).Trim().Length>0):
+                type=="siemens"&&new[]{"rack","slot","db_number","di_start_byte","di_length","do_start_byte","do_length",
+                    "heartbeat_byte","heartbeat_bit"}.All(key=>details.ContainsKey(key)));
+            stationIoCardStatus.Text=valid?(type=="ab"?"Allen-Bradley":"Siemens")+" · "+ip:"PLC 配置字段缺失 · 请打开修复";
+            string directory=Path.Combine(root,"io","io_map");
+            if(!Directory.Exists(directory))return;
+            var paths=Directory.GetFiles(directory,"*.json");
+            if(paths.Length==1)mapping.Text=paths[0];
+        }catch(Exception error){stationIoCardStatus.Text="PLC 配置待修复 · "+error.GetBaseException().Message;}
+    }
+
+    async Task<Dictionary<string,object>> StationIoRequest(string root,string action,object config=null,object rows=null,string revision=null){
+        if(!String.Equals(root,StationIoRoot,StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("方案已切换，请重新打开连接配置。");
+        string request=Path.Combine(cacheFolder,"station_requests",Guid.NewGuid().ToString("N")+".json");
+        StationWrite(request,new{root=root,action=action,suite=Suite,config=config,rows=rows,revision=revision,
+            hub_address=I<TextBox>("IoHubAddress").Text});
+        try{
+            return await SceneProcess(ExportPython(),"-I -X utf8 -B "+
+                Quote(Path.Combine(home,"程序","station_io_config.py"))+" "+Quote(request));
+        }finally{File.Delete(request);}
+    }
+
+    sealed class StationIoBinding {
+        public string Kind {get;set;}
+        public string Physical {get;set;}
+        public string Virtual {get;set;}
+    }
+
+    void ShowStationIoConfiguration(string foundIp=""){
+        RequireApplicationAccess();
+        StationEnsureSuite();
+        string root=StationIoRoot;
+        if(root.Length==0||!File.Exists(Path.Combine(root,".msoln"))){
+            ShowSetupWorkspace();
+            stationSummary.Text="请先选择工作站方案，再生成 PLC 配置。";
+            return;
+        }
+
+        var body=new StackPanel();
+        var status=SLText("正在读取当前方案…");
+        status.TextWrapping=TextWrapping.Wrap;
+        body.Children.Add(status);
+        var fields=new StackPanel();
+        body.Children.Add(fields);
+        var type=new ComboBox{ItemsSource=new[]{"Allen-Bradley · EtherNet/IP","Siemens · S7"},SelectedIndex=0};
+        fields.Children.Add(type);
+        var ip=SLField(fields,"PLC IP",foundIp.Length>0?foundIp:stationIoDeviceHint);
+        var ab=new StackPanel();
+        fields.Children.Add(ab);
+        var abFields=new Dictionary<string,TextBox>{
+            {"di_tag",SLField(ab,"DI 标签","")},
+            {"do_tag",SLField(ab,"DO 标签","")},
+            {"heartbeat_tag",SLField(ab,"心跳标签","")}
+        };
+        var s7=new StackPanel();
+        fields.Children.Add(s7);
+        var s7Fields=new Dictionary<string,TextBox>();
+        foreach(var field in new[]{new[]{"rack","机架"},new[]{"slot","槽号"},new[]{"db_number","数据块 DB"},
+            new[]{"di_start_byte","DI 起始字节"},new[]{"di_length","DI 位数"},new[]{"do_start_byte","DO 起始字节"},
+            new[]{"do_length","DO 位数"},new[]{"heartbeat_byte","心跳字节"},new[]{"heartbeat_bit","心跳位"}})
+            s7Fields.Add(field[0],SLField(s7,field[1],""));
+        var advanced=new StackPanel();
+        fields.Children.Add(new Expander{Header="高级设置",Content=advanced});
+        var heartbeat=SLField(advanced,"心跳间隔（秒）","0");
+        var hub=SLField(advanced,"Viz 工作站服务地址",I<TextBox>("IoHubAddress").Text);
+        Action toggle=()=>{
+            ab.Visibility=type.SelectedIndex==0?Visibility.Visible:Visibility.Collapsed;
+            s7.Visibility=type.SelectedIndex==1?Visibility.Visible:Visibility.Collapsed;
+        };
+        type.SelectionChanged+=(s,e)=>toggle();
+        toggle();
+
+        var controls=new WrapPanel{Margin=new Thickness(0,8,0,8)};
+        body.Children.Add(controls);
+        var bindings=new System.Collections.ObjectModel.ObservableCollection<StationIoBinding>();
+        var editor=new StackPanel();
+        var mapPanel=new Expander{Header="Viz 点位映射",Content=editor};
+        body.Children.Add(mapPanel);
+        var points=SLText("");
+        points.TextWrapping=TextWrapping.Wrap;
+        editor.Children.Add(points);
+        var reference=new ComboBox{DisplayMemberPath="Label",Margin=new Thickness(0,4,0,4)};
+        editor.Children.Add(reference);
+        var grid=new DataGrid{ItemsSource=bindings,AutoGenerateColumns=false,MinHeight=85,MaxHeight=230,
+            CanUserAddRows=false,CanUserDeleteRows=true};
+        StationSetupAppearance.Table(grid,null);
+        grid.Columns.Add(new DataGridComboBoxColumn{Header="方向",ItemsSource=new[]{"DI","DO"},
+            SelectedItemBinding=new System.Windows.Data.Binding("Kind")});
+        grid.Columns.Add(new DataGridTextColumn{Header="PLC 位号",Binding=new System.Windows.Data.Binding("Physical")});
+        grid.Columns.Add(new DataGridTextColumn{Header="Viz 点号",Binding=new System.Windows.Data.Binding("Virtual")});
+        editor.Children.Add(grid);
+        var mapActions=new WrapPanel();
+        editor.Children.Add(mapActions);
+        mapActions.Children.Add(SLButton("添加绑定",()=>{
+            var point=reference.SelectedItem as StationIoVizPoint;
+            bindings.Add(new StationIoBinding{Kind=point==null?"DI":point.Kind,Virtual=point==null?"":point.Port});
+        }));
+
+        var raw=new Dictionary<string,object>();
+        string revision=null;
+        Action<Dictionary<string,object>> fill=data=>{
+            string kind=Json.Str(data,"plc_type");
+            type.SelectedIndex=kind=="siemens"?1:0;
+            var section=Json.Value(data,kind) as Dictionary<string,object>;
+            foreach(var item in (kind=="siemens"?s7Fields:abFields))item.Value.Text=StationIoField(section,item.Key);
+            if(ip.Text.Length==0)ip.Text=StationIoField(section,"ip");
+            string savedInterval=StationIoField(section,"heartbeat_interval");
+            heartbeat.Text=savedInterval.Length>0?savedInterval:"0";
+        };
+        Func<Dictionary<string,object>> draft=()=>{
+            string key=type.SelectedIndex==0?"ab":"siemens";
+            var data=Json.Read(Json.Write(raw));
+            var section=Json.Value(data,key) as Dictionary<string,object>??new Dictionary<string,object>();
+            section["ip"]=ip.Text.Trim();
+            section["heartbeat_interval"]=heartbeat.Text.Trim();
+            foreach(var item in (key=="ab"?abFields:s7Fields))section[item.Key]=item.Value.Text.Trim();
+            data["plc_type"]=key;
+            data[key]=section;
+            return data;
+        };
+        Window dialog=null;
+        dialog=SceneDialog("连接配置",body);
+        dialog.Width=690;
+        StationSetupAppearance.Apply(dialog);
+        var actions=new[]{controls,mapActions};
+        Func<Func<Task>,Task> perform=async work=>{
+            if(stationIoBusy)return;
+            stationIoBusy=true;fields.IsEnabled=false;grid.IsEnabled=false;
+            foreach(var panel in actions)panel.IsEnabled=false;
+            try{await work();}
+            catch(Exception error){status.Text=error.GetBaseException().Message;}
+            finally{stationIoBusy=false;fields.IsEnabled=true;grid.IsEnabled=true;
+                foreach(var panel in actions)panel.IsEnabled=true;}
+        };
+        Action saveHub=()=>I<TextBox>("IoHubAddress").Text=hub.Text.Trim();
+        Func<Task> save=async ()=>{
+            if(directConnected&&directIdentityOnly&&!directBusy){
+                DirectSend(new{action="disconnect"});
+                if(!await StationWait(()=>!directConnected,4))
+                    throw new InvalidOperationException("设备识别会话未释放，请在 IO 直连中断开后重试。");
+            }
+            if(connected||connectionIoPending||directConnected||directBusy)
+                throw new InvalidOperationException("请先断开本软件的 IO 会话，再修改方案连接配置。");
+            saveHub();
+            var result=await StationIoRequest(root,"save",draft(),null,revision);
+            revision=Json.Str(result,"revision");
+            LoadStationIoPaths(false);
+            status.Text=Json.Str(result,"message");
+        };
+        controls.Children.Add(SLButton("保存配置",async()=>await perform(save),true));
+        controls.Children.Add(SLButton("测试连接",async()=>await perform(async()=>{
+            var result=await StationIoRequest(root,"test",draft());
+            status.Text=Json.Str(result,"message");
+        })));
+        controls.Children.Add(SLButton("读取在线配置",async()=>await perform(async()=>{
+            saveHub();
+            var result=await StationIoRequest(root,"read_online",new{ip=ip.Text.Trim()});
+            var online=Json.Value(result,"config") as Dictionary<string,object>;
+            raw["service_name"]=Json.Str(online,"service_name");
+            fill(online);
+            status.Text=Json.Str(result,"message");
+        })));
+        controls.Children.Add(SLButton("保存并连接",async()=>await perform(async()=>{
+            await save();
+            I<Button>("Connect").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await StationWait(()=>connected&&ioHealthy||connectionIoError.Length>0,18);
+            status.Text=connected&&ioHealthy?"PLC 已读回":"PLC 未读回 · "+I<TextBlock>("Message").Text;
+        })));
+        mapActions.Children.Add(SLButton("应用并核对 Viz",async()=>await perform(async()=>{
+            saveHub();
+            if(directConnected||connectionIoPending||directBusy||manualArmed||manualWritePending||
+                controlBusy||running||sequenceRequestPending)
+                throw new InvalidOperationException("请先结束操作并断开 GZC 的 IO 会话，再应用 Viz 映射。");
+            if(connected){
+                Send(new{action="disconnect"});
+                if(!await StationWait(()=>!connected,5))
+                    throw new InvalidOperationException("当前 PLC 会话未释放。");
+            }
+            grid.CommitEdit(DataGridEditingUnit.Cell,true);
+            grid.CommitEdit(DataGridEditingUnit.Row,true);
+            var rows=bindings.Select(row=>new{kind=row.Kind,physical=row.Physical, @virtual=row.Virtual}).ToArray();
+            var result=await StationIoRequest(root,"bind",null,rows);
+            I<TextBox>("MappingPath").Text=Json.Str(result,"mapping");
+            status.Text=Json.Str(result,"message");
+            bindings.Clear();
+        }),true));
+        dialog.Closing+=(s,e)=>{if(stationIoBusy)e.Cancel=true;};
+        dialog.Loaded+=async(s,e)=>await perform(async()=>{
+            var result=await StationIoRequest(root,"inspect");
+            revision=Json.Str(result,"revision");
+            raw=Json.Value(result,"config") as Dictionary<string,object>??new Dictionary<string,object>();
+            fill(raw);
+            string issue=Json.Str(result,"problem");
+            status.Text=Json.Str(result,"state")+(issue.Length>0?" · "+issue:"");
+            reference.ItemsSource=Json.Rows(Json.Value(result,"points")).Select(row=>new StationIoVizPoint{
+                Kind=Json.Str(row,"kind"),Port=((int)Json.Num(row,"port")).ToString(),Name=Json.Str(row,"name")}).ToList();
+            points.Text=reference.Items.Count>0?"选择工程中的点号，或直接在下方填写。":"填写要绑定的 Viz 点号。";
+        });
+        dialog.ShowDialog();
+    }
+
+    static string StationIoField(Dictionary<string,object> row,string key){
+        return Convert.ToString(Json.Value(row,key),System.Globalization.CultureInfo.InvariantCulture)??"";
+    }
+
+    sealed class StationIoVizPoint {
+        public string Kind,Port,Name;
+        public string Label {get{return Kind+Port+(Name.Length>0?" · "+Name:"");}}
+    }
+}
+}

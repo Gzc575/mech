@@ -153,7 +153,7 @@ public partial class Tool {
     void IoEvent(Dictionary<string,object> ev){
         ioRefreshDepth++;try{
         ConnectionIoEvent(ev);string type=Json.Str(ev,"type"),msg=Json.Str(ev,"message");if(msg.Length>0)Message(msg,false,(new[]{"error","io_error","sequence_error","manual_error"}.Contains(type)||type=="manual_result"&&!Json.Bool(ev,"confirmed")));
-        if(type=="config"){var a=(Dictionary<string,object>)((Dictionary<string,object>)ev["config"])["ab"];I<TextBlock>("ConfigInfo").Text="AB · "+Json.Str(a,"ip")+" · DI "+Json.Str(a,"di_tag")+" · DO "+Json.Str(a,"do_tag")+" · 心跳 "+Json.Str(a,"heartbeat_tag");}
+        if(type=="config"){var cfg=Json.Value(ev,"config") as Dictionary<string,object>;string kind=Json.Str(cfg,"plc_type");var details=Json.Value(cfg,kind) as Dictionary<string,object>;I<TextBlock>("ConfigInfo").Text=(kind=="ab"?"Allen-Bradley":"Siemens")+" · "+Json.Str(details,"ip");}
         if(type=="connected"||type=="state"){
             if(type=="connected"){connected=true;SetIoState();}
             var di=BigInteger.Parse(Json.Str(ev,"di"));var dout=BigInteger.Parse(Json.Str(ev,"do"));int ni=(int)Json.Num(ev,"di_length"),no=(int)Json.Num(ev,"do_length");
@@ -271,7 +271,6 @@ public partial class Tool {
             string path=I<TextBox>("ConfigPath").Text;
             if (string.IsNullOrWhiteSpace(path)) {
                 OpenIoConfiguration();
-                configurationIoStatus.Text="选择 PLC 配置文件后，回到 IO 总表连接。";
                 return;
             }
             ConnectionIoBegin();

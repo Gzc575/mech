@@ -92,7 +92,12 @@ public partial class Tool {
             issues.Columns.Add(new DataGridTextColumn{Header=item[0],Binding=new Binding("["+item[1]+"]"),Width=new DataGridLength(1,DataGridLengthUnitType.Star)});
         checkPanel.Children.Add(issues);
         var actions=new WrapPanel{Margin=new Thickness(0,8,0,0)};
+        var progressBar=new ProgressBar{Minimum=0,Maximum=1,Height=7,Margin=new Thickness(0,4,0,0),
+            Visibility=Visibility.Collapsed};
+        checkPanel.Children.Add(progressBar);
         checkPanel.Children.Add(actions);
+        var openCopyActions=new WrapPanel{Visibility=Visibility.Collapsed};
+        checkPanel.Children.Add(openCopyActions);
         var resultFolder=SLText("");
         resultFolder.TextWrapping=TextWrapping.Wrap;
         resultFolder.Visibility=Visibility.Collapsed;
@@ -122,6 +127,7 @@ public partial class Tool {
             continueTransfer.Visibility=checkedStamp.Length>0?Visibility.Visible:Visibility.Collapsed;
             continueTransfer.IsEnabled=create.IsEnabled;
             actions.Visibility=completed.Length==0?Visibility.Visible:Visibility.Collapsed;
+            openCopyActions.Visibility=completed.Length>0?Visibility.Visible:Visibility.Collapsed;
             basic.IsEnabled=!busy;
         };
         Func<bool,Task> transfer=async allowMissing=>{
@@ -132,6 +138,8 @@ public partial class Tool {
             record(allowMissing?"已确认缺失依赖，继续转移。":
                 failed?"重新转移，从检查依赖开始。":"开始转移 · "+name.Text.Trim());
             busy=true;state();
+            progressBar.Visibility=Visibility.Visible;
+            progressBar.IsIndeterminate=true;
             string stage="检查设置",file="";
             int copied=0,total=0;
             issues.ItemsSource=null;
@@ -157,6 +165,11 @@ public partial class Tool {
                         file=Json.Str(progress,"file");
                         copied=(int)Json.Num(progress,"done");
                         total=(int)Json.Num(progress,"total");
+                        progressBar.IsIndeterminate=total<=0||!stage.StartsWith("复制",StringComparison.Ordinal);
+                        if(!progressBar.IsIndeterminate){
+                            progressBar.Maximum=total;
+                            progressBar.Value=copied;
+                        }
                         status.Text=stage+(total>0?" · 已复制 "+copied+" / "+total:"");
                         detail(file);
                     });
@@ -166,6 +179,8 @@ public partial class Tool {
                 issues.ItemsSource=rows;
                 issues.Visibility=rows.Count>0?Visibility.Visible:Visibility.Collapsed;
                 if(Json.Bool(result,"published")){
+                    progressBar.IsIndeterminate=false;
+                    progressBar.Value=progressBar.Maximum;
                     completed=Json.Str(result,"destination");
                     failed=false;
                     status.Text=(missing>0?"副本已生成（缺少 "+missing+" 项依赖）":"副本已生成")+
@@ -201,12 +216,19 @@ public partial class Tool {
                 if(file.Length>0)status.Text+=" · "+file;
                 detail(error.GetBaseException().Message);
                 record(status.Text+" · "+currentFile.Text);
-            }finally{busy=false;state();}
+            }finally{busy=false;if(failed)progressBar.Visibility=Visibility.Collapsed;state();}
         };
         create=SLButton("生成副本",async ()=>await transfer(false),true);
         continueTransfer=SLButton("继续转移",async ()=>await transfer(true));
         actions.Children.Add(create);
         actions.Children.Add(continueTransfer);
+        openCopyActions.Children.Add(SLButton("打开副本",()=>{
+            try{
+                ApplyConfigurationScheme(completed);
+                ShowSetupWorkspace();
+                dialog.Close();
+            }catch(Exception error){detail(error.GetBaseException().Message);}
+        },true));
         SizeWorkspaceActions(root);
         pickSource.Margin=pickTarget.Margin=new Thickness(0);
         create.Margin=continueTransfer.Margin=new Thickness(0,0,8,0);
@@ -214,6 +236,7 @@ public partial class Tool {
             action.VerticalContentAlignment=VerticalAlignment.Center;
         foreach(var input in new[]{source,destination,name})input.TextChanged+=(s,e)=>{
             completed="";
+            progressBar.Visibility=Visibility.Collapsed;
             checkedStamp="";
             status.Text="选择目标位置后即可生成副本。";
             detail("");
