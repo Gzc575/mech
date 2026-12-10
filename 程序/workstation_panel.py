@@ -13,6 +13,7 @@ class WorkstationPanel:
         self.revision = initial_map['revision']
         self.path = initial_map.get('path', '')
         self.lock = threading.RLock()
+        self.route_check = None
         self.mode = '工作站原生 IO：机器人＋PLC（' + name + '）'
 
     @staticmethod
@@ -41,7 +42,7 @@ class WorkstationPanel:
             future.cancel();raise
 
     @staticmethod
-    def discover(suite, numbering):
+    def discover(suite, numbering, plc_config=None):
         if not numbering.get('robot_ip'):return None
         sys.path.insert(0, str(Path(suite) / 'Communication Component/src'))
         from unified_service.caller import HubCaller, ServiceCaller
@@ -74,12 +75,56 @@ class WorkstationPanel:
             sources=state.get('source_states') or {}
             robot_online=bool((sources.get('robot') or {}).get('online'))
             plc_online=bool((sources.get('plc') or {}).get('plc_connected') and (sources.get('plc') or {}).get('fresh'))
+            name_differs=numbering.get('configured_service',numbering['plc_service'])!=numbering['plc_service']
+            if name_differs:
+                def verify(state_plc, client_hub=hub, service_host=hub_host):
+                    return WorkstationPanel.verify_plc_route(
+                        client_hub,ServiceCaller,service_host,state_plc,numbering,plc_config)
+                keys=('virtual','count','source','from')
+                for kind in ('di','do'):
+                    saved=numbering['segments'][kind]
+                    online=state['layout_segments'][kind]
+                    if sorted(tuple(row[k] for k in keys) for row in saved)!=sorted(tuple(row[k] for k in keys) for row in online):
+                        break
+                else:
+                    if plc_online and verify(sources.get('plc') or {}):
+                        panel.route_check=verify
+                if panel.route_check is None:
+                    failures.append('工作站 '+endpoint+' 的在线 PLC 或点位映射未与当前方案核对一致')
+                    continue
             score=(4 if robot_online else 0)+(1 if plc_online else 0)
             if score>fallback_score:fallback,fallback_score=panel,score
             if robot_online and plc_online:return panel
         if fallback is not None:return fallback
         if numbering.get('hub_address'):raise ConnectionError('指定工作站未找到匹配的机器人 IO 服务：'+str(numbering['hub_address']))
         return None
+
+    @staticmethod
+    def verify_plc_route(hub, service_caller, hub_host, source, numbering, expected):
+        """Prove an alias from the router to the registered service and its physical PLC."""
+        if not expected or source.get('service')!=numbering.get('plc_service'):
+            return False
+        route_address=str(source.get('address') or '')
+        route_host,sep,route_port=route_address.rpartition(':')
+        if not sep or not route_port.isdigit():
+            return False
+
+        def host(value):
+            return hub_host if value.lower() in ('127.0.0.1','localhost','0.0.0.0','::','[::]') else value.lower()
+
+        try:
+            rows=json.loads(WorkstationPanel.bounded_call(hub,'serviceStatuses',{'filter':{'type':'plc'}}).decode()) or []
+            matches=[row for row in rows if row.get('name')==source['service']
+                     and str(row.get('port'))==route_port and host(str(row.get('ip') or ''))==host(route_host)]
+            if len(matches)!=1:
+                return False
+            plc=service_caller(address=host(route_host)+':'+route_port)
+            status=json.loads(WorkstationPanel.bounded_call(plc,'getPlcStatus',{}).decode())
+            kind=expected.get('plc_type')
+            return (status.get('connected') is True and status.get('plc_type')==kind
+                    and status.get('ip')==(expected.get(kind) or {}).get('ip'))
+        except Exception:
+            return False
 
     def call(self, function, params):
         raw = self.bounded_call(self.caller,function,params,timeout=2)
@@ -112,11 +157,18 @@ class WorkstationPanel:
         return dict(path=self.path, segments=state['layout_segments'], port_space='workstation',
                     message='实时 IO 沿用工作站原生编号，机器人和 PLC 均由原服务路由。')
 
+    def assert_control_route(self, snapshot=None):
+        if self.route_check:
+            state = snapshot if snapshot is not None else self.snapshot()
+            if not self.route_check((state.get('source_states') or {}).get('plc') or {}):
+                raise ConnectionError('工作站 PLC 路由已变更，请重新连接核对。')
+
     def write(self, port, value):
         with self.lock:
             state = self.snapshot()
             if port not in state['valid_do_ports']:
                 raise ValueError('工作站 DO%d 当前没有有效设备读回。' % port)
+            self.assert_control_route(state)
             result = self.call('setDigitalOut', dict(port=port, value=bool(value)))
             # Robot's native setDigitalOut returns null after queuing the command.
             # Actual output is always displayed from a subsequent snapshot.

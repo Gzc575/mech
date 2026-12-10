@@ -217,7 +217,7 @@ def load_io_config(path, suite):
     return native_config(suite).normalize_config(validate(raw, suite))
 
 
-def display_mapping(data):
+def display_mapping(data, *, verify_live=False):
     """Read numbering metadata only. Never connect or modify the selected IO map."""
     path = data.get('path') or data.get('config_path')
     from station_io_config import mapping_candidates, mapping_folder
@@ -236,9 +236,10 @@ def display_mapping(data):
         valid=inspection['maps']
         if len(matches)==1:chosen=matches[0]
         elif len(valid)==1 and (not address or not valid[0]['robot_ip']):chosen=valid[0]['path']
-    mapping = load_mapping(data['suite'], path, chosen)
+    mapping = load_mapping(data['suite'], path, chosen, require_service_match=not verify_live)
     return dict(path=mapping['path'], segments=mapping['segments'],
-                robot_ip=mapping['config'].get('robot_ip'), plc_service=mapping['config']['plc_service'],config_path=str(path),hub_address=str(data.get('hub_address') or '').strip(),
+                robot_ip=mapping['config'].get('robot_ip'), plc_service=mapping['config']['plc_service'],
+                configured_service=mapping['configured_service'],config_path=str(path),hub_address=str(data.get('hub_address') or '').strip(),
                 message='实时面板使用连接文件编号；动作流程仍使用 PLC 实际位。')
 
 
@@ -661,7 +662,7 @@ class Worker:
         action = data.get('action')
         if action == 'config':
             self.config = load_io_config(data['path'], data['suite']); self.emit('config', '已读取 PLC 配置。', config=self.config)
-            self.numbering = display_mapping(data);self.emit('io_mapping', **self.numbering)
+            self.numbering = display_mapping(data,verify_live=True);self.emit('io_mapping', **self.numbering)
         elif action == 'read_viz_do':
             from io_mapping_probe import extract_viz_do
             self.emit('viz_do_list','已只读列出全部设置 DO 步骤；尚未导入或写出。',rows=extract_viz_do(data['path']),path=data['path'])
@@ -705,7 +706,7 @@ class Worker:
             self.config = load_io_config(data['path'], data['suite'])
             mapping_error = None
             try:
-                numbering = display_mapping(data)
+                numbering = display_mapping(data,verify_live=True)
             except ValueError as error:
                 mapping_error = error
                 numbering = dict(config_path=data['path'],hub_address=data.get('hub_address'))
@@ -714,11 +715,13 @@ class Worker:
                 try:
                     if not mapping_error:
                         try:
-                            self.panel_adapter=WorkstationPanel.discover(data['suite'],numbering)
+                            self.panel_adapter=WorkstationPanel.discover(data['suite'],numbering,self.config)
                         except (ValueError,ConnectionError) as error:
                             mapping_error=error
                     if self.panel_adapter:self.adapter=WorkstationPlcView(self.panel_adapter)
                     else:
+                        if numbering.get('plc_service')!=numbering.get('configured_service') and not mapping_error:
+                            mapping_error=ValueError('IO 映射服务名称不同，在线路由尚未确认。')
                         self.adapter=OnlinePlcReadback.discover(data['suite'],numbering,self.config,not mapping_error)
                         if getattr(self.adapter,'read_only',False):
                             numbering=dict(path='',segments=None,message='在线 PLC 只读 · 显示实际位号。')
@@ -765,7 +768,9 @@ class Worker:
                 if self.sequence and self.sequence.is_alive(): raise ValueError('请先停止流程，再开启手动使能。')
                 seconds=finite_number(data.get('idle_seconds',self.manual.seconds),'使能空闲秒数')
                 if seconds<=0:raise ValueError('使能空闲秒数须大于 0。')
-                try: self.panel_snapshot()
+                try:
+                    state=self.panel_snapshot()
+                    if self.panel_adapter:self.panel_adapter.assert_control_route(state)
                 except Exception:
                     self.manual_lock('IO 数据异常，手动控制已锁定。'); raise
                 self.manual.seconds=seconds
