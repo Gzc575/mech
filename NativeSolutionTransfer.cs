@@ -14,7 +14,6 @@ public partial class Tool {
     void InitSolutionTransfer(){
         var button=E<Button>("TransferSolution");
         if(button!=null)button.Click+=(s,e)=>ShowSolutionTransfer();
-        E<Button>("ExportStepGroup").Click+=(s,e)=>OpenProjectFlow();
     }
     void ShowSolutionTransfer(){
         if(solutionTransferWindow!=null){solutionTransferWindow.Activate();return;}
