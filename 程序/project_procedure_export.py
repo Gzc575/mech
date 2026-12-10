@@ -88,20 +88,73 @@ def references_in(value, result, field='', step=''):
             result.add(f'{category}：{value}' + (f' · {step}' if step else ''))
 
 
-def export(source, destination):
+def load_project(source):
     source = source.resolve(strict=True)
-    destination = destination.resolve()
     kind = source.suffix.lower().lstrip('.')
     if kind not in ('viz', 'vis'):
         raise ValueError('请选择 .viz 或 .vis 工程文件。')
-    if destination.suffix.lower() != '.json' or destination.exists():
-        raise ValueError('请为步骤组合选择一个尚未存在的 JSON 文件。')
     raw = Document(source).obj
     group = raw.get('mission') if kind == 'viz' else raw
     if not isinstance(group, dict) or group.get('type') != ('procedure' if kind == 'viz' else 'Procedure'):
         raise ValueError('文件中没有可识别的原生步骤组合。')
     if not group.get('tasks' if kind == 'viz' else 'steps'):
         raise ValueError('源工程没有步骤。')
+    return source, kind, raw, group
+
+
+def selected_group(group, kind, route, selected):
+    child_key = 'tasks' if kind == 'viz' else 'steps'
+    for guid in route:
+        group = next((step for step in group[child_key]
+                      if step.get('guid') == guid and child_key in step), None)
+        if group is None:
+            raise ValueError('所选步骤组合已变化，请重新打开工程。')
+    if not selected:
+        return group, 0
+    if kind != 'viz':
+        raise ValueError('Vision 支持复制当前组合或整个工程。')
+    selected = set(selected)
+    steps = [step for step in group['tasks'] if step.get('guid') in selected]
+    if len(steps) != len(selected):
+        raise ValueError('所选步骤已变化，请重新打开工程。')
+    if len(steps) == 1 and 'tasks' in steps[0]:
+        return steps[0], 0
+    entry = group['entry']['guid']
+    existing = group.get('transitions', [])
+    connections = [edge for edge in existing if edge['source_guid'] in (selected | {entry})
+                   and edge['dest_guid'] in selected]
+    incoming = {edge['dest_guid'] for edge in existing if edge['dest_guid'] in selected
+                and edge['source_guid'] not in selected}
+    if not incoming:
+        incoming = selected - {edge['dest_guid'] for edge in connections}
+    if len(incoming) != 1:
+        raise ValueError('选中的局部流程需要一个明确入口，请选中一段相连的步骤或复制当前组合。')
+    start = next(iter(incoming))
+    reached = {start}
+    pending = [start]
+    edges_by_source = {}
+    for edge in connections:
+        edges_by_source.setdefault(edge['source_guid'], []).append(edge['dest_guid'])
+    while pending:
+        for destination in edges_by_source.get(pending.pop(), ()):
+            if destination not in reached:
+                reached.add(destination)
+                pending.append(destination)
+    if reached != selected:
+        raise ValueError('选中步骤中有未连通的节点，请补齐中间步骤。')
+    if not any(edge['source_guid'] == entry for edge in connections):
+        connections.insert(0, dict(source_guid=entry, dest_guid=start, out_port=0))
+    cuts = sum((edge['source_guid'] in selected) != (edge['dest_guid'] in selected)
+               and edge['source_guid'] != entry for edge in existing)
+    return dict(group, tasks=steps, transitions=connections), cuts
+
+
+def export(source, destination, route=(), selected=()):
+    source, kind, raw, group = load_project(source)
+    destination = destination.resolve()
+    if destination.suffix.lower() != '.json' or destination.exists():
+        raise ValueError('请为步骤组合选择一个尚未存在的 JSON 文件。')
+    group, cuts = selected_group(group, kind, route, selected)
 
     nodes, references = [], set()
     group_nodes(group, kind, nodes, references)
@@ -113,6 +166,8 @@ def export(source, destination):
         generated = str(uuid.uuid4())
         guid_map[key] = '{'+generated+'}' if key.startswith('{') else generated
     references_in(group, references)
+    if cuts:
+        references.add(f'{cuts} 条连接指向未选步骤，导入后按需重新接线。')
     if kind == 'viz':
         for key, label in (('robots','机器人与坐标系'), ('model_library','场景模型库'),
                            ('global_tool_action_info','工具动作')):
@@ -120,7 +175,7 @@ def export(source, destination):
                 references.add('目标工程需核对：'+label)
     if any((folder/'parameter_recipe_config.json').is_file() for folder in (source.parent, source.parent.parent)):
         references.add('工程参数配方：parameter_recipe_config.json')
-    name = source.stem
+    name = group.get('objectName') or source.stem if route or selected else source.stem
     result = copy_with_ids(group, guid_map)
     result['objectName'] = name
     result['template_trTypes'] = {**result.get('template_trTypes', {}), 'zh': name, 'en': name}
@@ -143,10 +198,16 @@ def export(source, destination):
 def main():
     args = argparse.ArgumentParser()
     args.add_argument('source', type=Path)
-    args.add_argument('destination', type=Path)
+    args.add_argument('destination', type=Path, nargs='?')
+    args.add_argument('--route', action='append', default=[])
+    args.add_argument('--select', action='append', default=[])
     request = args.parse_args()
     try:
-        result = export(request.source, request.destination)
+        if request.destination is None:
+            _, kind, _, group = load_project(request.source)
+            result = dict(kind=kind, group=group)
+        else:
+            result = export(request.source, request.destination, request.route, request.select)
         print(json.dumps(dict(type='result', **result), ensure_ascii=True))
     except Exception as error:
         print(json.dumps(dict(type='error', message=str(error)), ensure_ascii=True))

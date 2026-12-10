@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
@@ -14,39 +14,7 @@ public partial class Tool {
     void InitSolutionTransfer(){
         var button=E<Button>("TransferSolution");
         if(button!=null)button.Click+=(s,e)=>ShowSolutionTransfer();
-        E<Button>("ExportStepGroup").Click+=(s,e)=>ExportProjectStepGroup();
-    }
-    async void ExportProjectStepGroup(){
-        var action=E<Button>("ExportStepGroup");
-        try{
-            RequireApplicationAccess();
-            string source=PickFile("Viz / Vision 工程 (*.viz;*.vis)|*.viz;*.vis");
-            if(source==null)return;
-            var save=new Microsoft.Win32.SaveFileDialog{Filter="原生步骤组合 (*.json)|*.json",
-                DefaultExt=".json",AddExtension=true,FileName=Path.GetFileNameWithoutExtension(source)+"_步骤组合"};
-            if(save.ShowDialog(window)!=true)return;
-            action.IsEnabled=false;
-            var data=await SceneProcess(ExportPython(),"-I -X utf8 -B "+
-                Quote(Path.Combine(home,"程序","project_procedure_export.py"))+" "+Quote(source)+" "+Quote(save.FileName));
-            var body=new StackPanel();
-            string product=Json.Str(data,"kind")=="viz"?"Mech-Viz":"Mech-Vision";
-            body.Children.Add(SLText("已导出 "+((int)Json.Num(data,"steps"))+" 个步骤",true));
-            body.Children.Add(SLText(save.FileName));
-            body.Children.Add(SLText("在目标 "+product+" 的工程编辑区导入此 JSON。"));
-            var values=Json.Value(data,"references") as System.Collections.IEnumerable;
-            if(values!=null){
-                var references=values.Cast<object>().Select(Convert.ToString).Where(line=>line.Length>0).ToArray();
-                if(references.Length>0){
-                    body.Children.Add(SLText("目标工程待核对",true));
-                    body.Children.Add(new TextBox{IsReadOnly=true,Text=String.Join(Environment.NewLine,references),
-                        TextWrapping=TextWrapping.Wrap,MaxHeight=370,VerticalScrollBarVisibility=ScrollBarVisibility.Auto});
-                }
-            }
-            var dialog=SceneDialog("导出步骤组合",body);
-            StationSetupAppearance.Apply(dialog);
-            dialog.ShowDialog();
-        }catch(Exception error){MessageBox.Show(window,error.GetBaseException().Message,"导出步骤组合");}
-        finally{action.IsEnabled=true;}
+        E<Button>("ExportStepGroup").Click+=(s,e)=>OpenProjectFlow();
     }
     void ShowSolutionTransfer(){
         if(solutionTransferWindow!=null){solutionTransferWindow.Activate();return;}
