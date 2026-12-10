@@ -155,14 +155,14 @@ public partial class Tool {
         ConnectionIoEvent(ev);string type=Json.Str(ev,"type"),msg=Json.Str(ev,"message");if(msg.Length>0)Message(msg,false,(new[]{"error","io_error","sequence_error","manual_error"}.Contains(type)||type=="manual_result"&&!Json.Bool(ev,"confirmed")));
         if(type=="config"){var cfg=Json.Value(ev,"config") as Dictionary<string,object>;string kind=Json.Str(cfg,"plc_type");var details=Json.Value(cfg,kind) as Dictionary<string,object>;I<TextBlock>("ConfigInfo").Text=(kind=="ab"?"Allen-Bradley":"Siemens")+" · "+Json.Str(details,"ip");}
         if(type=="connected"||type=="state"){
-            if(type=="connected"){connected=true;SetIoState();}
+            if(type=="connected"){connected=true;ioReadOnly=Json.Bool(ev,"read_only");SetIoState();}
             var di=BigInteger.Parse(Json.Str(ev,"di"));var dout=BigInteger.Parse(Json.Str(ev,"do"));int ni=(int)Json.Num(ev,"di_length"),no=(int)Json.Num(ev,"do_length");
             UpdateManualSnapshot(ev,di,dout,ni,no);I<TextBlock>("Connection").Text="已连接 · "+Json.Str(ev,"mode")+" · DI "+ni+" / DO "+no;
         }
         if(type=="relations")foreach(var r in Json.Rows(Json.Value(ev,"relations"))){var relation=Relation.Read(r);if(!relations.Any(x=>x.@do==relation.@do&&x.di==relation.di&&x.timeout==relation.timeout))relations.Add(relation);}
         if(type=="running")running=true;
         if(new[]{"sequence_done","sequence_stopped","sequence_error"}.Contains(type))running=false;
-        if(type=="disconnected"){connected=false;running=false;I<TextBlock>("Connection").Text="未连接";}
+        if(type=="disconnected"){connected=false;running=false;ioReadOnly=false;I<TextBlock>("Connection").Text="未连接";}
         if(type=="running"||type=="disconnected"||type.StartsWith("sequence_"))SetIoState();
         if(type=="io_error"){I<TextBlock>("Connection").Text="连接或 IO 刷新异常";I<Button>("Run").IsEnabled=false;}
         ManualEvent(ev);

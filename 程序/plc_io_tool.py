@@ -220,30 +220,131 @@ def load_io_config(path, suite):
 def display_mapping(data):
     """Read numbering metadata only. Never connect or modify the selected IO map."""
     path = data.get('path') or data.get('config_path')
-    candidates = list((Path(path).parent / 'io_map').glob('*.json'))
+    from station_io_config import mapping_candidates, mapping_folder
+    directory=mapping_folder(path)
+    candidates = mapping_candidates(directory)
     if not data.get('mapping_path') and not candidates:
-        return dict(path='', segments=None, message='未选择 IO 映射，实时面板使用 PLC 实际位号。')
+        return dict(path='', segments=None,config_path=str(path),hub_address=data.get('hub_address'),
+                    message='实时面板使用 PLC 实际位号。')
     from viz_block_export import load_mapping
-    mapping = load_mapping(data['suite'], path, data.get('mapping_path'))
+    chosen=data.get('mapping_path')
+    if not chosen and len(candidates)>1 and (directory.parent.parent/'.msoln').is_file():
+        from station_inspect import inspect_station
+        inspection=inspect_station({'solution':str(directory.parent.parent),'config_path':str(path)})
+        address=inspection['robot'].get('host')
+        matches=[row['path'] for row in inspection['maps'] if address and row['robot_ip']==address]
+        valid=inspection['maps']
+        if len(matches)==1:chosen=matches[0]
+        elif len(valid)==1 and (not address or not valid[0]['robot_ip']):chosen=valid[0]['path']
+    mapping = load_mapping(data['suite'], path, chosen)
     return dict(path=mapping['path'], segments=mapping['segments'],
                 robot_ip=mapping['config'].get('robot_ip'), plc_service=mapping['config']['plc_service'],config_path=str(path),hub_address=str(data.get('hub_address') or '').strip(),
                 message='实时面板使用连接文件编号；动作流程仍使用 PLC 实际位。')
 
 
+class OnlinePlcReadback:
+    """Direct readback with a verified device identity, independent of an unverified IO map."""
+    mode = '工作站在线 PLC · 实际位号 · 只读'
+    read_only = True
+
+    def __init__(self, caller, kind, ip):
+        self.caller, self.kind, self.ip = caller, kind, ip
+
+    @staticmethod
+    def discover(suite, data, config, verified_writes=False):
+        from workstation_panel import WorkstationPanel
+        sys.path.insert(0, str(Path(suite) / 'Communication Component/src'))
+        from unified_service.caller import HubCaller, ServiceCaller
+        from station_io_config import match_plc
+        kind = config['plc_type']
+        ip = config[kind]['ip']
+        endpoints = WorkstationPanel.endpoints(data)
+        for endpoint in reversed(endpoints):
+            try:
+                hub = HubCaller(endpoint)
+                rows = json.loads(WorkstationPanel.bounded_call(hub, 'serviceStatuses', {'filter':{'type':'plc'}}).decode()) or []
+            except Exception:
+                continue
+            matches = []
+            for row in rows:
+                remote = endpoint.rsplit(':',1)[0]
+                host = row['ip'] if row['ip'] not in ('127.0.0.1','localhost','0.0.0.0','::') else remote
+                caller = ServiceCaller(address=host+':'+str(row['port']))
+                device = OnlinePlcReadback(caller,kind,ip)
+                try:
+                    state = device.call('getPlcStatus')
+                except Exception:
+                    continue
+                if device.matches(state):
+                    matches.append((device, state))
+            if len(matches)>1:
+                raise ValueError('同一工作站返回多个同地址 PLC 服务，请确认服务。')
+            if matches:
+                device, state = matches[0]
+                if (verified_writes and endpoint=='127.0.0.1:5308' and match_plc(state,config)
+                        and state.get('cache_ok') is True and state.get('cache_age_ms') is not None):
+                    return InstalledAdapter(suite,config,caller=device.caller)
+                return device
+        return None
+
+    def call(self, method):
+        from workstation_panel import WorkstationPanel
+        return json.loads(WorkstationPanel.bounded_call(self.caller,method,{}).decode())
+
+    def matches(self, status):
+        return status.get('plc_type')==self.kind and status.get('ip')==self.ip and status.get('connected') is True
+
+    @staticmethod
+    def decode(value, length):
+        if isinstance(value,list):
+            if len(value)==1 and length<=64:
+                value=int(value[0]) & ((1 << length)-1)
+            elif len(value)==length and all(bit in (0,1) for bit in value):
+                value=sum(int(bit)<<index for index,bit in enumerate(value))
+            else:
+                raise ValueError('PLC 服务返回了无法确认的点位编码。')
+        value=int(value)
+        if value<0 or value.bit_length()>length:
+            raise ValueError('PLC 读回值超出工作站公布的点位范围。')
+        return value
+
+    def snapshot(self):
+        status = self.call('getPlcStatus')
+        if not self.matches(status):
+            raise ConnectionError('在线 PLC 地址、类型或连接状态已变化。')
+        age=status.get('cache_age_ms')
+        if status.get('cache_ok') is False or age is not None and age>1000:
+            raise ConnectionError('工作站 PLC 读回已过期。')
+        sample = self.call('getDigitalIo')
+        lengths = {kind:int(status[kind+'_length']) for kind in ('di','do')}
+        if any(not 0<=length<=65536 for length in lengths.values()):
+            raise ValueError('PLC 服务提供的点位范围无效。')
+        return dict(di=self.decode(sample['digital_in'],lengths['di']),
+                    do=self.decode(sample['digital_out'],lengths['do']),
+                    di_length=lengths['di'],do_length=lengths['do'],mode=self.mode,read_only=True)
+
+    def close(self):
+        pass
+
+    def write(self, port, value):
+        raise ValueError('当前是工作站 PLC 只读连接。')
+
+
 class InstalledAdapter:
     """Reuse matching running Center service; otherwise explicitly connect its existing backend."""
-    def __init__(self, suite, config):
+    def __init__(self, suite, config, caller=None):
         src = Path(suite) / 'Communication Component/src'
         if not src.is_dir(): raise ValueError('找不到通信组件源目录，请检查软件安装位置。')
         sys.path.insert(0, str(src))
         # Added source directory supplies modules; use the installed communication Python for dependencies.
         from unified_service.caller import HubCaller, ServiceCaller
         from plc_io_service.plc_io_backend import create_backend
-        self.config, self.backend, self.caller = config, None, None
+        self.config, self.backend, self.caller = config, None, caller
         self.lock = threading.RLock()
         services = []
-        try: services = HubCaller('127.0.0.1:5308').find_services_by_type('plc', timeout=2)
-        except Exception: pass
+        if self.caller is None:
+            try: services = HubCaller('127.0.0.1:5308').find_services_by_type('plc', timeout=2)
+            except Exception: pass
         for service in services:
             candidate = ServiceCaller(address=service['ip'] + ':' + str(service['port']))
             status = json.loads(candidate.call('getPlcStatus', {}, timeout=2).decode())
@@ -602,13 +703,29 @@ class Worker:
         elif action == 'connect':
             if self.adapter: raise ValueError('已经连接，请先断开。')
             self.config = load_io_config(data['path'], data['suite'])
-            numbering = display_mapping(data)  # Validate before any hardware contact.
+            mapping_error = None
+            try:
+                numbering = display_mapping(data)
+            except ValueError as error:
+                mapping_error = error
+                numbering = dict(config_path=data['path'],hub_address=data.get('hub_address'))
             with self.adapter_lock:
                 from workstation_panel import WorkstationPanel,WorkstationPlcView
                 try:
-                    self.panel_adapter=WorkstationPanel.discover(data['suite'],numbering)
+                    if not mapping_error:
+                        try:
+                            self.panel_adapter=WorkstationPanel.discover(data['suite'],numbering)
+                        except (ValueError,ConnectionError) as error:
+                            mapping_error=error
                     if self.panel_adapter:self.adapter=WorkstationPlcView(self.panel_adapter)
-                    else:self.adapter=InstalledAdapter(data['suite'],self.config)
+                    else:
+                        self.adapter=OnlinePlcReadback.discover(data['suite'],numbering,self.config,not mapping_error)
+                        if getattr(self.adapter,'read_only',False):
+                            numbering=dict(path='',segments=None,message='在线 PLC 只读 · 显示实际位号。')
+                        elif mapping_error:
+                            raise mapping_error
+                        elif self.adapter is None:
+                            self.adapter=InstalledAdapter(data['suite'],self.config)
                     state=self.panel_snapshot()
                     if self.panel_adapter:numbering=self.panel_adapter.numbering(state)
                     elif numbering.get('robot_ip'):
@@ -620,7 +737,7 @@ class Worker:
                     if self.adapter:self.adapter.close()
                     self.panel_adapter=None;self.adapter=None;raise
             self.load_panel_relations(data['path'])
-            self.emit('connected', 'IO 已连接。', **state)
+            self.emit('connected', 'PLC 已读取 · 只读观察。' if state.get('read_only') else 'IO 已连接。', **state)
         elif action == 'run':
             try:
                 if not self.adapter: raise ValueError('请先连接 IO。')
@@ -644,6 +761,7 @@ class Worker:
                     if self.probing(): self.probe_stop.set()
                     self.manual_lock('手动控制已锁定；DO 保持原值。'); return
                 if not self.adapter: raise ValueError('请先连接 IO。')
+                if getattr(self.adapter,'read_only',False): raise ValueError('当前 PLC 会话只读。')
                 if self.sequence and self.sequence.is_alive(): raise ValueError('请先停止流程，再开启手动使能。')
                 seconds=finite_number(data.get('idle_seconds',self.manual.seconds),'使能空闲秒数')
                 if seconds<=0:raise ValueError('使能空闲秒数须大于 0。')

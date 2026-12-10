@@ -38,6 +38,26 @@ def read_config(path):
     return data
 
 
+def existing_plc_config(root):
+    canonical = root / "io" / "plc_io_config.json"
+    legacy = canonical.parent / "io_map" / canonical.name
+    if not canonical.exists() and legacy.is_file():
+        raw = read_config(legacy)
+        kind = raw.get("plc_type")
+        if kind in ("ab", "siemens") and isinstance(raw.get(kind), dict):
+            return legacy
+    return canonical
+
+
+def mapping_candidates(folder):
+    return sorted(path for path in folder.glob("*.json") if path.name.casefold() != "plc_io_config.json")
+
+
+def mapping_folder(config_path):
+    parent = Path(config_path).parent
+    return parent if parent.name.casefold() == "io_map" else parent / "io_map"
+
+
 def validate(raw, suite):
     kind = raw.get("plc_type")
     if kind not in ("ab", "siemens"):
@@ -78,7 +98,7 @@ def solution(request):
         raise ValueError("请选择直接包含 .msoln 的方案目录。")
     io = root / "io"
     maps = io / "io_map"
-    path = io / "plc_io_config.json"
+    path = existing_plc_config(root)
     if any(item.is_symlink() or item.resolve() != item for item in (io, maps, path)):
         raise ValueError("IO 目录或配置文件指向方案外部。")
     return root, path, maps

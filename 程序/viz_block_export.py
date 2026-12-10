@@ -12,7 +12,8 @@ def load_mapping(suite, config_path, mapping_path=None):
     config = json.loads(config_path.read_text(encoding='utf-8-sig'))
     if config.get('plc_type') not in ('ab', 'siemens'):
         raise ValueError('请使用当前工作站支持的 PLC 配置。')
-    candidates = sorted((config_path.parent / 'io_map').glob('*.json'))
+    from station_io_config import mapping_candidates, mapping_folder
+    candidates = mapping_candidates(mapping_folder(config_path))
     if mapping_path:
         selected = Path(mapping_path).resolve()
     elif len(candidates) == 1:
@@ -34,7 +35,7 @@ def load_mapping(suite, config_path, mapping_path=None):
         raise ValueError('IO 映射引用的 PLC 服务与所选 PLC 配置不一致。')
     return dict(path=str(selected), config=normalized,
                 segments={kind: module.segments_for(normalized, kind) for kind in ('di', 'do')},
-                source_root=str(config_path.parent.parent))
+                source_root=str(mapping_folder(config_path).parent.parent))
 
 
 def plc_to_viz(mapping, kind, port):

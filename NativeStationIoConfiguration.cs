@@ -49,6 +49,9 @@ public partial class Tool {
         if(root.Length==0)return;
         try {
             string path=Path.Combine(root,"io","plc_io_config.json");
+            string directory=Path.Combine(root,"io","io_map");
+            string legacy=Path.Combine(directory,"plc_io_config.json");
+            if(!File.Exists(path)&&File.Exists(legacy))path=legacy;
             if(!File.Exists(path)){
                 stationIoCardStatus.Text=Directory.Exists(root)?"缺少 PLC 配置 · 可直接新建":"工作站方案目录无法访问";
                 return;
@@ -63,11 +66,21 @@ public partial class Tool {
                 type=="siemens"&&new[]{"rack","slot","db_number","di_start_byte","di_length","do_start_byte","do_length",
                     "heartbeat_byte","heartbeat_bit"}.All(key=>details.ContainsKey(key)));
             stationIoCardStatus.Text=valid?(type=="ab"?"Allen-Bradley":"Siemens")+" · "+ip:"PLC 配置字段缺失 · 请打开修复";
-            string directory=Path.Combine(root,"io","io_map");
             if(!Directory.Exists(directory))return;
-            var paths=Directory.GetFiles(directory,"*.json");
+            var paths=Directory.GetFiles(directory,"*.json").Where(candidate=>
+                !Path.GetFileName(candidate).Equals("plc_io_config.json",StringComparison.OrdinalIgnoreCase)&&
+                IsStationIoMap(candidate)).ToArray();
             if(paths.Length==1)mapping.Text=paths[0];
         }catch(Exception error){stationIoCardStatus.Text="PLC 配置待修复 · "+error.GetBaseException().Message;}
+    }
+
+    static bool IsStationIoMap(string path){
+        try{
+            string mode=Json.Str(Json.Read(File.ReadAllText(path)),"mode");
+            return mode=="append"||mode=="custom"||mode=="passthrough";
+        }catch(IOException){return false;}
+        catch(ArgumentException){return false;}
+        catch(InvalidOperationException){return false;}
     }
 
     async Task<Dictionary<string,object>> StationIoRequest(string root,string action,object config=null,object rows=null,string revision=null){

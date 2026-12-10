@@ -69,7 +69,7 @@ public partial class Tool {
     ObservableCollection<string> signalHistory=new ObservableCollection<string>();
     IoChannel selectedChannel;
     DispatcherTimer manualTimer;Stopwatch manualClock=Stopwatch.StartNew(),sampleClock=new Stopwatch();
-    bool ioHealthy,manualArmed,manualSync,manualEnablePending,manualWritePending;
+    bool ioHealthy,ioReadOnly,manualArmed,manualSync,manualEnablePending,manualWritePending;
     IoChannel lastManualChannel;string lastManualRequestId="";int lastManualTarget;bool lastManualConfirmed;
     double manualDeadline,pendingSince;string diTag="Mmind_DI",doTag="Mmind_DO";
 
@@ -93,6 +93,7 @@ public partial class Tool {
     void RequestManualEnable(bool enable){
         if(manualSync)return;
         try{
+            if(enable&&ioReadOnly)throw new Exception("当前为 PLC 只读观察。");
             if(enable&&(!connected||!ioHealthy||running))throw new Exception("请先连接 IO 并取得有效数据；流程执行时不能手动使能。");
             manualEnablePending=true;pendingSince=manualClock.Elapsed.TotalSeconds;
             if(!enable)SetManualLease(false,0);else SyncManualCheck(false);
@@ -108,7 +109,7 @@ public partial class Tool {
     }
     void ManualAvailability(){
         if(manualTimer==null)return;
-        bool usable=connected&&ioHealthy&&!running&&!manualWritePending&&!closing&&!probeBusy&&!probeCommandPending;
+        bool usable=connected&&ioHealthy&&!ioReadOnly&&!running&&!manualWritePending&&!closing&&!probeBusy&&!probeCommandPending;
         I<ToggleButton>("ManualEnable").IsEnabled=usable&&!manualEnablePending;RefreshQuickManual(usable);
         I<TextBox>("ManualIdleSeconds").IsEnabled=!manualArmed&&!manualEnablePending;
         I<ProgressBar>("ManualProgress").Maximum=manualIdleSeconds;
@@ -116,7 +117,7 @@ public partial class Tool {
         foreach(var ch in doChannels.Concat(homeDo).Distinct())ch.CanWrite(write&&ch.Value.HasValue);
         I<Button>("Run").IsEnabled=connected&&ioHealthy&&manualArmed&&!running&&!manualWritePending&&!probeBusy&&!probeCommandPending&&!sequenceRequestPending;
         UpdateProbeButtons();
-        if(!manualEnablePending)I<TextBlock>("ManualStatus").Text=running?"执行中 · 空闲计时暂停":manualWritePending?"正在写入，等待设备读回…":manualArmed?"手动使能已开启":"手动操作已锁定";
+        if(!manualEnablePending)I<TextBlock>("ManualStatus").Text=connected&&ioReadOnly?"PLC 只读观察":running?"执行中 · 空闲计时暂停":manualWritePending?"正在写入，等待设备读回…":manualArmed?"手动使能已开启":"手动操作已锁定";
         I<Border>("EnableCard").Background=GzcTheme.Map("Background",manualArmed?armedCardBrush:lockedCardBrush);
         if(selectedChannel!=null)UpdateSignalDetail();
         UpdateExperienceAvailability();RefreshActionHierarchy();

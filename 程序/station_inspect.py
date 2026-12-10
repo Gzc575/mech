@@ -3,6 +3,7 @@ import hashlib,json,sys
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 from scene_project_reader import document,project_file,captures
+from station_io_config import existing_plc_config, mapping_candidates, mapping_folder
 
 def fingerprint(path):
     p=Path(path) if path else None
@@ -32,7 +33,7 @@ def inspect_station(request):
             robot_type=str(robots[0].get('robot_type','')) if len(robots)==1 else ''
             result['robot']=dict(host=server.get('ip',''),robot_type=robot_type,source=str(viz),note='地址来自 Viz 工程；协议和控制柜型号须核对。')
         except Exception as ex:result['issues'].append('Viz配置：'+str(ex))
-    path=Path(request['config_path']) if request.get('config_path') else root/'io/plc_io_config.json'
+    path=Path(request['config_path']) if request.get('config_path') else existing_plc_config(root)
     result['config_path']=str(path)
     if path.is_file():
         try:
@@ -41,9 +42,11 @@ def inspect_station(request):
         except Exception as ex:result['issues'].append('PLC配置：'+str(ex))
     else:result['issues'].append('未找到PLC配置：'+str(path))
     maps=[]
-    for p in sorted((path.parent/'io_map').glob('*.json')):
+    for p in mapping_candidates(mapping_folder(path)):
         try:
-            raw=json.loads(p.read_text('utf-8-sig'));maps.append(dict(path=str(p),name=p.stem,robot_ip=raw.get('robot_ip',''),fingerprint=fingerprint(p)))
+            raw=json.loads(p.read_text('utf-8-sig'))
+            if isinstance(raw,dict) and raw.get('mode') in ('append','custom','passthrough'):
+                maps.append(dict(path=str(p),name=p.stem,robot_ip=raw.get('robot_ip',''),fingerprint=fingerprint(p)))
         except Exception as ex:result['issues'].append('IO映射 '+p.name+'：'+str(ex))
     result['projects'].sort(key=lambda r:r['index'] if isinstance(r['index'],(int,float)) else 99999)
     result['maps']=maps

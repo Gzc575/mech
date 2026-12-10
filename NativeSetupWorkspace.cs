@@ -151,9 +151,10 @@ public partial class Tool {
             input.MinHeight=36;
             input.Padding=new Thickness(9,3,9,3);
         }
-        ioSetup.Children.Add(fields);
+        var advancedIo=new StackPanel();
+        advancedIo.Children.Add(fields);
         ioChanges=new StackPanel();
-        ioSetup.Children.Add(ioChanges);
+        advancedIo.Children.Add(ioChanges);
         savedIoDraft=ReadSavedIoDraft();
         foreach(string key in new[]{"ConfigPath","MappingPath","IoHubAddress"})
             I<TextBox>(key).TextChanged+=(s,e)=>{
@@ -179,12 +180,16 @@ public partial class Tool {
             action.VerticalAlignment=VerticalAlignment.Center;
         }
         var readTools=new WrapPanel();
-        read.Content="读取并保存 IO";readTools.Children.Add(read);
-        readTools.Children.Add(SLButton("打开 IO 总表",()=>{SetupJump("NavIo");ShowIoOverview();}));
+        read.Content="读取并保存 IO";advancedIo.Children.Add(read);
+        readTools.Children.Add(SLButton("连接并查看 IO",()=>{
+            SetupJump("NavIo");ShowIoOverview();
+            if(!connected&&!connectionIoPending)I<Button>("Connect").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        },true));
         var numbering=I<TextBlock>("NumberingHint");
         Detach(numbering);
         ioSetup.Children.Add(readTools);
         ioSetup.Children.Add(numbering);
+        ioSetup.Children.Add(new Expander{Header="高级连接配置",Content=advancedIo});
         configurationIoStatus=ConfigurationStatus();
         ioSetup.Children.Add(configurationIoStatus);
 
@@ -349,6 +354,7 @@ public partial class Tool {
         string chosen=PickFolder("选择工作站方案目录",E<TextBox>("Solution").Text);
         if (chosen==null) return;
         configurationSchemePath.Text=chosen;
+        UseConfigurationScheme();
     }
 
     async void CreateStandardStation() {
