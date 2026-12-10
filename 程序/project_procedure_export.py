@@ -1,0 +1,158 @@
+"""Export an entire saved Viz or Vision workflow as a native JSON procedure."""
+import argparse
+import json
+from pathlib import Path
+import re
+import sys
+import tempfile
+import uuid
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from solution_export import Document, IMPORTANT, io_path, publish_move
+
+
+REFERENCE_FIELDS = {
+    'vision_name': 'Vision 工程', 'visionservicewhoselatestpclshouldbeusedinplanning': 'Vision 工程',
+    'toolname': '工具', 'tool_name': '工具', 'end_effector_name': '工具',
+    'model_name': '模型', 'modelpackagename': '模型包', 'workobject_name': '工件',
+    'calibgroupname': '标定组', 'virtualcalibgroupname': '虚拟标定组', 'cameraid': '相机',
+    'roifile': 'ROI 文件', 'roifilename': 'ROI 文件',
+}
+FILE_SUFFIXES = {'.py', '.json', '.vis', '.viz', '.stl', '.ply', '.pcd', '.obj', '.dlk'}
+GUID = re.compile(r'^\{?[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}\}?$')
+
+
+def group_nodes(group, kind, nodes, references):
+    child_key = 'tasks' if kind == 'viz' else 'steps'
+    children = group.get(child_key)
+    if not isinstance(children, list):
+        raise ValueError('步骤组合缺少有效的子步骤。')
+    nodes.append(group)
+    local = set()
+    if kind == 'viz':
+        entry = group.get('entry')
+        if not isinstance(entry, dict) or not entry.get('guid'):
+            raise ValueError('Viz 步骤组合缺少入口。')
+        nodes.append(entry)
+        local.add(entry['guid'])
+    for node in children:
+        if not isinstance(node, dict) or not node.get('guid'):
+            raise ValueError('工程包含缺少标识的步骤。')
+        local.add(node['guid'])
+        if node.get('type') == ('procedure' if kind == 'viz' else 'Procedure'):
+            group_nodes(node, kind, nodes, references)
+        else:
+            nodes.append(node)
+    if kind == 'viz':
+        collections = (('transitions', ('source_guid', 'dest_guid')),)
+    else:
+        collections = (('data_flows', ('src_step', 'dest_step')),
+                       ('ctrl_flows', ('src_step', 'dest_step')),
+                       ('procedure_entries', ('step',)), ('procedure_ends', ('step',)))
+    for key, fields in collections:
+        for edge in group.get(key, []):
+            for field in fields:
+                endpoint = edge.get(field)
+                if endpoint is not None and endpoint not in local:
+                    references.add(f'组合外连线：{key} / {endpoint}')
+
+
+def copy_with_ids(value, guid_map):
+    if isinstance(value, dict):
+        return {guid_map.get(key, key): copy_with_ids(child, guid_map)
+                for key, child in value.items()}
+    if isinstance(value, list):
+        return [copy_with_ids(child, guid_map) for child in value]
+    return guid_map.get(value, value) if isinstance(value, str) else value
+
+
+def references_in(value, result, field='', step=''):
+    if isinstance(value, dict):
+        step = value.get('objectName') or step
+        if isinstance(value.get('digital_list'), list) and value['digital_list']:
+            direction = {'set_do': 'DO', 'check_di': 'DI'}.get(value.get('type'), 'IO')
+            for point in value['digital_list']:
+                if isinstance(point, dict) and type(point.get('port')) is int:
+                    result.add(f'{direction}{point["port"]} · 核对目标工程映射')
+        for key, child in value.items():
+            references_in(child, result, key.lower(), step)
+    elif isinstance(value, list):
+        for child in value:
+            references_in(child, result, field, step)
+    elif isinstance(value, str) and value.strip() and not value.startswith('<resource>'):
+        category = REFERENCE_FIELDS.get(field)
+        if category is None and (field in IMPORTANT or 'path' in field or 'file' in field):
+            if Path(value.replace('\\', '/')).suffix.lower() in FILE_SUFFIXES:
+                category = '外部文件'
+        if category:
+            result.add(f'{category}：{value}' + (f' · {step}' if step else ''))
+
+
+def export(source, destination):
+    source = source.resolve(strict=True)
+    destination = destination.resolve()
+    kind = source.suffix.lower().lstrip('.')
+    if kind not in ('viz', 'vis'):
+        raise ValueError('请选择 .viz 或 .vis 工程文件。')
+    if destination.suffix.lower() != '.json' or destination.exists():
+        raise ValueError('请为步骤组合选择一个尚未存在的 JSON 文件。')
+    raw = Document(source).obj
+    group = raw.get('mission') if kind == 'viz' else raw
+    if not isinstance(group, dict) or group.get('type') != ('procedure' if kind == 'viz' else 'Procedure'):
+        raise ValueError('文件中没有可识别的原生步骤组合。')
+    if not group.get('tasks' if kind == 'viz' else 'steps'):
+        raise ValueError('源工程没有步骤。')
+
+    nodes, references = [], set()
+    group_nodes(group, kind, nodes, references)
+    guid_map = {}
+    for node in nodes:
+        key = node.get('guid')
+        if not isinstance(key, str) or not GUID.fullmatch(key) or key in guid_map:
+            raise ValueError('工程存在空白、无效或重复的步骤标识。')
+        generated = str(uuid.uuid4())
+        guid_map[key] = '{'+generated+'}' if key.startswith('{') else generated
+    references_in(group, references)
+    if kind == 'viz':
+        for key, label in (('robots','机器人与坐标系'), ('model_library','场景模型库'),
+                           ('global_tool_action_info','工具动作')):
+            if raw.get(key):
+                references.add('目标工程需核对：'+label)
+    if any((folder/'parameter_recipe_config.json').is_file() for folder in (source.parent, source.parent.parent)):
+        references.add('工程参数配方：parameter_recipe_config.json')
+    name = source.stem
+    result = copy_with_ids(group, guid_map)
+    result['objectName'] = name
+    result['template_trTypes'] = {**result.get('template_trTypes', {}), 'zh': name, 'en': name}
+    if kind == 'vis':
+        result.setdefault('version', raw.get('project_modified_version', '2.2.2'))
+        result.setdefault('template_type', name)
+        result.setdefault('procedure_entries', [])
+        result.setdefault('procedure_ends', [])
+    # Serialize before touching the destination; leave no half-written import file.
+    material = json.dumps(result, ensure_ascii=False, indent=2, allow_nan=False)
+    with tempfile.TemporaryDirectory(prefix='.gzc-procedure-', dir=destination.parent) as scratch:
+        staged = Path(scratch)/destination.name
+        staged.write_text(material, encoding='utf-8')
+        publish_move(staged, destination)
+    return dict(path=str(destination), kind=kind, steps=len(nodes)-1-
+                (sum(isinstance(node.get('entry'),dict) for node in nodes) if kind=='viz' else 0),
+                references=sorted(references))
+
+
+def main():
+    args = argparse.ArgumentParser()
+    args.add_argument('source', type=Path)
+    args.add_argument('destination', type=Path)
+    request = args.parse_args()
+    try:
+        result = export(request.source, request.destination)
+        print(json.dumps(dict(type='result', **result), ensure_ascii=True))
+    except Exception as error:
+        print(json.dumps(dict(type='error', message=str(error)), ensure_ascii=True))
+        return 1
+    return 0
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())
