@@ -43,19 +43,14 @@ public partial class Tool {
  void BuildDirectIo(){
   directIoTab=new TabItem{Header="IO 直连",Tag="main",Style=io.TryFindResource(typeof(TabItem)) as Style};
   var page=new StackPanel{Margin=new Thickness(0,10,0,0)};var config=new StackPanel();var line=new WrapPanel();
-  directDevice=new ComboBox{Width=160,Tag="GlassSelect",Margin=new Thickness(0,0,14,6),ItemsSource=new[]{"PLC · AB","机器人 · 安川"},SelectedIndex=0};line.Children.Add(GlassSelectHost(directDevice,"直连设备",true));
+  line.Children.Add(Label("设备"));directDevice=new ComboBox{Width=160,Tag="GlassSelect",Margin=new Thickness(8,0,14,8),ItemsSource=new[]{"PLC · AB","机器人 · 安川"},SelectedIndex=0};line.Children.Add(directDevice);
   line.Children.Add(Label("IP"));directHost=new TextBox{Width=172,Margin=new Thickness(8,0,14,8),ToolTip="PLC 留空时沿用所选配置的 IP"};line.Children.Add(directHost);
   directConnect=ActionButton("连接设备",ConnectDirectIo,true);directDisconnect=ActionButton("断开",()=>DirectSend(new{action="disconnect"}));line.Children.Add(directConnect);line.Children.Add(directDisconnect);config.Children.Add(line);
   directPlcFields=new StackPanel();var plcLine=new DockPanel();var browse=ActionButton("选择 PLC 配置",()=>{var path=PickFile("AB PLC 配置 (*.json)|*.json");if(path!=null){directConfigPicked=true;directConfig.Text=path;ReadDirectPlcIp();}});DockPanel.SetDock(browse,Dock.Right);plcLine.Children.Add(browse);directConfig=new TextBox{IsReadOnly=true,MinWidth=220,Margin=new Thickness(0,0,8,8),ToolTip="沿用 AB 配置的标签、长度与心跳"};plcLine.Children.Add(directConfig);directPlcFields.Children.Add(plcLine);config.Children.Add(directPlcFields);
   directRobotFields=new StackPanel();var ports=new WrapPanel();ports.Children.Add(Label("读回 UDP"));directReadPort=new TextBox{Text="10040",Width=75,Margin=new Thickness(8,0,18,8)};ports.Children.Add(directReadPort);ports.Children.Add(Label("输出 TCP"));directCommandPort=new TextBox{Text="11000",Width=75,Margin=new Thickness(8,0,18,8)};ports.Children.Add(directCommandPort);directRobotFields.Children.Add(new Expander{Header="连接选项",Content=ports,Margin=new Thickness(0,0,0,8)});config.Children.Add(directRobotFields);
   directHint=Label("");config.Children.Add(directHint);directStatus=Label("未连接");config.Children.Add(directStatus);page.Children.Add(Card(config));
   var actions=new WrapPanel();directArm=new CheckBox{Content="手动使能",VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(0,0,16,6)};directArm.Click+=(s,e)=>{if(!directSyncArm)SetDirectManual(directArm.IsChecked==true);};
-  var armControl=MountOriginalGlass(directArm,false,new OriginalGlassField{
-   Control=directArm,Kind="checkbox",Label="手动使能",Value=()=>directArmed,
-   Change=value=>{if(value is bool)SetDirectManual((bool)value);}
-  });
-  if(armControl!=directArm)armControl.Width=134;
-  actions.Children.Add(armControl);
+  actions.Children.Add(directArm);
   directLease=Label("输出已锁定");directLease.Margin=new Thickness(0,6,18,0);actions.Children.Add(directLease);
   directZero=ActionButton("选中 DO 置 0",()=>WriteDirectIo(0));directOne=ActionButton("选中 DO 置 1",()=>WriteDirectIo(1));actions.Children.Add(directZero);actions.Children.Add(directOne);directStop=ActionButton("停止并锁定",()=>{DirectSend(new{action="stop"});directArmed=false;DirectAvailability();});actions.Children.Add(directStop);actions.Children.Add(ActionButton("新一轮观察",ResetDirectObservation));actions.Children.Add(ActionButton("测试记录 / 比较",ShowIoRoundComparison));page.Children.Add(actions);
   var panes=new Grid();

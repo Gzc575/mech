@@ -140,7 +140,7 @@ public partial class Tool {
         ioOverviewFilter.VerticalAlignment=VerticalAlignment.Center;
         ioOverviewFilter.Margin=new Thickness(0,0,8,0);
         search.Children.Add(ioOverviewSearch);
-        search.Children.Add(GlassSelectHost(ioOverviewFilter,"筛选点位",true));
+        search.Children.Add(ioOverviewFilter);
         DockPanel.SetDock(search,Dock.Top);
 
 

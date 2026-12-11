@@ -22,13 +22,6 @@ namespace MechMindExportTool {
 
         public DateTime Date { get { return new DateTime((int)year.SelectedItem,(int)month.SelectedItem,(int)day.SelectedItem); } }
 
-        public void SetDate(DateTime date) {
-            if(date.Year<1900)return;
-            year.SelectedItem=date.Year;
-            month.SelectedItem=date.Month;
-            day.SelectedItem=date.Day;
-        }
-
         void RefreshDays() {
             if(year.SelectedItem==null||month.SelectedItem==null)return;
             int limit=DateTime.DaysInMonth((int)year.SelectedItem,(int)month.SelectedItem);
@@ -62,7 +55,7 @@ namespace MechMindExportTool {
             customLogDates=new RadioButton{Content="自定义日期",GroupName="LogMode",Margin=new Thickness(20,0,0,0)};
             modes.Children.Insert(3,customLogDates);
             var parent=(Panel)LogicalTreeHelper.GetParent(modes);
-            var range=new WrapPanel{Margin=new Thickness(0,0,0,12)};
+            var range=new WrapPanel{Margin=new Thickness(0,0,0,12),Visibility=Visibility.Collapsed};
             var today=DateTime.Today;
             logFrom=new GlassDateReel("起始",today);
             logThrough=new GlassDateReel("结束",today);
@@ -72,22 +65,10 @@ namespace MechMindExportTool {
                 stack.Children.Add(item.Reel);
                 range.Children.Add(stack);
             }
-            var dateControls=MountOriginalGlass(range,true,DateField(logFrom,"起始日期"),DateField(logThrough,"结束日期"));
-            dateControls.Visibility=Visibility.Collapsed;
-            parent.Children.Insert(parent.Children.IndexOf(modes)+1,dateControls);
-            customLogDates.Checked+=(s,e)=>{dateControls.Visibility=Visibility.Visible;Modes();};
-            customLogDates.Unchecked+=(s,e)=>dateControls.Visibility=Visibility.Collapsed;
-            dateControls.SetBinding(UIElement.IsEnabledProperty,new System.Windows.Data.Binding("IsEnabled"){Source=modes});
-        }
-
-        OriginalGlassField DateField(GlassDateReel reel,string name) {
-            return new OriginalGlassField{Control=reel,Kind="date",Label=name,
-                Value=()=>reel.Date.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture),
-                Change=value=>{
-                    DateTime date;
-                    if(DateTime.TryParseExact(value as string,"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out date))
-                        reel.SetDate(date);
-                }};
+            parent.Children.Insert(parent.Children.IndexOf(modes)+1,range);
+            customLogDates.Checked+=(s,e)=>{range.Visibility=Visibility.Visible;Modes();};
+            customLogDates.Unchecked+=(s,e)=>range.Visibility=Visibility.Collapsed;
+            range.SetBinding(UIElement.IsEnabledProperty,new System.Windows.Data.Binding("IsEnabled"){Source=modes});
         }
 
         string LogDateArgument(GlassDateReel reel) {
@@ -103,7 +84,7 @@ namespace MechMindExportTool {
             Action complete=()=>{
                 bool accepted=slider.Value>=slider.Maximum-0.01;
                 slider.Value=slider.Minimum;
-                if(accepted)try{confirm();}catch(Exception error){Message(error.GetBaseException().Message);}
+                if(accepted)confirm();
             };
             slider.AddHandler(Thumb.DragCompletedEvent,new DragCompletedEventHandler((s,e)=>{
                 if(e.Canceled)slider.Value=0;
@@ -118,11 +99,7 @@ namespace MechMindExportTool {
             grid.Children.Add(slider);
             grid.Children.Add(new TextBlock{Text=label,IsHitTestVisible=false,VerticalAlignment=VerticalAlignment.Center,
                 HorizontalAlignment=HorizontalAlignment.Center,Margin=new Thickness(16,6,0,0)});
-            var host=MountOriginalGlass(grid,false,new OriginalGlassField{
-                Control=grid,Kind="slide",Label=label,Change=value=>{if(value is bool&&(bool)value)confirm();}
-            });
-            if(host!=grid)host.Width=320;
-            return host;
+            return grid;
         }
     }
 }

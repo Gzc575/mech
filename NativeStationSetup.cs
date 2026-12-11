@@ -78,8 +78,7 @@ public partial class Tool {
             flow.Children.Add(tool.SLText("检查设备",true));
             var nic=Bar();
             adapters.Tag="GlassSelect";
-            StationSetupAppearance.Field(adapters);
-            nic.Children.Add(tool.GlassSelectHost(adapters,"网卡"));
+            AddField(nic,"网卡",adapters);
             checkNetwork=tool.SLButton("检查并连接",()=>Run(Scan),true);
             nic.Children.Add(checkNetwork);
             flow.Children.Add(nic);

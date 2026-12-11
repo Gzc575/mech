@@ -176,7 +176,7 @@ public partial class Tool {
         var fields=new StackPanel();
         body.Children.Add(fields);
         var type=new ComboBox{ItemsSource=new[]{"Allen-Bradley · EtherNet/IP","Siemens · S7"},SelectedIndex=0};
-        fields.Children.Add(GlassSelectHost(type,"PLC 类型"));
+        fields.Children.Add(type);
         var ip=SLField(fields,"PLC IP",foundIp.Length>0?foundIp:stationIoDeviceHint);
         var ab=new StackPanel();
         fields.Children.Add(ab);
