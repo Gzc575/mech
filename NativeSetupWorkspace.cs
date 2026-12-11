@@ -15,7 +15,6 @@ public partial class Tool {
     TextBox configurationSchemePath;
     TextBlock configurationCamera;
     TextBlock configurationIoStatus;
-    Expander configurationBackup;
     string pendingIoConfiguration;
     StackPanel schemeChanges,ioChanges;
     Button configurationSchemeApply;
@@ -75,11 +74,9 @@ public partial class Tool {
         var station=ConfigurationSection("1  选方案");
         var pathBar=new DockPanel { Margin=new Thickness(0,0,0,6) };
         var apply=configurationSchemeApply=SLButton("使用此路径",UseConfigurationScheme);
-        var browse=SLButton("选择目录…",BrowseConfigurationScheme);
+        var browse=SLButton("手动选择…",BrowseConfigurationScheme);
         DockPanel.SetDock(apply,Dock.Right);
-        DockPanel.SetDock(browse,Dock.Right);
         pathBar.Children.Add(apply);
-        pathBar.Children.Add(browse);
         configurationSchemePath=new TextBox { Name="ConfigurationSchemePath",Text=E<TextBox>("Solution").Text,Padding=new Thickness(8) };
         configurationSchemePath.Padding=new Thickness(9,4,9,4);
         configurationSchemePath.ToolTip="可粘贴方案目录或 .msoln 文件路径";
@@ -96,8 +93,13 @@ public partial class Tool {
         automaticProjectStatus=ConfigurationStatus();
         automaticProjectStatus.Visibility=Visibility.Collapsed;
         station.Children.Add(automaticProjectStatus);
-        readCurrentProjectButton=SLButton("使用当前 Vision / Viz 方案",()=>ReadOpenProjects(true),true);
-        station.Children.Insert(1,readCurrentProjectButton);
+        readVizProjectButton=SLButton("使用当前 Viz",()=>ReadOpenProjects(true,"viz"),true);
+        readVisionProjectButton=SLButton("使用当前 Vision",()=>ReadOpenProjects(true,"vision"),true);
+        var schemeSources=new WrapPanel { Margin=new Thickness(0,4,0,2) };
+        schemeSources.Children.Add(readVizProjectButton);
+        schemeSources.Children.Add(readVisionProjectButton);
+        schemeSources.Children.Add(browse);
+        station.Children.Insert(1,schemeSources);
         schemeChanges=new StackPanel();
         station.Children.Add(schemeChanges);
         E<TextBox>("Solution").TextChanged+=(s,e)=>{
@@ -200,7 +202,7 @@ public partial class Tool {
         advancedIo.Children.Add(numbering);
         advancedIo.Children.Add(readTools);
         environment.Children.Add(advancedIo);
-        suite.Children.Add(ConfigurationOptions("软件版本与连接配置",environment));
+        suite.Children.Add(ConfigurationOptions("软件版本与连接配置","Mech-Mind 版本 · PLC 配置 · IO 映射 · 服务地址",environment));
         configurationIoStatus=ConfigurationStatus();
         ioSetup.Children.Add(configurationIoStatus);
 
@@ -217,10 +219,8 @@ public partial class Tool {
         maintenance.Children.Add(actions);
         configurationCamera=ConfigurationStatus();
         maintenance.Children.Add(configurationCamera);
-        configurationBackup=ConfigurationOptions("设备设置与维护",maintenance);
-        setupSteps.Children.Add(configurationBackup);
+        setupSteps.Children.Add(ConfigurationOptions("设备设置与维护","初始化 · 机器人 · Vision · 相机 · 诊断 · 手机服务 · 备份与恢复",maintenance));
         SizeWorkspaceActions(setupSteps,connectionHeader);
-        readCurrentProjectButton.Width=210;
         foreach(var element in ActionTree(setupSteps))
             if(element is Button)ConfigureWorkspaceButtonMotion((Button)element);
         E<TextBox>("Suite").TextChanged+=(s,e)=>RefreshConfigurationCheck();
@@ -321,7 +321,7 @@ public partial class Tool {
     static void SizeWorkspaceActions(DependencyObject root,DependencyObject excluded=null){
         foreach(DependencyObject element in ActionTree(root)){
             var button=element as Button;
-            if(button==null)continue;
+            if(button==null||Equals(button.Tag,"ConfigurationOptions"))continue;
             var parent=LogicalTreeHelper.GetParent(button);
             while(parent!=null&&parent!=excluded)parent=LogicalTreeHelper.GetParent(parent);
             if(excluded!=null&&parent==excluded)continue;
@@ -351,34 +351,91 @@ public partial class Tool {
             configurationFirstSetup.Visibility=scheme&&!plc?Visibility.Visible:Visibility.Collapsed;
     }
 
-    Expander ConfigurationOptions(string label,Panel body){
-        var expander=new Expander{Header=label,Content=body,Margin=new Thickness(0,5,0,4)};
-        expander.Expanded+=(s,e)=>{
-            if(e.OriginalSource!=s||!pressFeedback||appearanceIntensity<=0||!SystemParameters.ClientAreaAnimation)return;
-            body.BeginAnimation(UIElement.OpacityProperty,new DoubleAnimation(.58,1,
-                new Duration(TimeSpan.FromMilliseconds(155))){EasingFunction=new CubicEase{EasingMode=EasingMode.EaseOut}});
+    FrameworkElement ConfigurationOptions(string label,string summary,Panel body){
+        var container=new StackPanel { Margin=new Thickness(0,5,0,4) };
+        var details=SLCard(body);
+        details.Margin=new Thickness(0,4,0,0);
+        details.Visibility=Visibility.Collapsed;
+        var heading=new DockPanel();
+        var chevron=new System.Windows.Shapes.Path {
+            Width=11,Height=6,Stretch=Stretch.Fill,StrokeThickness=1.5,
+            Data=Geometry.Parse("M 0,0 L 5.5,5 L 11,0"),
+            VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(16,0,2,0),
+            RenderTransformOrigin=new Point(.5,.5)
         };
-        return expander;
+        var rotation=new RotateTransform();
+        chevron.RenderTransform=rotation;
+        DockPanel.SetDock(chevron,Dock.Right);
+        heading.Children.Add(chevron);
+        var labels=new StackPanel();
+        labels.Children.Add(new TextBlock { Text=label,FontWeight=FontWeights.SemiBold });
+        labels.Children.Add(new TextBlock { Text=summary,FontSize=11,Opacity=.76,TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,3,0,0) });
+        heading.Children.Add(labels);
+        var header=SLButton(label,()=>{
+            bool open=details.Visibility!=Visibility.Visible;
+            details.Visibility=open?Visibility.Visible:Visibility.Collapsed;
+            bool animate=pressFeedback&&appearanceIntensity>0&&SystemParameters.ClientAreaAnimation;
+            var ease=new CubicEase { EasingMode=EasingMode.EaseOut };
+            double angle=open?180:0;
+            if(animate){
+                rotation.BeginAnimation(RotateTransform.AngleProperty,new DoubleAnimation(angle,TimeSpan.FromMilliseconds(180)){EasingFunction=ease});
+                if(open)details.BeginAnimation(UIElement.OpacityProperty,new DoubleAnimation(.55,1,TimeSpan.FromMilliseconds(180)){EasingFunction=ease});
+            }else{
+                rotation.BeginAnimation(RotateTransform.AngleProperty,null);
+                rotation.Angle=angle;
+            }
+        });
+        header.Tag="ConfigurationOptions";
+        header.Content=heading;
+        header.Padding=new Thickness(15,8,15,8);
+        header.Margin=new Thickness(0);
+        header.HorizontalContentAlignment=HorizontalAlignment.Stretch;
+        chevron.SetBinding(System.Windows.Shapes.Path.StrokeProperty,new Binding("Foreground"){Source=header});
+        System.Windows.Automation.AutomationProperties.SetName(header,label);
+        System.Windows.Automation.AutomationProperties.SetHelpText(header,summary);
+        container.Children.Add(header);
+        container.Children.Add(details);
+        return container;
     }
 
     void ConfigureWorkspaceButtonMotion(Button button){
+        bool wide=Equals(button.Tag,"ConfigurationOptions");
         var scale=new ScaleTransform(1,1);
         button.RenderTransformOrigin=new Point(.5,.5);
         button.RenderTransform=scale;
-        Action<double,int> play=(value,milliseconds)=>{
+        var sheen=new RadialGradientBrush {
+            RadiusX=wide?.25:.67,RadiusY=1.45,
+            GradientStops=new GradientStopCollection {
+                new GradientStop(Color.FromArgb(130,255,255,255),0),
+                new GradientStop(Color.FromArgb(38,234,250,255),.48),
+                new GradientStop(Colors.Transparent,1)
+            }
+        };
+        button.MouseMove+=(s,e)=>{
+            if(!pressFeedback||appearanceIntensity<=0||!SystemParameters.ClientAreaAnimation||button.ActualWidth<=0||button.ActualHeight<=0)return;
+            var light=button.Template.FindName("HoverLight",button) as Border;
+            if(light==null)return;
+            if(light.Background!=sheen)light.Background=sheen;
+            var point=e.GetPosition(button);
+            sheen.Center=new Point(point.X/button.ActualWidth,point.Y/button.ActualHeight);
+            sheen.GradientOrigin=sheen.Center;
+        };
+        Action<double,int,bool> play=(value,milliseconds,spring)=>{
             bool animate=pressFeedback&&appearanceIntensity>0&&SystemParameters.ClientAreaAnimation&&button.IsEnabled;
             double target=animate?1+(value-1)*appearanceIntensity:1;
-            var easing=new CubicEase{EasingMode=EasingMode.EaseOut};
+            IEasingFunction easing=spring?(IEasingFunction)new BackEase{EasingMode=EasingMode.EaseOut,Amplitude=.55}:new CubicEase{EasingMode=EasingMode.EaseOut};
             foreach(var property in new[]{ScaleTransform.ScaleXProperty,ScaleTransform.ScaleYProperty}){
                 if(animate)scale.BeginAnimation(property,new DoubleAnimation(target,TimeSpan.FromMilliseconds(milliseconds)){EasingFunction=easing});
                 else {scale.BeginAnimation(property,null);scale.SetValue(property,1.0);}
             }
         };
-        button.MouseEnter+=(s,e)=>play(1.035,140);
-        button.MouseLeave+=(s,e)=>play(1,160);
-        button.PreviewMouseLeftButtonDown+=(s,e)=>play(.96,85);
-        button.PreviewMouseLeftButtonUp+=(s,e)=>play(button.IsMouseOver?1.035:1,145);
-        button.IsEnabledChanged+=(s,e)=>{if(!button.IsEnabled)play(1,0);};
+        double hover=wide?1.003:1.025;
+        button.MouseEnter+=(s,e)=>play(hover,130,false);
+        button.MouseLeave+=(s,e)=>play(1,155,false);
+        button.PreviewMouseLeftButtonDown+=(s,e)=>play(wide?.997:.975,75,false);
+        button.PreviewMouseLeftButtonUp+=(s,e)=>play(button.IsMouseOver?hover:1,195,true);
+        button.LostMouseCapture+=(s,e)=>play(button.IsMouseOver?hover:1,195,true);
+        button.IsEnabledChanged+=(s,e)=>{if(!button.IsEnabled)play(1,0,false);};
     }
 
     StackPanel ConfigurationSection(string title) {
