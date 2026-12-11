@@ -5,6 +5,7 @@ using System.Windows.Controls;
 using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 
 namespace MechMindExportTool {
 public partial class Tool {
@@ -18,6 +19,8 @@ public partial class Tool {
     string pendingIoConfiguration;
     StackPanel schemeChanges,ioChanges;
     Button configurationSchemeApply;
+    TextBlock configurationCheckSummary;
+    Button configurationFirstSetup;
     LocalIoDraft savedIoDraft;
 
     sealed class LocalIoDraft {
@@ -69,9 +72,9 @@ public partial class Tool {
     void SetupJump(string name) { E<Button>(name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); }
 
     void BuildConfigurationWorkspace() {
-        var station=ConfigurationSection("选择工作站方案");
+        var station=ConfigurationSection("1  选方案");
         var pathBar=new DockPanel { Margin=new Thickness(0,0,0,6) };
-        var apply=configurationSchemeApply=SLButton("应用方案",UseConfigurationScheme,true);
+        var apply=configurationSchemeApply=SLButton("使用此路径",UseConfigurationScheme);
         var browse=SLButton("选择目录…",BrowseConfigurationScheme);
         DockPanel.SetDock(apply,Dock.Right);
         DockPanel.SetDock(browse,Dock.Right);
@@ -90,12 +93,11 @@ public partial class Tool {
         pathBar.Children.Add(configurationSchemePath);
         station.Children.Add(pathBar);
         stationSummary=ConfigurationStatus();
-        station.Children.Add(stationSummary);
         automaticProjectStatus=ConfigurationStatus();
         automaticProjectStatus.Visibility=Visibility.Collapsed;
         station.Children.Add(automaticProjectStatus);
-        readCurrentProjectButton=SLButton("读取并切换当前方案",()=>ReadOpenProjects(true));
-        station.Children.Add(readCurrentProjectButton);
+        readCurrentProjectButton=SLButton("使用当前 Vision / Viz 方案",()=>ReadOpenProjects(true),true);
+        station.Children.Insert(1,readCurrentProjectButton);
         schemeChanges=new StackPanel();
         station.Children.Add(schemeChanges);
         E<TextBox>("Solution").TextChanged+=(s,e)=>{
@@ -109,7 +111,13 @@ public partial class Tool {
         };
         apply.IsEnabled=false;
 
-        var suite=ConfigurationSection("Mech-Mind 软件版本");
+        var suite=ConfigurationSection("2  核对");
+        configurationCheckSummary=ConfigurationStatus();
+        suite.Children.Add(configurationCheckSummary);
+        Detach(connectionHeader);
+        connectionHeader.Margin=new Thickness(0,3,0,5);
+        suite.Children.Add(connectionHeader);
+        var environment=new StackPanel();
         var software=new DockPanel();
         var pickSuite=SLButton("选择软件版本",StationSuitePicker);
         DockPanel.SetDock(pickSuite,Dock.Right);
@@ -132,14 +140,16 @@ public partial class Tool {
         suiteEmpty.Style=emptyStyle;
         suiteStack.Children.Add(suitePath);suiteStack.Children.Add(suiteEmpty);
         software.Children.Add(suiteStack);
-        suite.Children.Add(software);
+        environment.Children.Add(software);
 
-        var deviceRow=new Grid { Margin=new Thickness(0,6,0,0) };
-        deviceRow.ColumnDefinitions.Add(new ColumnDefinition { Width=new GridLength(2,GridUnitType.Star) });
-        deviceRow.ColumnDefinitions.Add(new ColumnDefinition { Width=new GridLength(3,GridUnitType.Star) });
-        setupSteps.Children.Add(deviceRow);
-        BuildDeviceSection(deviceRow);
-        var ioSetup=ConfigurationSection("IO 点位与映射",deviceRow,1);
+        var ioSetup=ConfigurationSection("3  连接工作站");
+        var primary=new WrapPanel();
+        connectionAllButton.Content="连接工作站";
+        primary.Children.Add(connectionAllButton);
+        configurationFirstSetup=SLButton("补充设备配置",OpenStationSetup);
+        primary.Children.Add(configurationFirstSetup);
+        ioSetup.Children.Add(primary);
+        ioSetup.Children.Add(stationSummary);
         var oldOptions=I<Expander>("IoConnectionOptions");
         var fields=(Panel)oldOptions.Content;
         oldOptions.Content=null;
@@ -187,20 +197,33 @@ public partial class Tool {
         },true));
         var numbering=I<TextBlock>("NumberingHint");
         Detach(numbering);
-        ioSetup.Children.Add(readTools);
-        ioSetup.Children.Add(numbering);
-        ioSetup.Children.Add(new Expander{Header="高级连接配置",Content=advancedIo});
+        advancedIo.Children.Add(numbering);
+        advancedIo.Children.Add(readTools);
+        environment.Children.Add(advancedIo);
+        suite.Children.Add(ConfigurationOptions("软件版本与连接配置",environment));
         configurationIoStatus=ConfigurationStatus();
         ioSetup.Children.Add(configurationIoStatus);
 
         var actions=new WrapPanel { Margin=new Thickness(0,8,0,0) };
+        actions.Children.Add(SLButton("工作站初始化",OpenStationSetup));
+        actions.Children.Add(SLButton("机器人控制",ShowRobotControl));
+        actions.Children.Add(SLButton("选择 Vision 工程",SceneChooseSolution));
+        actions.Children.Add(SLButton("相机与外参",SceneSettings));
         actions.Children.Add(SLButton("连接诊断",ShowStationDiagnostics));
         actions.Children.Add(mobileLauncher);
         actions.Children.Add(SLButton("备份配置…",StationSave));
         actions.Children.Add(SLButton("恢复配置…",StationLoad));
-        configurationBackup=new Expander { Header="诊断与维护",Content=actions,Margin=new Thickness(0,6,0,10) };
+        var maintenance=new StackPanel();
+        maintenance.Children.Add(actions);
+        configurationCamera=ConfigurationStatus();
+        maintenance.Children.Add(configurationCamera);
+        configurationBackup=ConfigurationOptions("设备设置与维护",maintenance);
         setupSteps.Children.Add(configurationBackup);
-        SizeWorkspaceActions(setupSteps);
+        SizeWorkspaceActions(setupSteps,connectionHeader);
+        readCurrentProjectButton.Width=210;
+        foreach(var element in ActionTree(setupSteps))
+            if(element is Button)ConfigureWorkspaceButtonMotion((Button)element);
+        E<TextBox>("Suite").TextChanged+=(s,e)=>RefreshConfigurationCheck();
         SetupRefresh();
     }
 
@@ -275,9 +298,11 @@ public partial class Tool {
             string current=PreviewSchemePath(E<TextBox>("Solution").Text),next=PreviewSchemePath(configurationSchemePath.Text);
             bool changed=!SameConfigurationPath(current,next);
             configurationSchemeApply.IsEnabled=changed;
+            configurationSchemeApply.Visibility=changed?Visibility.Visible:Visibility.Collapsed;
             ShowConfigurationChanges(schemeChanges,changed?new[]{Tuple.Create("方案目录",current,next)}:new Tuple<string,string,string>[0],
                 ()=>configurationSchemePath.Text=E<TextBox>("Solution").Text);
         }
+        RefreshConfigurationCheck();
         if(ioChanges==null||savedIoDraft==null)return;
         var now=ReadIoDraft();var old=savedIoDraft;
         var rows=new System.Collections.Generic.List<Tuple<string,string,string>>();
@@ -293,10 +318,13 @@ public partial class Tool {
     }
 
     const double WorkspaceActionHeight=38;
-    static void SizeWorkspaceActions(DependencyObject root){
+    static void SizeWorkspaceActions(DependencyObject root,DependencyObject excluded=null){
         foreach(DependencyObject element in ActionTree(root)){
             var button=element as Button;
             if(button==null)continue;
+            var parent=LogicalTreeHelper.GetParent(button);
+            while(parent!=null&&parent!=excluded)parent=LogicalTreeHelper.GetParent(parent);
+            if(excluded!=null&&parent==excluded)continue;
             button.MinWidth=0;
             button.MinHeight=0;
             button.Width=140;
@@ -309,34 +337,58 @@ public partial class Tool {
         }
     }
 
-    void BuildDeviceSection(Grid row){
-        var panel=ConfigurationSection("连接设备",row);
-        var connect=new WrapPanel();
-        connect.Children.Add(SLButton("工作站初始化",OpenStationSetup,true));
-        connect.Children.Add(connectionAllButton);
-        connect.Children.Add(SLButton("机器人控制",ShowRobotControl));
-        panel.Children.Add(connect);
-        var vision=new WrapPanel();
-        vision.Children.Add(SLButton("选择 Vision 工程",SceneChooseSolution));
-        vision.Children.Add(SLButton("相机与外参",SceneSettings));
-        panel.Children.Add(vision);
-        configurationCamera=ConfigurationStatus();
-        panel.Children.Add(configurationCamera);
-
+    void RefreshConfigurationCheck(){
+        if(configurationCheckSummary==null)return;
+        bool scheme=!String.IsNullOrWhiteSpace(E<TextBox>("Solution").Text);
+        string runtime=E<TextBox>("Suite").Text.Trim().TrimEnd(Path.DirectorySeparatorChar,Path.AltDirectorySeparatorChar);
+        bool plc=!String.IsNullOrWhiteSpace(I<TextBox>("ConfigPath").Text);
+        bool map=!String.IsNullOrWhiteSpace(I<TextBox>("MappingPath").Text);
+        configurationCheckSummary.Text=scheme?
+            (runtime.Length==0?"软件版本待识别":Path.GetFileName(runtime))+
+            "   ·   "+(plc?"已找到 PLC 配置":"缺少 PLC 配置")+
+            "   ·   "+(map?"已找到 IO 映射":"连接时核对 IO 映射"):"选定方案后显示核对结果";
+        if(configurationFirstSetup!=null)
+            configurationFirstSetup.Visibility=scheme&&!plc?Visibility.Visible:Visibility.Collapsed;
     }
-    StackPanel ConfigurationSection(string title, Grid row=null, int column=0) {
+
+    Expander ConfigurationOptions(string label,Panel body){
+        var expander=new Expander{Header=label,Content=body,Margin=new Thickness(0,5,0,4)};
+        expander.Expanded+=(s,e)=>{
+            if(e.OriginalSource!=s||!pressFeedback||appearanceIntensity<=0||!SystemParameters.ClientAreaAnimation)return;
+            body.BeginAnimation(UIElement.OpacityProperty,new DoubleAnimation(.58,1,
+                new Duration(TimeSpan.FromMilliseconds(155))){EasingFunction=new CubicEase{EasingMode=EasingMode.EaseOut}});
+        };
+        return expander;
+    }
+
+    void ConfigureWorkspaceButtonMotion(Button button){
+        var scale=new ScaleTransform(1,1);
+        button.RenderTransformOrigin=new Point(.5,.5);
+        button.RenderTransform=scale;
+        Action<double,int> play=(value,milliseconds)=>{
+            bool animate=pressFeedback&&appearanceIntensity>0&&SystemParameters.ClientAreaAnimation&&button.IsEnabled;
+            double target=animate?1+(value-1)*appearanceIntensity:1;
+            var easing=new CubicEase{EasingMode=EasingMode.EaseOut};
+            foreach(var property in new[]{ScaleTransform.ScaleXProperty,ScaleTransform.ScaleYProperty}){
+                if(animate)scale.BeginAnimation(property,new DoubleAnimation(target,TimeSpan.FromMilliseconds(milliseconds)){EasingFunction=easing});
+                else {scale.BeginAnimation(property,null);scale.SetValue(property,1.0);}
+            }
+        };
+        button.MouseEnter+=(s,e)=>play(1.035,140);
+        button.MouseLeave+=(s,e)=>play(1,160);
+        button.PreviewMouseLeftButtonDown+=(s,e)=>play(.96,85);
+        button.PreviewMouseLeftButtonUp+=(s,e)=>play(button.IsMouseOver?1.035:1,145);
+        button.IsEnabledChanged+=(s,e)=>{if(!button.IsEnabled)play(1,0);};
+    }
+
+    StackPanel ConfigurationSection(string title) {
         var content=new StackPanel();
         content.Children.Add(SLText(title,true));
         var card=SLCard(content);
         card.Margin=new Thickness(0,0,0,10);
         card.Padding=new Thickness(15,11,15,11);
         card.VerticalAlignment=VerticalAlignment.Top;
-        if (row==null) setupSteps.Children.Add(card);
-        else {
-            card.Margin=column==0?new Thickness(0,0,6,10):new Thickness(6,0,0,10);
-            Grid.SetColumn(card,column);
-            row.Children.Add(card);
-        }
+        setupSteps.Children.Add(card);
         return content;
     }
 
