@@ -83,24 +83,34 @@ class DirectWorker(Worker):
             if kind not in ('plc', 'robot'):
                 raise ValueError('请选择 PLC 或机器人。')
             with self.adapter_lock:
+                stage = '识别 AB PLC' if kind == 'plc' else '连接安川机器人'
                 try:
                     if kind == 'plc' and data.get('identity_only') is True:
                         self.adapter = AbIdentitySession(data.get('host', ''))
                     elif kind == 'plc':
+                        stage = '读取 AB PLC 配置'
                         config = copy.deepcopy(load_ab_config(data['path']))
                         if str(data.get('host', '')).strip():
                             config['ab']['ip'] = host(data['host'])
+                        stage = '连接 AB PLC ' + config['ab']['ip']
                         self.adapter = InstalledAdapter(data['suite'], config)
                     else:
                         self.adapter = YaskawaIo(data)
+                    stage = '读取设备首帧数据'
                     state = self.adapter.snapshot()
                     self.manual.disarm()
                     self.emit('connected', '已连接；手动输出保持锁定。', device=kind, **state)
-                except Exception:
+                except Exception as error:
                     if self.adapter:
-                        self.adapter.close()
+                        try:
+                            self.adapter.close()
+                        except Exception:
+                            pass
                     self.adapter = None
-                    raise
+                    detail = str(error) or type(error).__name__
+                    if detail.strip().lower() == 'failed to open a connection':
+                        detail = '通信组件未能建立会话，请核对 PLC 地址和当前工作站网段（' + detail + '）'
+                    raise ConnectionError(stage + '失败 · ' + detail) from error
             return
         if action not in ('manual_enable', 'manual_toggle', 'stop', 'disconnect', 'exit'):
             raise ValueError('IO 直连页不接受流程或 Viz 指令。')

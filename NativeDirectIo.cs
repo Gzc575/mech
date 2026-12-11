@@ -33,8 +33,8 @@ public partial class Tool {
  bool directArmPending,directConnected,directBusy,directArmed,directHealthy,directPending,directSyncArm;
  DateTime directLastSample=DateTime.MinValue;DispatcherTimer directTimer;
  string directIdentity="",directRequest="";
- string directStationConfig="",directStationRoot="";
- bool directConfigPicked,directConfigAvailable;
+ string directStationConfig="",directStationRoot="",directConfigIp="",directPlcDraftAddress="";
+ bool directConfigPicked,directConfigAvailable,directPlcInitialized;
  readonly ObservableCollection<DirectIoRow> directDo=new ObservableCollection<DirectIoRow>(),directDi=new ObservableCollection<DirectIoRow>();
  readonly ObservableCollection<string> directChanges=new ObservableCollection<string>();
  readonly Dictionary<string,string> directNames=new Dictionary<string,string>();
@@ -49,7 +49,13 @@ public partial class Tool {
   directPlcFields=new StackPanel();var plcLine=new DockPanel();var browse=ActionButton("选择 PLC 配置",()=>{var path=PickFile("AB PLC 配置 (*.json)|*.json");if(path!=null){directConfigPicked=true;directConfig.Text=path;ReadDirectPlcIp();}});DockPanel.SetDock(browse,Dock.Right);plcLine.Children.Add(browse);directConfig=new TextBox{IsReadOnly=true,MinWidth=220,Margin=new Thickness(0,0,8,8),ToolTip="沿用 AB 配置的标签、长度与心跳"};plcLine.Children.Add(directConfig);directPlcFields.Children.Add(plcLine);config.Children.Add(directPlcFields);
   directRobotFields=new StackPanel();var ports=new WrapPanel();ports.Children.Add(Label("读回 UDP"));directReadPort=new TextBox{Text="10040",Width=75,Margin=new Thickness(8,0,18,8)};ports.Children.Add(directReadPort);ports.Children.Add(Label("输出 TCP"));directCommandPort=new TextBox{Text="11000",Width=75,Margin=new Thickness(8,0,18,8)};ports.Children.Add(directCommandPort);directRobotFields.Children.Add(new Expander{Header="连接选项",Content=ports,Margin=new Thickness(0,0,0,8)});config.Children.Add(directRobotFields);
   directHint=Label("");config.Children.Add(directHint);directStatus=Label("未连接");config.Children.Add(directStatus);page.Children.Add(Card(config));
-  var actions=new WrapPanel();directArm=new CheckBox{Content="手动使能",VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(0,0,16,6)};directArm.Click+=(s,e)=>{if(!directSyncArm)SetDirectManual(directArm.IsChecked==true);};actions.Children.Add(directArm);
+  var actions=new WrapPanel();directArm=new CheckBox{Content="手动使能",VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(0,0,16,6)};directArm.Click+=(s,e)=>{if(!directSyncArm)SetDirectManual(directArm.IsChecked==true);};
+  var armControl=MountOriginalGlass(directArm,false,new OriginalGlassField{
+   Control=directArm,Kind="checkbox",Label="手动使能",Value=()=>directArmed,
+   Change=value=>{if(value is bool)SetDirectManual((bool)value);}
+  });
+  if(armControl!=directArm)armControl.Width=134;
+  actions.Children.Add(armControl);
   directLease=Label("输出已锁定");directLease.Margin=new Thickness(0,6,18,0);actions.Children.Add(directLease);
   directZero=ActionButton("选中 DO 置 0",()=>WriteDirectIo(0));directOne=ActionButton("选中 DO 置 1",()=>WriteDirectIo(1));actions.Children.Add(directZero);actions.Children.Add(directOne);directStop=ActionButton("停止并锁定",()=>{DirectSend(new{action="stop"});directArmed=false;DirectAvailability();});actions.Children.Add(directStop);actions.Children.Add(ActionButton("新一轮观察",ResetDirectObservation));actions.Children.Add(ActionButton("测试记录 / 比较",ShowIoRoundComparison));page.Children.Add(actions);
   var panes=new Grid();
@@ -61,6 +67,7 @@ public partial class Tool {
   tabs.SelectionChanged+=(s,e)=>{if(e.OriginalSource!=s)return;I<Border>("EnableCard").Visibility=tabs.SelectedItem==directIoTab?Visibility.Collapsed:Visibility.Visible;for(var parent=LogicalTreeHelper.GetParent(I<TextBlock>("ConfigInfo"));parent!=null;parent=LogicalTreeHelper.GetParent(parent)){var border=parent as Border;if(border!=null){border.Visibility=tabs.SelectedItem==directIoTab?Visibility.Collapsed:Visibility.Visible;break;}}};
   directDevice.SelectionChanged+=(s,e)=>ChangeDirectDevice();directOutputs.CellEditEnding+=(s,e)=>window.Dispatcher.BeginInvoke(new Action(SaveDirectSettings));directInputs.CellEditEnding+=(s,e)=>window.Dispatcher.BeginInvoke(new Action(SaveDirectSettings));
   directConfig.TextChanged+=(s,e)=>{directConfigAvailable=File.Exists(directConfig.Text);DirectAvailability();};
+  directHost.TextChanged+=(s,e)=>RefreshDirectAddressHint();
   try{var saved=Json.Read(File.ReadAllText(DirectSettingsFile));directConfigPicked=StationIoRoot.Length==0;directConfig.Text=directConfigPicked?Json.Str(saved,"config"):"";directReadPort.Text=Json.Str(saved,"read_port","10040");directCommandPort.Text=Json.Str(saved,"command_port","11000");foreach(var name in Json.Rows(Json.Value(saved,"names")))directNames[Json.Str(name,"key")]=Json.Str(name,"name");}catch{}
   InitDirectNameLinks();ChangeDirectDevice();directTimer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(250)};directTimer.Tick+=(s,e)=>{if(directHealthy&&(DateTime.UtcNow-directLastSample).TotalSeconds>1.5){try{DirectSend(new{action="manual_enable",enabled=false});}catch{}DirectError("IO 读回已过期，输出已锁定。请检查连接。");}};directTimer.Start();
   window.Closing+=(s,e)=>{if(directWorker!=null&&!directWorker.HasExited)try{DirectSend(new{action="exit"});}catch{}};
@@ -70,17 +77,30 @@ public partial class Tool {
   if(directDevice==null||directDevice.SelectedIndex!=0||directConnected||directBusy)return;
   string root=StationIoRoot;
   string path=I<TextBox>("ConfigPath").Text.Trim();
-  if(root==directStationRoot&&path==directStationConfig&&directConfigPicked)return;
+  if(directPlcInitialized&&root==directStationRoot&&path==directStationConfig&&directConfigPicked)return;
   try {
    if(StationIoNeedsConfiguration()||Json.Str(Json.Read(File.ReadAllText(path)),"plc_type").ToLowerInvariant()!="ab")path="";
   }catch{path="";}
-  if(root==directStationRoot&&path==directStationConfig)return;
-  directConfigPicked=false;
+  if(directPlcInitialized&&root==directStationRoot&&path==directStationConfig)return;
+  bool initial=!directPlcInitialized;
+  directPlcInitialized=true;
+  if(!initial||root.Length!=0)directConfigPicked=false;
   directStationRoot=root;
   directStationConfig=path;
-  directConfig.Text=path;
-  directHost.Text="";
-  if(path.Length>0)ReadDirectPlcIp();
+  if(!directConfigPicked)directConfig.Text=path;
+  ReadDirectPlcIp();
+  try{
+   var saved=Json.Read(File.ReadAllText(DirectSettingsFile));
+   string savedPath=Json.Str(saved,"config"),savedHost=Json.Str(saved,"plc_host");
+   bool sameStation=saved.ContainsKey("plc_root")
+     ?String.Equals(Json.Str(saved,"plc_root"),root,StringComparison.OrdinalIgnoreCase)
+     :root.Length==0||savedPath.Length>0&&String.Equals(savedPath,path,StringComparison.OrdinalIgnoreCase);
+   if(sameStation&&savedPath.Length>0&&File.Exists(savedPath)){
+    directConfigPicked=true;directConfig.Text=savedPath;ReadDirectPlcIp();
+   }
+   if(sameStation&&savedHost.Length>0)directHost.Text=savedHost;
+  }catch(IOException){}
+  catch(ArgumentException){}
  }
  DataGrid DirectGrid(ObservableCollection<DirectIoRow> rows){
   var grid=new DataGrid{ItemsSource=rows,AutoGenerateColumns=false,CanUserAddRows=false,CanUserDeleteRows=false,SelectionMode=DataGridSelectionMode.Single,SelectionUnit=DataGridSelectionUnit.FullRow,Height=360,MinHeight=80};
@@ -89,22 +109,40 @@ public partial class Tool {
  void ChangeDirectDevice(){
   if(directIdentity.Length>0)foreach(var row in directDo.Concat(directDi))directNames[directIdentity+"|"+row.Code]=row.Name;
   bool robot=directDevice.SelectedIndex==1;directRobotFields.Visibility=robot?Visibility.Visible:Visibility.Collapsed;directPlcFields.Visibility=robot?Visibility.Collapsed:Visibility.Visible;
-  directHint.Text=robot?"DO0～63 对应 OT1～64；DI0～63 对应 IN1～64。需启用 HSES 和本站 Mech-Mind 原生程序。":"填写 IP 即可只读连接；选择本站 PLC 配置后可读取实际 DI／DO。";
-  if(robot){try{var d=Json.Read(File.ReadAllText(DirectSettingsFile));directHost.Text=Json.Str(d,"robot_host",Json.Str(stationRobotProfile,"host"));}catch{directHost.Text=Json.Str(stationRobotProfile,"host");}}
+  if(robot){directPlcDraftAddress=directHost.Text;try{var d=Json.Read(File.ReadAllText(DirectSettingsFile));directHost.Text=Json.Str(d,"robot_host",Json.Str(stationRobotProfile,"host"));}catch{directHost.Text=Json.Str(stationRobotProfile,"host");}}
   else{
-   directHost.Text="";
+   if(directPlcInitialized)directHost.Text=directPlcDraftAddress;
    UseStationDirectConfig();
-   if(directConfig.Text.Length>0)ReadDirectPlcIp();
-   else if(StationIoRoot.Length==0)try{directHost.Text=Json.Str(Json.Read(File.ReadAllText(DirectSettingsFile)),"plc_host");}catch{}
   }
+  RefreshDirectAddressHint();
   directDo.Clear();directDi.Clear();directChanges.Clear();directIdentity="";DirectAvailability();
  }
- void ReadDirectPlcIp(){try{directHost.Text=Json.Str(Json.Value(Json.Read(File.ReadAllText(directConfig.Text)),"ab") as Dictionary<string,object>,"ip");}catch{}}
+ void ReadDirectPlcIp(){
+  directConfigIp="";
+  if(directConfigAvailable)try{directConfigIp=Json.Str(Json.Value(Json.Read(File.ReadAllText(directConfig.Text)),"ab") as Dictionary<string,object>,"ip");}catch{}
+  directHost.Text=directConfigIp;
+  RefreshDirectAddressHint();
+ }
+ void RefreshDirectAddressHint(){
+  if(directHint==null)return;
+  if(directDevice.SelectedIndex==1){directHint.Text="安川 HSES · DO 对应 OT1～64，DI 对应 IN1～64";return;}
+  string address=directHost.Text.Trim();
+  string source=address.Length>0&&!String.Equals(address,directConfigIp,StringComparison.OrdinalIgnoreCase)
+   ?"手动地址":directConfigPicked?"所选配置地址":"当前方案地址";
+  directHint.Text=address.Length==0&&directConfigIp.Length==0?"填写 PLC IP":
+   source+(directConfigAvailable?" · 读取 DI / DO":" · 仅识别设备");
+ }
  void SaveDirectSettings(){
   try{
    if(directIdentity.Length>0)foreach(var row in directDo.Concat(directDi))directNames[directIdentity+"|"+row.Code]=row.Name;
    var saved=File.Exists(DirectSettingsFile)?Json.Read(File.ReadAllText(DirectSettingsFile)):new Dictionary<string,object>();
-   saved[directDevice.SelectedIndex==1?"robot_host":"plc_host"]=directStationConfig.Length>0&&directDevice.SelectedIndex==0?"":directHost.Text.Trim();saved["config"]=directConfigPicked?directConfig.Text:"";saved["read_port"]=directReadPort.Text;saved["command_port"]=directCommandPort.Text;saved["names"]=directNames.Select(n=>new{key=n.Key,name=n.Value}).ToArray();StationWrite(DirectSettingsFile,saved);
+   if(directDevice.SelectedIndex==1)saved["robot_host"]=directHost.Text.Trim();
+   else{
+    saved["plc_host"]=String.Equals(directHost.Text.Trim(),directConfigIp,StringComparison.OrdinalIgnoreCase)?"":directHost.Text.Trim();
+    saved["plc_root"]=directStationRoot;
+    saved["config"]=directConfigPicked?directConfig.Text:"";
+   }
+   saved["read_port"]=directReadPort.Text;saved["command_port"]=directCommandPort.Text;saved["names"]=directNames.Select(n=>new{key=n.Key,name=n.Value}).ToArray();StationWrite(DirectSettingsFile,saved);
   }catch(Exception ex){directStatus.Text="本地设置保存失败 · "+ex.Message;}
  }
  bool directIdentityOnly,directWorkerIdentityOnly;
@@ -149,7 +187,11 @@ public partial class Tool {
   if(editing==null||(!editing.IsEditingItem&&!editing.IsAddingNew))view.Refresh();
  }
  void SetDirectManual(bool enabled){
-  try{directArmPending=true;directPending=true;DirectSend(new{action="manual_enable",enabled,idle_seconds=10});DirectAvailability();}
+  if(!directConnected||!directHealthy||directIdentityOnly||directPending||(DateTime.UtcNow-directLastSample).TotalSeconds>1.5){
+   DirectAvailability();return;
+  }
+  if(enabled==directArmed)return;
+  try{directArmPending=true;directPending=true;directLease.Text="等待设备确认…";DirectAvailability();DirectSend(new{action="manual_enable",enabled,idle_seconds=10});}
   catch(Exception error){DirectError(error.Message);}
  }
  void WriteDirectIo(int value){WriteDirectIoRow(directOutputs.SelectedItem as DirectIoRow,value);}
@@ -163,7 +205,7 @@ public partial class Tool {
   if(type=="connected"){directConnected=true;directBusy=false;directIdentityOnly=Json.Bool(packet,"identity_only");directDo.Clear();directDi.Clear();directChanges.Clear();directStatus.Text=Json.Str(packet,"mode");}
   if(type=="state"||type=="connected"){
    directHealthy=true;directLastSample=DateTime.UtcNow;
-   if(type=="state"){directArmed=Json.Bool(packet,"manual_enabled");directLease.Text=directArmed?"手动使能 · "+Math.Ceiling(Json.Num(packet,"manual_remaining"))+" 秒":"输出已锁定";}
+   if(type=="state"&&!directArmPending){directArmed=Json.Bool(packet,"manual_enabled");directLease.Text=directArmed?"手动使能 · "+Math.Ceiling(Json.Num(packet,"manual_remaining"))+" 秒":"输出已锁定";}
    foreach(string kind in new[]{"do","di"}){
     var rows=kind=="do"?directDo:directDi;int length=(int)Json.Num(packet,kind+"_length");if(length<0||length>65536){DirectError("设备返回的点位范围无效。");return;}var bits=BigInteger.Parse(Json.Str(packet,kind));
     if(rows.Count!=length){rows.Clear();for(int index=0;index<length;index++){string code=kind.ToUpper()+index,name;directNames.TryGetValue(directIdentity+"|"+code,out name);string address=directDevice.SelectedIndex==1?(kind=="do"?"OT":"IN")+(index+1):"位 "+index;rows.Add(new DirectIoRow{Port=index,Code=code,Name=name??"",Address=address});}}
