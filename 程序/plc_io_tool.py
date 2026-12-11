@@ -730,6 +730,8 @@ class Worker:
                         elif self.adapter is None:
                             self.adapter=InstalledAdapter(data['suite'],self.config)
                     state=self.panel_snapshot()
+                    if state.get('read_only'):
+                        state['read_only_reason']='PLC 有读回 · '+(str(mapping_error) if mapping_error else '未确认可写路由')
                     if self.panel_adapter:numbering=self.panel_adapter.numbering(state)
                     elif numbering.get('robot_ip'):
                         state['mode']+=' · 仅 PLC；机器人 IO 未接通'

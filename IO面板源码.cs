@@ -110,14 +110,19 @@ public partial class Tool {
     void ManualAvailability(){
         if(manualTimer==null)return;
         bool usable=connected&&ioHealthy&&!ioReadOnly&&!running&&!manualWritePending&&!closing&&!probeBusy&&!probeCommandPending;
-        I<ToggleButton>("ManualEnable").IsEnabled=usable&&!manualEnablePending;RefreshQuickManual(usable);
+        I<ToggleButton>("ManualEnable").IsEnabled=usable&&!manualEnablePending;
         I<TextBox>("ManualIdleSeconds").IsEnabled=!manualArmed&&!manualEnablePending;
         I<ProgressBar>("ManualProgress").Maximum=manualIdleSeconds;
         bool write=usable&&manualArmed&&!manualEnablePending;
         foreach(var ch in doChannels.Concat(homeDo).Distinct())ch.CanWrite(write&&ch.Value.HasValue);
         I<Button>("Run").IsEnabled=connected&&ioHealthy&&manualArmed&&!running&&!manualWritePending&&!probeBusy&&!probeCommandPending&&!sequenceRequestPending;
         UpdateProbeButtons();
-        if(!manualEnablePending)I<TextBlock>("ManualStatus").Text=connected&&ioReadOnly?"PLC 只读观察":running?"执行中 · 空闲计时暂停":manualWritePending?"正在写入，等待设备读回…":manualArmed?"手动使能已开启":"手动操作已锁定";
+        if(!manualEnablePending)I<TextBlock>("ManualStatus").Text=connected&&ioReadOnly?
+            (ioReadOnlyReason.Length==0?"PLC 有读回 · 当前连接为只读":ioReadOnlyReason):
+            connected&&!ioHealthy?"尚无有效 IO 读回 · 等待恢复":
+            running?"执行中 · 空闲计时暂停":manualWritePending?"正在写入，等待设备读回…":
+            probeBusy||probeCommandPending?"正在核对点位":manualArmed?"手动使能已开启":"手动操作已锁定";
+        RefreshStationIoCard();
         I<Border>("EnableCard").Background=GzcTheme.Map("Background",manualArmed?armedCardBrush:lockedCardBrush);
         if(selectedChannel!=null)UpdateSignalDetail();
         UpdateExperienceAvailability();RefreshActionHierarchy();
@@ -138,7 +143,7 @@ public partial class Tool {
             MarkIoUnknown("实时数据未刷新");try{Send(new{action="manual_enable",enabled=false});}catch{}
         }
         double remaining=manualArmed?Math.Max(0,manualDeadline-now):0;
-        I<TextBlock>("ManualCountdown").Text=running?"执行中，计时暂停":manualArmed?remaining.ToString("0.0")+" s":"—";I<ProgressBar>("ManualProgress").Value=running?manualIdleSeconds:remaining;QuickManualTick(remaining);
+        I<TextBlock>("ManualCountdown").Text=running?"执行中，计时暂停":manualArmed?remaining.ToString("0.0")+" s":"—";I<ProgressBar>("ManualProgress").Value=running?manualIdleSeconds:remaining;
     }
     bool ToggleChannel(IoChannel channel){
         if(probeBusy||probeCommandPending){ReportManual(channel,"未发送：多点映射核对仍在进行，请先结束。");return false;}

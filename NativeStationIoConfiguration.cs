@@ -9,28 +9,47 @@ using System.Windows.Controls;
 namespace MechMindExportTool {
 public partial class Tool {
     TextBlock stationIoCardStatus;
+    Button ioConnectionDetails;
+    string ioReadOnlyReason="";
     string stationIoDeviceHint="";
     bool stationIoBusy;
 
     string StationIoRoot { get {return E<TextBox>("Solution").Text.Trim();} }
 
     void InitStationIoConfiguration(){
-        var content=new DockPanel();
-        var edit=SLButton("配置连接",()=>ShowStationIoConfiguration());
-        DockPanel.SetDock(edit,Dock.Right);
-        content.Children.Add(edit);
-        var summary=new StackPanel();
-        summary.Children.Add(SLText("连接配置",true));
+        var header=(Grid)I<Button>("Connect").Parent;
+        var card=(StackPanel)header.Parent;
         stationIoCardStatus=SLText("");
-        summary.Children.Add(stationIoCardStatus);
-        content.Children.Add(summary);
-        var card=SLCard(content);
-        card.Margin=new Thickness(0,6,0,8);
-        foreach(UIElement child in ioScrollContent.Children)Grid.SetRow(child,Grid.GetRow(child)+1);
-        ioScrollContent.RowDefinitions.Insert(0,new RowDefinition{Height=GridLength.Auto});
-        ioScrollContent.Children.Add(card);
+        stationIoCardStatus.TextWrapping=TextWrapping.Wrap;
+        ((Panel)I<TextBlock>("ConfigInfo").Parent).Children.Add(stationIoCardStatus);
+        ioConnectionDetails=SLButton("连接详情",ShowStationDiagnostics);
+        ioConnectionDetails.Margin=new Thickness(0,0,8,0);
+        header.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});
+        Grid.SetColumn(ioConnectionDetails,header.ColumnDefinitions.Count-1);
+        header.Children.Add(ioConnectionDetails);
+        var enable=I<Border>("EnableCard");
+        Detach(enable);
+        enable.Margin=new Thickness(0,8,0,0);
+        card.Children.Add(enable);
+        I<TabControl>("Tabs").SelectionChanged+=(s,e)=>{
+            if(e.OriginalSource==s)RefreshStationIoCard();
+        };
         E<TextBox>("Solution").TextChanged+=(s,e)=>LoadStationIoPaths(true);
         LoadStationIoPaths(false);
+        RefreshStationIoCard();
+    }
+
+    void RefreshStationIoCard(){
+        if(stationIoCardStatus==null)return;
+        var main=I<TabControl>("Tabs").SelectedItem!=directIoTab;
+        I<Border>("EnableCard").Visibility=connected&&main?Visibility.Visible:Visibility.Collapsed;
+        var connect=I<Button>("Connect");
+        connect.Visibility=!connected&&main?Visibility.Visible:Visibility.Collapsed;
+        connect.IsEnabled=!connectionIoPending&&!directBusy&&!directConnected&&pendingIoConfiguration==null;
+        I<Button>("Disconnect").Visibility=connected&&main?Visibility.Visible:Visibility.Collapsed;
+        ioConnectionDetails.Visibility=main&&(ioReadOnly||connectionIoError.Length>0||connected&&!ioHealthy)
+            ?Visibility.Visible:Visibility.Collapsed;
+        // Leave the configured scheme and address visible even when live readback drops.
     }
 
     void LoadStationIoPaths(bool switching){

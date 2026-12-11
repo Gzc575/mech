@@ -1,11 +1,9 @@
 using System;using System.Collections.Generic;using System.IO;using System.Linq;using System.Text;using System.Windows;using System.Windows.Controls;using System.Windows.Media;
 namespace MechMindExportTool {public partial class Tool {
- Button ioQuickEnable;TextBlock ioQuickStatus;readonly object ioAuditLock=new object();string ioAuditLast="";DateTime ioAuditLastAt=DateTime.MinValue;string ioAuditFailure="";
+ readonly object ioAuditLock=new object();string ioAuditLast="";DateTime ioAuditLastAt=DateTime.MinValue;string ioAuditFailure="";
  string IoAuditPath{get{return GzcStorage.LogPath("IO操作记录.jsonl");}}
  void InitIoWriteDiagnostics(){
   var search=I<TextBox>("SignalSearch");var row=search.Parent as Panel;if(row==null)return;
-  ioQuickEnable=Reg("IoQuickEnable",ActionButton("开启手动使能",()=>RequestManualEnable(!manualArmed)));ioQuickEnable.IsEnabled=false;ioQuickEnable.ToolTip="与上方手动使能共用状态及空闲计时；只解锁手动操作，不发送 DO。";row.Children.Add(ioQuickEnable);
-  ioQuickStatus=Reg("IoQuickStatus",new TextBlock{Text="手动已锁定",VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(6,0,10,5),Foreground=GzcTheme.Brush("Foreground","#8D6728")});row.Children.Add(ioQuickStatus);
   var records=Reg("IoAuditOpen",ActionButton("操作记录",ShowIoWriteDiagnostics));row.Children.Add(records);
  }
  static IoChannel IoClickChannel(RoutedEventArgs e,DependencyObject host){
@@ -14,8 +12,6 @@ namespace MechMindExportTool {public partial class Tool {
   }
   return null;
  }
- void RefreshQuickManual(bool usable){if(ioQuickEnable==null)return;ioQuickEnable.IsEnabled=usable&&!manualEnablePending;string label=manualEnablePending?"正在处理使能…":manualArmed?"锁定手动控制":"开启手动使能";if(Convert.ToString(ioQuickEnable.Content)!=label)ioQuickEnable.Content=label;}
- void QuickManualTick(double remaining){if(ioQuickStatus==null)return;string text=!connected?"IO 未连接":!ioHealthy?"无有效读回":running?"流程执行中":manualWritePending?"等待读回确认":manualEnablePending?"使能申请中":manualArmed?"使能剩余 "+remaining.ToString("0.0",SI)+" 秒":"手动已锁定 · 点击使能后操作 DO";if(ioQuickStatus.Text!=text)ioQuickStatus.Text=text;}
  void IoAudit(string kind,string summary,object details=null){
   try{string context=PanelContext;string raw=Json.Write(new{time=DateTime.Now.ToString("o"),version="3.30.0.0",kind=kind,summary=summary,context=context,connected=connected,io_healthy=ioHealthy,manual_enabled=manualArmed,port_space=panelPortSpace,details=details});string signature=kind+summary;
    lock(ioAuditLock){if(signature==ioAuditLast&&(DateTime.Now-ioAuditLastAt).TotalSeconds<1)return;ioAuditLast=signature;ioAuditLastAt=DateTime.Now;Directory.CreateDirectory(settingsFolder);string path=IoAuditPath;if(File.Exists(path)&&new FileInfo(path).Length>2*1024*1024){string previous=path+".previous";if(File.Exists(previous))File.Delete(previous);File.Move(path,previous);}File.AppendAllText(path,raw+Environment.NewLine,new UTF8Encoding(false));}
