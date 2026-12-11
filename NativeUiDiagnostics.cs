@@ -86,6 +86,7 @@ public partial class Tool {
   uiIssues.CollectionChanged+=onRecord;
   var buttons=new WrapPanel{Margin=new Thickness(0,10,0,0)};
   buttons.Children.Add(SLButton("复制完整诊断",()=>Clipboard.SetText(details.Text)));
+  buttons.Children.Add(SLButton("连接诊断",()=>ShowStationDiagnostics(dialog)));
   buttons.Children.Add(SLButton("前往对应页面",()=>{
    var item=list.SelectedItem as GzcUiIssue;
    if(item==null)return;

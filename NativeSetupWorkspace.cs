@@ -93,11 +93,10 @@ public partial class Tool {
         automaticProjectStatus=ConfigurationStatus();
         automaticProjectStatus.Visibility=Visibility.Collapsed;
         station.Children.Add(automaticProjectStatus);
-        readVizProjectButton=SLButton("使用当前 Viz",()=>ReadOpenProjects(true,"viz"),true);
-        readVisionProjectButton=SLButton("使用当前 Vision",()=>ReadOpenProjects(true,"vision"),true);
+        readCurrentProjectButton=SLButton("使用当前方案",()=>ReadOpenProjects(true),true);
+        readCurrentProjectButton.ToolTip="读取当前打开的 Viz 或 Vision 的工作站方案";
         var schemeSources=new WrapPanel { Margin=new Thickness(0,4,0,2) };
-        schemeSources.Children.Add(readVizProjectButton);
-        schemeSources.Children.Add(readVisionProjectButton);
+        schemeSources.Children.Add(readCurrentProjectButton);
         schemeSources.Children.Add(browse);
         station.Children.Insert(1,schemeSources);
         schemeChanges=new StackPanel();
@@ -211,15 +210,13 @@ public partial class Tool {
         actions.Children.Add(SLButton("机器人控制",ShowRobotControl));
         actions.Children.Add(SLButton("选择 Vision 工程",SceneChooseSolution));
         actions.Children.Add(SLButton("相机与外参",SceneSettings));
-        actions.Children.Add(SLButton("连接诊断",ShowStationDiagnostics));
-        actions.Children.Add(mobileLauncher);
         actions.Children.Add(SLButton("备份配置…",StationSave));
         actions.Children.Add(SLButton("恢复配置…",StationLoad));
         var maintenance=new StackPanel();
         maintenance.Children.Add(actions);
         configurationCamera=ConfigurationStatus();
         maintenance.Children.Add(configurationCamera);
-        setupSteps.Children.Add(ConfigurationOptions("设备设置与维护","初始化 · 机器人 · Vision · 相机 · 诊断 · 手机服务 · 备份与恢复",maintenance));
+        setupSteps.Children.Add(ConfigurationOptions("设备设置与维护","初始化 · 机器人 · Vision · 相机 · 备份与恢复",maintenance));
         SizeWorkspaceActions(setupSteps,connectionHeader);
         foreach(var element in ActionTree(setupSteps))
             if(element is Button)ConfigureWorkspaceButtonMotion((Button)element);

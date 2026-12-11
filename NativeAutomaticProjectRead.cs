@@ -9,11 +9,10 @@ using System.Windows.Threading;
 
 namespace MechMindExportTool {
 public partial class Tool {
- bool automaticProjectRead,projectReadBusy;
+ bool automaticProjectRead,projectReadBusy,applyReadResult;
  DispatcherTimer projectReadTimer;
  TextBlock automaticProjectStatus;
- Button readVizProjectButton,readVisionProjectButton;
- Action pendingProjectRead;
+ Button readCurrentProjectButton;
  string ProjectReadPreferences{get{return Path.Combine(settingsFolder,"project_read_preferences.json");}}
 
  void InitAutomaticProjectRead(){
@@ -56,7 +55,7 @@ public partial class Tool {
    .Where(source=>source!=null).ToArray();
   var roots=sources.Select(source=>Json.Str(source,"solution")).Where(path=>path.Length>0)
    .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
-  if(roots.Length>1)throw new InvalidOperationException("Vision 和 Viz 打开的方案不同，请选择要使用的来源。");
+  if(roots.Length>1)throw new InvalidOperationException("Vision 和 Viz 打开的方案不同。请先在两边打开同一方案，或手动选择。");
   var failure=sources.FirstOrDefault(source=>Json.Str(source,"solution").Length==0);
   if(failure!=null)throw new InvalidOperationException(Json.Str(failure,"error","未能确认当前方案。"));
   if(roots.Length==0)throw new InvalidOperationException("未能确认当前打开的方案。");
@@ -82,22 +81,12 @@ public partial class Tool {
   return found;
  }
 
- void EnableOpenProjectActions(bool enabled){
-  readVizProjectButton.IsEnabled=readVisionProjectButton.IsEnabled=enabled;
- }
-
- async void ReadOpenProjects(bool apply=false,string source=""){
+ async void ReadOpenProjects(bool apply=false){
   if(!window.IsLoaded||automaticProjectStatus==null||(!apply&&!automaticProjectRead))return;
-  string original=E<TextBox>("Solution").Text,draft=configurationSchemePath.Text;
-  Func<bool> selectionUnchanged=()=>SameConfigurationPath(original,E<TextBox>("Solution").Text)
-    &&SameConfigurationPath(draft,configurationSchemePath.Text);
   if(projectReadBusy){
    if(apply){
-    pendingProjectRead=()=>{
-     if(selectionUnchanged())ReadOpenProjects(true,source);
-     else ShowDetectedProject("已使用手动选择的方案。");
-    };
-    EnableOpenProjectActions(false);
+    applyReadResult=true;
+    readCurrentProjectButton.IsEnabled=false;
     ShowDetectedProject("正在读取，完成后切换方案…");
    }
    return;
@@ -106,41 +95,40 @@ public partial class Tool {
    if(apply)ShowDetectedProject("正在连接方案，请稍候。");
    return;
   }
+  string original=E<TextBox>("Solution").Text,draft=configurationSchemePath.Text;
   projectReadBusy=true;
-  EnableOpenProjectActions(!apply);
-  string sourceName=source=="viz"?"Viz":source=="vision"?"Vision":"Vision 或 Viz";
-  if(apply)ShowDetectedProject("正在读取当前 "+sourceName+" 方案…");
+  applyReadResult=apply;
+  readCurrentProjectButton.IsEnabled=!apply;
+  if(apply)ShowDetectedProject("正在读取当前打开的方案…");
   try{
-   string visionRuntime="",vizRuntime="";
-   bool visionOpen=source!="viz"&&FindOpenProjectRuntime("mmind_vision",0,out visionRuntime);
-   bool vizOpen=source!="vision"&&FindOpenProjectRuntime("mmind_viz",robotClonePid,out vizRuntime);
-   if(!visionOpen&&!vizOpen){ShowDetectedProject("请先在 "+sourceName+" 打开方案。");return;}
+   string visionRuntime,vizRuntime;
+   bool visionOpen=FindOpenProjectRuntime("mmind_vision",0,out visionRuntime);
+   bool vizOpen=FindOpenProjectRuntime("mmind_viz",robotClonePid,out vizRuntime);
+   if(!visionOpen&&!vizOpen){ShowDetectedProject("请先在 Vision 或 Viz 打开方案。");return;}
    string runtime=vizRuntime.Length>0?vizRuntime:visionRuntime;
    string configured=Path.Combine(Suite,"Communication Component","python","python.exe");
    if(File.Exists(configured))runtime=configured;
    var result=await SceneToolProcess("open_station_projects.py",new{vision=visionOpen,viz=vizOpen,exclude_viz_pid=robotClonePid},
     runtime:runtime.Length>0?runtime:null);
-   if(!window.IsLoaded||(!apply&&(!automaticProjectRead||pendingProjectRead!=null)))return;
+   apply=applyReadResult;
+   if(!window.IsLoaded||(!apply&&!automaticProjectRead))return;
    string found=ResolveOpenProject(result);
    string current=E<TextBox>("Solution").Text;
-   bool unchanged=selectionUnchanged();
+   bool unchanged=SameConfigurationPath(original,current)&&SameConfigurationPath(draft,configurationSchemePath.Text);
    bool empty=String.IsNullOrWhiteSpace(current)&&String.IsNullOrWhiteSpace(configurationSchemePath.Text);
    if((apply||empty)&&unchanged&&!SameConfigurationPath(found,current)){
     ApplyConfigurationScheme(found);
-    ShowDetectedProject("已切换方案 · "+found);
+    ShowDetectedProject("已切换到当前打开的方案 · "+found);
    }else if(apply&&!unchanged){
     ShowDetectedProject("读取期间方案选择已变化 · "+found);
    }else{
     ShowDetectedProject((SameConfigurationPath(found,current)?"已读取当前方案 · ":"检测到打开的方案 · ")+found);
    }
   }catch(Exception error){
-   if(window.IsLoaded&&(apply||automaticProjectRead)&&pendingProjectRead==null)ShowDetectedProject(error.GetBaseException().Message);
+   if(window.IsLoaded&&(applyReadResult||automaticProjectRead))ShowDetectedProject(error.GetBaseException().Message);
   }finally{
-   projectReadBusy=false;
-   EnableOpenProjectActions(true);
-   var pending=pendingProjectRead;
-   pendingProjectRead=null;
-   if(window.IsLoaded&&pending!=null)pending();
+   projectReadBusy=applyReadResult=false;
+   readCurrentProjectButton.IsEnabled=true;
   }
  }
 }}
