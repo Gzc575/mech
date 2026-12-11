@@ -104,8 +104,8 @@ public partial class Tool {
         var root = new DockPanel { Margin = new Thickness(0,8,0,0) };
         var toolbar=new WrapPanel { Margin=new Thickness(0,0,0,2) };
 
-        ioNameRead=ActionButton("读取 Viz",ReadIoNames);
-        ioNameRead.ToolTip="工程已打开时读取 Viz 当前名称；未打开时读取工程文件。读取后可撤回。";
+        ioNameRead=ActionButton("同步 Viz 点位",RefreshIoOverviewProject);
+        ioNameRead.ToolTip="优先读取当前打开的 Viz，保留未写入的名称草稿。";
         ioNameSave=ActionButton("写入 Viz",SaveAllIoNames,true);
         ioNameSave.ToolTip="默认只写本次名称并保留 Viz 其它未保存修改。有未保存的 IO 结构变化时，先明确确认保存范围。";
         ioNameUndo=ActionButton("撤回",UndoIoNames);
@@ -114,9 +114,10 @@ public partial class Tool {
 
 
 
-        toolbar.Children.Add(ActionButton("选 Viz 工程",ChooseIoOverviewProject));toolbar.Children.Add(ioNameRead);toolbar.Children.Add(ioNameSave);toolbar.Children.Add(ioNameUndo);toolbar.Children.Add(ioNameRedo);
+        toolbar.Children.Add(ioNameRead);toolbar.Children.Add(ioNameSave);toolbar.Children.Add(ioNameUndo);toolbar.Children.Add(ioNameRedo);
         ioOverviewChanges=ActionButton("查看名称变化",ShowIoOverviewDifferences);
         ioOverviewChanges.IsEnabled=false;
+        ioOverviewChanges.Visibility=Visibility.Collapsed;
         toolbar.Children.Add(ioOverviewChanges);
         var tools = Reg("IoOverviewAdvanced",ActionButton("工具 ▾",()=>{}));
         ConfigureIoTools(tools);
@@ -132,14 +133,14 @@ public partial class Tool {
         var search = new WrapPanel { Margin = new Thickness(0,0,0,7) };
         search.Children.Add(new TextBlock { Text="搜索点位",VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(0,0,8,0) });
         ioOverviewSearch=Reg("IoOverviewSearch",new TextBox { Width=170,Padding=new Thickness(9,3,9,3),ToolTip="输入编号、名称、设备位号或 Viz 步骤",Margin=new Thickness(0,0,8,0) });
-        ioOverviewFilter=new ComboBox { Width=92,ItemsSource=new[]{"全部","DO","DI","常用","待核对","名称冲突","正在等待","本轮变化"},SelectedIndex=0 };
+        ioOverviewFilter=new ComboBox { Width=124,ItemsSource=new[]{"全部","DO","DI","常用","待核对","名称冲突","正在等待","本轮变化"},SelectedIndex=0 };
         ioOverviewSearch.MinHeight=34;
         ioOverviewSearch.VerticalAlignment=VerticalAlignment.Center;
         ioOverviewFilter.MinHeight=34;
         ioOverviewFilter.VerticalAlignment=VerticalAlignment.Center;
         ioOverviewFilter.Margin=new Thickness(0,0,8,0);
         search.Children.Add(ioOverviewSearch);
-        search.Children.Add(ioOverviewFilter);
+        search.Children.Add(GlassSelectHost(ioOverviewFilter,"筛选点位",true));
         DockPanel.SetDock(search,Dock.Top);
 
 
@@ -313,6 +314,8 @@ public partial class Tool {
             new KeyValuePair<string,Action>("动作示教",()=>SelectAdvanced("动作示教"))
         });
         add("点位维护",new[]{
+            new KeyValuePair<string,Action>("选择 Viz 工程",ChooseIoOverviewProject),
+            new KeyValuePair<string,Action>("从 Viz 重读名称",ReadIoNames),
             new KeyValuePair<string,Action>("映射核对",()=>SelectAdvanced("映射核对")),
             new KeyValuePair<string,Action>("本机 DO / DI 命名",()=>SelectAdvanced("DO 命名"))
         });
@@ -542,6 +545,7 @@ public partial class Tool {
     void SetIoOverviewDifferences(List<string> changes) {
         ioOverviewDifferences=changes;
         ioOverviewChanges.IsEnabled=changes.Count>0;
+        ioOverviewChanges.Visibility=changes.Count>0?Visibility.Visible:Visibility.Collapsed;
     }
 
     void ShowIoOverviewDifferences() {

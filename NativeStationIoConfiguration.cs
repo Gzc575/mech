@@ -8,8 +8,9 @@ using System.Windows.Controls;
 
 namespace MechMindExportTool {
 public partial class Tool {
-    TextBlock stationIoCardStatus;
-    Button ioConnectionDetails;
+    TextBlock stationIoCardStatus,stationIoMappingStatus;
+    Button ioConnectionDetails,ioConnectionSetup;
+    string stationIoRepairPath="";
     string ioReadOnlyReason="";
     string stationIoDeviceHint="";
     bool stationIoBusy;
@@ -22,6 +23,12 @@ public partial class Tool {
         stationIoCardStatus=SLText("");
         stationIoCardStatus.TextWrapping=TextWrapping.Wrap;
         ((Panel)I<TextBlock>("ConfigInfo").Parent).Children.Add(stationIoCardStatus);
+        stationIoMappingStatus=SLText("");
+        ((Panel)stationIoCardStatus.Parent).Children.Add(stationIoMappingStatus);
+        ioConnectionSetup=SLButton("连接配置",OpenIoConfiguration);
+        header.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});
+        Grid.SetColumn(ioConnectionSetup,header.ColumnDefinitions.Count-1);
+        header.Children.Add(ioConnectionSetup);
         ioConnectionDetails=SLButton("连接详情",ShowStationDiagnostics);
         ioConnectionDetails.Margin=new Thickness(0,0,8,0);
         header.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});
@@ -32,11 +39,23 @@ public partial class Tool {
         enable.Margin=new Thickness(0,8,0,0);
         card.Children.Add(enable);
         I<TabControl>("Tabs").SelectionChanged+=(s,e)=>{
-            if(e.OriginalSource==s)RefreshStationIoCard();
+            if(e.OriginalSource!=s)return;
+            if(I<TabControl>("Tabs").SelectedItem==directIoTab)UseStationDirectConfig();
+            RefreshStationIoCard();
         };
-        E<TextBox>("Solution").TextChanged+=(s,e)=>LoadStationIoPaths(true);
+        I<TextBox>("MappingPath").TextChanged+=(s,e)=>RefreshStationIoCard();
+        E<TextBox>("Solution").TextChanged+=(s,e)=>{
+            LoadStationIoPaths(true);
+            UseStationDirectConfig();
+            RefreshStationIoCard();
+        };
         LoadStationIoPaths(false);
         RefreshStationIoCard();
+    }
+
+    bool StationIoNeedsConfiguration(){
+        string selected=I<TextBox>("ConfigPath").Text.Trim();
+        return selected.Length==0||String.Equals(selected,stationIoRepairPath,StringComparison.OrdinalIgnoreCase);
     }
 
     void RefreshStationIoCard(){
@@ -44,6 +63,15 @@ public partial class Tool {
         var main=I<TabControl>("Tabs").SelectedItem!=directIoTab;
         I<Border>("EnableCard").Visibility=connected&&main?Visibility.Visible:Visibility.Collapsed;
         var connect=I<Button>("Connect");
+        bool hasRoot=StationIoRoot.Length>0;
+        bool needsConfiguration=StationIoNeedsConfiguration();
+        connect.Content=connectionIoPending?"正在连接 IO…":!needsConfiguration?"连接 IO":
+            hasRoot?"配置并连接":"选择方案";
+        ioConnectionSetup.Visibility=main&&hasRoot&&!needsConfiguration?Visibility.Visible:Visibility.Collapsed;
+        ioConnectionSetup.IsEnabled=!connectionIoPending&&!stationIoBusy&&!connected;
+        string mapping=I<TextBox>("MappingPath").Text;
+        var mappingText=!hasRoot?"":mapping.Length==0?"映射 · 待连接或核对":"映射 · "+Path.GetFileName(mapping);
+        if(stationIoMappingStatus.Text!=mappingText)stationIoMappingStatus.Text=mappingText;
         connect.Visibility=!connected&&main?Visibility.Visible:Visibility.Collapsed;
         connect.IsEnabled=!connectionIoPending&&!directBusy&&!directConnected&&pendingIoConfiguration==null;
         I<Button>("Disconnect").Visibility=connected&&main?Visibility.Visible:Visibility.Collapsed;
@@ -65,32 +93,43 @@ public partial class Tool {
             ReadSignalMapping(new Dictionary<string,object>());
         }
         stationIoCardStatus.Text="请先选择工作站方案";
+        stationIoRepairPath="";
+        stationIoMappingStatus.ToolTip=null;
         if(root.Length==0)return;
+        string path="",directory="";
         try {
-            string path=Path.Combine(root,"io","plc_io_config.json");
-            string directory=Path.Combine(root,"io","io_map");
+            path=Path.Combine(root,"io","plc_io_config.json");
+            directory=Path.Combine(root,"io","io_map");
             string legacy=Path.Combine(directory,"plc_io_config.json");
             if(!File.Exists(path)&&File.Exists(legacy))path=legacy;
             if(!File.Exists(path)){
                 stationIoCardStatus.Text=Directory.Exists(root)?"缺少 PLC 配置 · 可直接新建":"工作站方案目录无法访问";
-                return;
+            }else{
+                config.Text=path;
+                var raw=Json.Read(File.ReadAllText(path));
+                string type=Json.Str(raw,"plc_type").ToLowerInvariant();
+                var details=Json.Value(raw,type) as Dictionary<string,object>;
+                string ip=Json.Str(details,"ip");
+                bool valid=ip.Length>0&&(type=="ab"?
+                    new[]{"di_tag","do_tag","heartbeat_tag"}.All(key=>Json.Str(details,key).Trim().Length>0):
+                    type=="siemens"&&new[]{"rack","slot","db_number","di_start_byte","di_length","do_start_byte","do_length",
+                        "heartbeat_byte","heartbeat_bit"}.All(key=>details.ContainsKey(key)));
+                stationIoCardStatus.Text=valid?(type=="ab"?"Allen-Bradley":"Siemens")+" · "+ip:"PLC 配置字段缺失 · 请打开修复";
+                if(!valid)stationIoRepairPath=path;
             }
-            config.Text=path;
-            var raw=Json.Read(File.ReadAllText(path));
-            string type=Json.Str(raw,"plc_type").ToLowerInvariant();
-            var details=Json.Value(raw,type) as Dictionary<string,object>;
-            string ip=Json.Str(details,"ip");
-            bool valid=ip.Length>0&&(type=="ab"?
-                new[]{"di_tag","do_tag","heartbeat_tag"}.All(key=>Json.Str(details,key).Trim().Length>0):
-                type=="siemens"&&new[]{"rack","slot","db_number","di_start_byte","di_length","do_start_byte","do_length",
-                    "heartbeat_byte","heartbeat_bit"}.All(key=>details.ContainsKey(key)));
-            stationIoCardStatus.Text=valid?(type=="ab"?"Allen-Bradley":"Siemens")+" · "+ip:"PLC 配置字段缺失 · 请打开修复";
+        }catch(Exception error){
+            stationIoRepairPath=path;
+            stationIoCardStatus.Text="PLC 配置待修复 · "+error.GetBaseException().Message;
+        }
+        try{
             if(!Directory.Exists(directory))return;
             var paths=Directory.GetFiles(directory,"*.json").Where(candidate=>
                 !Path.GetFileName(candidate).Equals("plc_io_config.json",StringComparison.OrdinalIgnoreCase)&&
                 IsStationIoMap(candidate)).ToArray();
             if(paths.Length==1)mapping.Text=paths[0];
-        }catch(Exception error){stationIoCardStatus.Text="PLC 配置待修复 · "+error.GetBaseException().Message;}
+        }catch(Exception error){
+            stationIoMappingStatus.ToolTip=error.GetBaseException().Message;
+        }
     }
 
     static bool IsStationIoMap(string path){
@@ -137,7 +176,7 @@ public partial class Tool {
         var fields=new StackPanel();
         body.Children.Add(fields);
         var type=new ComboBox{ItemsSource=new[]{"Allen-Bradley · EtherNet/IP","Siemens · S7"},SelectedIndex=0};
-        fields.Children.Add(type);
+        fields.Children.Add(GlassSelectHost(type,"PLC 类型"));
         var ip=SLField(fields,"PLC IP",foundIp.Length>0?foundIp:stationIoDeviceHint);
         var ab=new StackPanel();
         fields.Children.Add(ab);

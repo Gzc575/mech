@@ -34,7 +34,8 @@ namespace MechMindExportTool {
             robotTargetWorkpiece.SelectionChanged+=(s,e)=>RefreshRobotGrasps();
             robotTargetKind.SelectionChanged+=(s,e)=>RobotChooseTargetKind(true);
             robotTargetGrasp.SelectionChanged+=(s,e)=>InvalidateRobotTarget();
-            return bar;
+            return MountOriginalGlass(bar,true,GlassSelectField(robotTargetWorkpiece,"工件"),
+                GlassSelectField(robotTargetKind,"调整对象"),GlassSelectField(robotTargetGrasp,"抓取点"));
         }
 
         ComboBox RobotTargetChoice(Panel parent,string label,double width) {

@@ -137,12 +137,16 @@ public partial class Tool {
         RefreshPendingNamesBadge();
         if(ioNameRead==null) return;
         ioNameRead.IsEnabled=!ioOverviewBusy;
-        ioNameSave.IsEnabled=!ioOverviewBusy && IoNameProject.Length>0 &&
-            ioOverviewDrafts.Any(draft=>IoSamePath(Json.Str(draft,"project"),IoNameProject));
-        ioNameUndo.IsEnabled=!ioOverviewBusy && ioNameHistory.Count>0 &&
-            IoSamePath(ioNameHistory.Peek().Root,ioOverviewRoot);
+        bool canSave=IoNameProject.Length>0 && ioOverviewDrafts.Any(draft=>IoSamePath(Json.Str(draft,"project"),IoNameProject));
+        bool canUndo=ioNameHistory.Count>0 && IoSamePath(ioNameHistory.Peek().Root,ioOverviewRoot);
+        bool canRedo=ioNameRedoHistory.Count>0 && IoSamePath(ioNameRedoHistory.Peek().Root,ioOverviewRoot);
+        ioNameSave.IsEnabled=!ioOverviewBusy&&canSave;
+        ioNameUndo.IsEnabled=!ioOverviewBusy&&canUndo;
+        ioNameSave.Visibility=canSave?Visibility.Visible:Visibility.Collapsed;
+        ioNameUndo.Visibility=canUndo?Visibility.Visible:Visibility.Collapsed;
+        ioNameRedo.Visibility=canRedo?Visibility.Visible:Visibility.Collapsed;
         if(ioNameUndo.IsEnabled) ioNameUndo.Content=ioNameHistory.Peek().Backup.Length>0?"撤回写入":"撤回";
-        ioNameRedo.IsEnabled=!ioOverviewBusy&&ioNameRedoHistory.Count>0&&IoSamePath(ioNameRedoHistory.Peek().Root,ioOverviewRoot);
+        ioNameRedo.IsEnabled=!ioOverviewBusy&&canRedo;
         if(ioNameRedo.IsEnabled)ioNameRedo.Content=ioNameRedoHistory.Peek().Backup.Length>0?"恢复写入":"恢复";
         ioNameUndo.ToolTip="Ctrl+Z · "+(ioNameHistory.Count>0?ioNameHistory.Peek().Description+" · ":"")+"可撤回 "+ioNameHistory.Count+" 步；当前会话保留最近 100 步";
         ioNameRedo.ToolTip="Ctrl+Y / Ctrl+Shift+Z · "+(ioNameRedoHistory.Count>0?ioNameRedoHistory.Peek().Description+" · ":"")+"可恢复 "+ioNameRedoHistory.Count+" 步；开始新修改会清除恢复分支";

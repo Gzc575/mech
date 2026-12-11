@@ -96,7 +96,7 @@ public partial class Tool {
         readCurrentProjectButton=SLButton("使用当前方案",()=>ReadOpenProjects(true),true);
         readCurrentProjectButton.ToolTip="读取当前打开的 Viz 或 Vision 的工作站方案";
         var schemeSources=new WrapPanel { Margin=new Thickness(0,4,0,2) };
-        schemeSources.Children.Add(readCurrentProjectButton);
+        schemeSources.Children.Add(GlassButtonHost(readCurrentProjectButton));
         schemeSources.Children.Add(browse);
         station.Children.Insert(1,schemeSources);
         schemeChanges=new StackPanel();

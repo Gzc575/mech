@@ -152,7 +152,7 @@ public partial class Tool {
   SizeStationAction(standardStationModel);
   System.Windows.Automation.AutomationProperties.SetName(standardStationModel,"工件型号");
   var stationActions=new WrapPanel();
-  stationActions.Children.Add(standardStationModel);
+  stationActions.Children.Add(GlassSelectHost(standardStationModel,"工件型号",true));
   stationActions.Children.Add(SizeStationAction(SLButton("打开标准工作站",OpenStandardStation)));
   standardStationApply=SizeStationAction(SLButton("重新应用型号",ApplyStandardStationModel));
   stationActions.Children.Add(standardStationApply);

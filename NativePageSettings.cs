@@ -82,7 +82,6 @@ public partial class Tool {
  StackPanel StartupSettingsPanel(){
   var panel=new StackPanel();
   var options=new StackPanel();
-  options.Children.Add(SLText("启动",true));
   options.Children.Add(CreateStartupOption("自动读取当前方案",automaticProjectRead,SaveProjectReadPreferences));
   options.Children.Add(CreateStartupOption("启动时自动连接设备",automaticConnections,value=>{
    StationWrite(ConnectionPreferencesPath,new{automatic=value});
@@ -97,7 +96,11 @@ public partial class Tool {
    StationWrite(MobileServicePath,new{automatic=value,port=mobilePort});
    mobileAutoStart=value;
   }));
-  panel.Children.Add(SLCard(options));
+  var startup=new StackPanel();
+  startup.Children.Add(SLText("启动",true));
+  var fields=options.Children.OfType<StackPanel>().Select(row=>GlassCheckboxField((CheckBox)row.Children[0])).ToArray();
+  startup.Children.Add(MountOriginalGlass(options,false,fields));
+  panel.Children.Add(SLCard(startup));
   return panel;
  }
  StackPanel CreateStartupOption(string title,bool initial,Action<bool> save){
