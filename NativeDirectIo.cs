@@ -41,7 +41,7 @@ public partial class Tool {
  void BuildDirectIo(){
   directIoTab=new TabItem{Header="IO 直连",Tag="main",Style=io.TryFindResource(typeof(TabItem)) as Style};
   var page=new StackPanel{Margin=new Thickness(0,10,0,0)};var config=new StackPanel();var line=new WrapPanel();
-  line.Children.Add(Label("设备"));directDevice=new ComboBox{Width=160,Margin=new Thickness(8,0,14,8),ItemsSource=new[]{"PLC · AB","机器人 · 安川"},SelectedIndex=0};line.Children.Add(directDevice);
+  line.Children.Add(Label("设备"));directDevice=new ComboBox{Width=160,Tag="GlassSelect",Margin=new Thickness(8,0,14,8),ItemsSource=new[]{"PLC · AB","机器人 · 安川"},SelectedIndex=0};line.Children.Add(directDevice);
   line.Children.Add(Label("IP"));directHost=new TextBox{Width=172,Margin=new Thickness(8,0,14,8),ToolTip="PLC 留空时沿用所选配置的 IP"};line.Children.Add(directHost);
   directConnect=ActionButton("连接设备",ConnectDirectIo,true);directDisconnect=ActionButton("断开",()=>DirectSend(new{action="disconnect"}));line.Children.Add(directConnect);line.Children.Add(directDisconnect);config.Children.Add(line);
   directPlcFields=new StackPanel();var plcLine=new DockPanel();var browse=ActionButton("选择 PLC 配置",()=>{var path=PickFile("AB PLC 配置 (*.json)|*.json");if(path!=null){directConfig.Text=path;ReadDirectPlcIp();}});DockPanel.SetDock(browse,Dock.Right);plcLine.Children.Add(browse);directConfig=new TextBox{Text=I<TextBox>("ConfigPath").Text,MinWidth=220,Margin=new Thickness(0,0,8,8),ToolTip="沿用 AB 配置的标签、长度与心跳；不会改写原配置"};plcLine.Children.Add(directConfig);directPlcFields.Children.Add(plcLine);config.Children.Add(directPlcFields);

@@ -47,8 +47,52 @@
 <Style TargetType="ListView"><Setter Property="Background" Value="{DynamicResource Gzc.Background.FFFFFFFF}" /><Setter Property="Foreground" Value="{DynamicResource Gzc.Foreground.FF20324D}" /><Setter Property="BorderBrush" Value="{DynamicResource Gzc.Border.FFD4DFEA}" /></Style>
 <Style TargetType="ListBox"><Setter Property="Background" Value="{DynamicResource Gzc.Background.FFFFFFFF}" /><Setter Property="Foreground" Value="{DynamicResource Gzc.Foreground.FF20324D}" /><Setter Property="BorderBrush" Value="{DynamicResource Gzc.Border.FFD4DFEA}" /></Style>
 <Style TargetType="DataGrid"><Setter Property="Background" Value="{DynamicResource Gzc.Background.FFFFFFFF}" /><Setter Property="Foreground" Value="{DynamicResource Gzc.Foreground.FF20324D}" /><Setter Property="RowBackground" Value="{DynamicResource Gzc.Background.FFFFFFFF}" /><Setter Property="AlternatingRowBackground" Value="{DynamicResource Gzc.Background.FFF2F5FA}" /><Setter Property="BorderBrush" Value="{DynamicResource Gzc.Border.FFD4DFEA}" /></Style>
+ <ItemsPanelTemplate x:Key="GzcReelItems"><VirtualizingStackPanel/></ItemsPanelTemplate>
+ <Style x:Key="GzcGlassCheckbox" TargetType="CheckBox" BasedOn="{StaticResource {x:Type CheckBox}}">
+  <Setter Property="Padding" Value="0,4"/>
+  <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="CheckBox">
+   <Border Background="Transparent" Padding="{TemplateBinding Padding}"><StackPanel Orientation="Horizontal">
+    <Border x:Name="Mark" Width="24" Height="24" CornerRadius="8" BorderThickness="1" Background="{DynamicResource Gzc.Background.FFF4F7FA}" BorderBrush="{DynamicResource Gzc.Border.FF95B5CF}" Margin="0,0,9,0">
+     <Grid><Border Margin="1" CornerRadius="7" Opacity="{DynamicResource Gzc.GlassRimOpacity}" BorderThickness="1" BorderBrush="#A0FFFFFF"/>
+      <Path x:Name="Tick" Data="M 5,11 L 9,15 L 17,7" Stroke="White" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Visibility="Collapsed"/>
+     </Grid>
+    </Border>
+    <ContentPresenter VerticalAlignment="Center" RecognizesAccessKey="True"/>
+   </StackPanel></Border>
+   <ControlTemplate.Triggers>
+    <Trigger Property="IsChecked" Value="True"><Setter TargetName="Mark" Property="Background" Value="{DynamicResource Gzc.Background.FF287BC1}"/><Setter TargetName="Tick" Property="Visibility" Value="Visible"/></Trigger>
+    <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Mark" Property="BorderBrush" Value="{DynamicResource Gzc.Border.FF2480B8}"/></Trigger>
+    <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Mark" Property="BorderBrush" Value="{DynamicResource Gzc.Border.FF2480B8}"/></Trigger>
+    <Trigger Property="IsPressed" Value="True"><Setter TargetName="Mark" Property="Opacity" Value=".72"/></Trigger>
+    <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".5"/></Trigger>
+   </ControlTemplate.Triggers>
+  </ControlTemplate></Setter.Value></Setter>
+ </Style>
+ <Style x:Key="GzcSlideConfirm" TargetType="Slider">
+  <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Slider">
+   <Border CornerRadius="22" BorderThickness="1" Padding="3" BorderBrush="{DynamicResource Gzc.Border.FF95B5CF}" Background="{DynamicResource Gzc.Background.FFF4F7FA}">
+    <Track x:Name="PART_Track"><Track.Thumb>
+     <Thumb Width="38" Cursor="SizeWE"><Thumb.Template><ControlTemplate TargetType="Thumb">
+      <Border CornerRadius="20" Background="{DynamicResource Gzc.Background.FF287BC1}" BorderBrush="#A0FFFFFF" BorderThickness="1">
+       <Path Data="M 0,0 L 4,4 L 0,8" Stroke="White" StrokeThickness="1.7" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+      </Border>
+     </ControlTemplate></Thumb.Template></Thumb>
+    </Track.Thumb></Track>
+   </Border>
+  </ControlTemplate></Setter.Value></Setter>
+ </Style>
  <Style TargetType="ComboBox"><Setter Property="Background" Value="{DynamicResource Gzc.Background.FFF8FAFD}"/><Setter Property="Foreground" Value="{DynamicResource Gzc.Foreground.FF20324D}"/><Setter Property="BorderBrush" Value="{DynamicResource Gzc.Border.FFD4DFEA}"/><Setter Property="MinHeight" Value="32"/><Setter Property="Padding" Value="8,5"/><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ComboBox"><Grid>
- <ToggleButton Focusable="False" IsChecked="{Binding IsDropDownOpen,RelativeSource={RelativeSource TemplatedParent},Mode=TwoWay}" ClickMode="Press"><ToggleButton.Template><ControlTemplate TargetType="ToggleButton"><Border Background="{Binding Background,RelativeSource={RelativeSource AncestorType=ComboBox}}" BorderBrush="{Binding BorderBrush,RelativeSource={RelativeSource AncestorType=ComboBox}}" BorderThickness="1" CornerRadius="{DynamicResource Gzc.InputRadius}"><Path Data="M0,0L4,4L8,0" Stroke="{Binding Foreground,RelativeSource={RelativeSource AncestorType=ComboBox}}" StrokeThickness="1.4" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,10,0"/></Border></ControlTemplate></ToggleButton.Template></ToggleButton>
+ <ToggleButton Focusable="False" IsChecked="{Binding IsDropDownOpen,RelativeSource={RelativeSource TemplatedParent},Mode=TwoWay}" ClickMode="Press"><ToggleButton.Template><ControlTemplate TargetType="ToggleButton"><Border x:Name="SelectSurface" Background="{Binding Background,RelativeSource={RelativeSource AncestorType=ComboBox}}" BorderBrush="{Binding BorderBrush,RelativeSource={RelativeSource AncestorType=ComboBox}}" BorderThickness="1" CornerRadius="{DynamicResource Gzc.InputRadius}"><Grid><Border x:Name="SelectRim" Visibility="Collapsed" CornerRadius="15" Margin="1" BorderThickness="1" BorderBrush="#90FFFFFF" Opacity="{DynamicResource Gzc.GlassRimOpacity}"/><Path Data="M0,0L4,4L8,0" Stroke="{Binding Foreground,RelativeSource={RelativeSource AncestorType=ComboBox}}" StrokeThickness="1.4" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,10,0"/></Grid></Border><ControlTemplate.Triggers>
+  <DataTrigger Binding="{Binding Tag,RelativeSource={RelativeSource AncestorType=ComboBox}}" Value="GlassSelect">
+   <Setter TargetName="SelectSurface" Property="CornerRadius" Value="16"/>
+   <Setter TargetName="SelectSurface" Property="Background" Value="{DynamicResource Gzc.Background.FFF4F7FA}"/>
+   <Setter TargetName="SelectRim" Property="Visibility" Value="Visible"/>
+  </DataTrigger>
+  <MultiDataTrigger><MultiDataTrigger.Conditions>
+   <Condition Binding="{Binding Tag,RelativeSource={RelativeSource AncestorType=ComboBox}}" Value="GlassSelect"/>
+   <Condition Binding="{Binding IsMouseOver,RelativeSource={RelativeSource TemplatedParent}}" Value="True"/>
+  </MultiDataTrigger.Conditions><Setter TargetName="SelectSurface" Property="BorderBrush" Value="{DynamicResource Gzc.Border.FF2480B8}"/></MultiDataTrigger>
+ </ControlTemplate.Triggers></ControlTemplate></ToggleButton.Template></ToggleButton>
  <ContentPresenter x:Name="Selection" IsHitTestVisible="False" Margin="8,5,28,5" VerticalAlignment="Center" Content="{TemplateBinding SelectionBoxItem}" ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}" ContentTemplateSelector="{TemplateBinding ItemTemplateSelector}"/>
  <TextBox x:Name="PART_EditableTextBox" Visibility="Collapsed" Background="Transparent" Foreground="{TemplateBinding Foreground}" Margin="1,1,25,1" BorderThickness="0" IsReadOnly="{TemplateBinding IsReadOnly}"/>
  <Popup x:Name="PART_Popup" IsOpen="{TemplateBinding IsDropDownOpen}" Placement="Bottom" AllowsTransparency="True" Focusable="False"><Border Background="{DynamicResource Gzc.Background.FFFFFFFF}" BorderBrush="{DynamicResource Gzc.Border.FFD4DFEA}" BorderThickness="1" CornerRadius="{DynamicResource Gzc.InputRadius}" Padding="3" MinWidth="{Binding ActualWidth,RelativeSource={RelativeSource TemplatedParent}}"><ScrollViewer MaxHeight="{TemplateBinding MaxDropDownHeight}" CanContentScroll="True"><ItemsPresenter KeyboardNavigation.DirectionalNavigation="Contained"/></ScrollViewer></Border></Popup>

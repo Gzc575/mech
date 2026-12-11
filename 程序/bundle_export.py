@@ -48,7 +48,7 @@ def regular(path):
     return s
 
 
-def enumerate_logs(root, day=None):
+def enumerate_logs(root, day=None, through=None):
     regular(root)
     paths, directories = [], []
     for folder, dirs, names in os.walk(io_path(root), followlinks=False):
@@ -61,7 +61,7 @@ def enumerate_logs(root, day=None):
             s = regular(path)
             if not stat.S_ISREG(s.st_mode):
                 raise ValueError('日志中存在非常规文件：' + str(path))
-            if day is None or dt.datetime.fromtimestamp(s.st_mtime).date()==day:
+            if day is None or day <= dt.datetime.fromtimestamp(s.st_mtime).date() <= (through or day):
                 paths.append((path, s.st_size, s.st_mtime_ns))
     return paths, directories
 
@@ -70,10 +70,10 @@ def html_baseline(folder):
     return {str(p): signature(p) for p in folder.glob('*.html') if p.is_file()}
 
 
-def cleanup_baseline(folders,day=None):
+def cleanup_baseline(folders,day=None,through=None):
     result = []
     for component, folder in folders.items():
-        paths, _ = enumerate_logs(folder,day)
+        paths, _ = enumerate_logs(folder,day,through)
         for path, size, mtime in paths:
             if path.suffix.lower() not in ('.html', '.htm'):
                 continue
@@ -246,8 +246,8 @@ def validate_config(config):
     selected = config.get('components', [])
     if len(selected) != len(set(selected)) or any(k not in COMPONENTS for k in selected):
         raise ValueError('无效的软件选择。')
-    if config.get('log_mode', 'all') not in ('all', 'html', 'today'):
-        raise ValueError('请选择“全部日志”“仅当日”或“仅 HTML”。')
+    if config.get('log_mode', 'all') not in ('all', 'html', 'today', 'range'):
+        raise ValueError('请选择有效的日志范围。')
     solution = config.get('solution', '').strip()
     if not selected and not solution:
         raise ValueError('至少选择一种导出内容。')
@@ -281,7 +281,7 @@ def failure_summary(review):
     return '\n\n'.join(lines)
 
 
-def estimate_bundle(exporter, folders, log_mode, cancel_file=None, day=None):
+def estimate_bundle(exporter, folders, log_mode, cancel_file=None, day=None, through=None):
     if log_mode=='today' and day is None:day=dt.datetime.now().date()
     review = exporter.report() if exporter else {}
     groups = [dict(name='方案 / ' + name, bytes=size) for name,size in review.get('bytes_by_folder',{}).items()]
@@ -291,13 +291,13 @@ def estimate_bundle(exporter, folders, log_mode, cancel_file=None, day=None):
         check_cancel(cancel_file)
         if log_mode == 'html' and key in ('viz','vision'):
             fresh.append(COMPONENTS[key][0]);continue
-        paths,_ = enumerate_logs(folder,day if log_mode=='today' else None)
+        paths,_ = enumerate_logs(folder,day,through)
         if log_mode == 'html':
             paths = [item for item in paths if item[0].suffix.lower() in ('.html','.htm')]
             if not paths: raise ValueError('Center 的 logs 目录中没有 HTML 文件。')
         size = sum(item[1] for item in paths)
         logs_bytes += size;logs_count += len(paths)
-        groups.append(dict(name=('当日日志 '+str(day)+' / ' if log_mode=='today' else '日志 / ') + COMPONENTS[key][0], bytes=size))
+        groups.append(dict(name=('日志 '+str(day)+' 至 '+str(through)+' / ' if through else '当日日志 '+str(day)+' / ' if day else '日志 / ') + COMPONENTS[key][0], bytes=size))
     size = review.get('bytes',0) + logs_bytes
     return dict(source_bytes=size, file_count=review.get('files',0)+logs_count,
                 solution_bytes=review.get('bytes',0),log_bytes=logs_bytes,
@@ -332,6 +332,16 @@ def run(config, cancel_file=None):
     selected, solution, suite, output, folders = validate_config(config)
     export_day=dt.datetime.now().date()
     log_mode = config.get('log_mode', 'all')
+    log_from = export_day if log_mode == 'today' else None
+    log_through = None
+    if log_mode == 'range':
+        try:
+            log_from = dt.date.fromisoformat(config.get('log_from') or '')
+            log_through = dt.date.fromisoformat(config.get('log_through') or '')
+        except ValueError:
+            raise ValueError('请选择有效的日志起止日期。') from None
+        if log_through < log_from:
+            raise ValueError('日志结束日期不能早于起始日期。')
     exporter = None
     review = {}
     incomplete = False
@@ -341,7 +351,7 @@ def run(config, cancel_file=None):
             exporter = make_exporter(solution, config.get('solution_profile','full'), selected_projects=config.get('selected_projects'),data_selection=config.get('data_selection'),overrides=config.get('dependency_overrides'),tolerate_manifest_error=True).plan()
         review = exporter.report()
         emit('dependencies','依赖检查已完成。',report=review)
-    estimate = estimate_bundle(exporter, folders, log_mode, cancel_file,export_day)
+    estimate = estimate_bundle(exporter, folders, log_mode, cancel_file,log_from,log_through)
     await_export_decision(config, estimate, cancel_file)
     if exporter:
         if review.get('problems'):
@@ -353,7 +363,7 @@ def run(config, cancel_file=None):
             incomplete = True
             emit('phase','已选择直接导出：结果标记为未通过检查，并附上原因。',percent=6)
     check_cancel(cancel_file)
-    old_html = cleanup_baseline(folders,export_day if log_mode=='today' else None) if config.get('cleanup_html', False) else []
+    old_html = cleanup_baseline(folders,log_from,log_through) if config.get('cleanup_html', False) else []
     native = wait_native({k: p for k, p in folders.items() if k in ('viz', 'vision')}, cancel_file,
                          timeout=float(config.get('wait_seconds', 900))) if log_mode == 'html' and any(k in ('viz', 'vision') for k in selected) else {}
     check_cancel(cancel_file)
@@ -361,6 +371,7 @@ def run(config, cancel_file=None):
     label = '方案与日志' if solution and selected else ('便携方案' if solution else '日志')
     if solution:label += {'basic':'_基础精简','virtual':'_指定工程_虚拟数据'}.get(config.get('solution_profile','full'),'_完整运行')
     if log_mode=='today':label += '_当日日志'
+    if log_mode=='range':label += '_'+str(log_from)+'_至_'+str(log_through)
     if incomplete: label += '_不完整_未通过检查'
     final = output / ('MECH-GZC_' + label + '_' + stamp)
     partial = Path(str(final) + '.partial')
@@ -389,8 +400,8 @@ def run(config, cancel_file=None):
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(item['data'])
         copied_files.append(dict(component=key, bundle_path=target.relative_to(partial).as_posix(), sha256=item['sha256']))
-    if log_mode in ('all','today'):
-        snapshots = {key: enumerate_logs(folder,export_day if log_mode=='today' else None) for key, folder in folders.items()}
+    if log_mode in ('all','today','range'):
+        snapshots = {key: enumerate_logs(folder,log_from,log_through) for key, folder in folders.items()}
     else:
         snapshots = {}
         if 'center' in folders:
@@ -404,7 +415,7 @@ def run(config, cancel_file=None):
     emit('phase', '正在收集所选日志…', percent=15, bytes=total)
     for key, (paths, directories) in snapshots.items():
         root = folders[key]
-        dest = log_dest / COMPONENTS[key][0] if log_mode in ('all','today') else log_dest
+        dest = log_dest / COMPONENTS[key][0] if log_mode in ('all','today','range') else log_dest
         dest.mkdir(parents=True, exist_ok=True)
         # os.walk uses extended Windows paths; normalize to one representation before relative_to.
         normalized_root = Path(io_path(root))
@@ -412,7 +423,7 @@ def run(config, cancel_file=None):
             (dest / path.relative_to(normalized_root)).mkdir(parents=True, exist_ok=True)
         for path, size, mtime_ns in paths:
             check_cancel(cancel_file)
-            target = dest / path.relative_to(normalized_root) if log_mode in ('all','today') else html_target(key, path)
+            target = dest / path.relative_to(normalized_root) if log_mode in ('all','today','range') else html_target(key, path)
             info = copy_snapshot(path, target, size, mtime_ns, cancel_file)
             info.update(component=key, source=str(path), bundle_path=target.relative_to(partial).as_posix())
             copied_files.append(info)
@@ -426,7 +437,7 @@ def run(config, cancel_file=None):
         check_cancel(cancel_file)
     from export_notes import write_notes
     write_notes(partial,exporter.report() if exporter else {},dict(components=selected,log_mode=log_mode,
-        log_day=str(export_day),log_file_count=len(copied_files)))
+        log_day=str(export_day),log_from=log_from,log_through=log_through,log_file_count=len(copied_files)))
     emit('phase', '正在打包 ZIP 并校验完整性…', percent=60)
     zip_partial = Path(str(archive) + '.partial')
     all_files, all_dirs = enumerate_logs(partial)

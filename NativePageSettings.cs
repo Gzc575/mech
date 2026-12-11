@@ -103,6 +103,7 @@ public partial class Tool {
  StackPanel CreateStartupOption(string title,bool initial,Action<bool> save){
   var row=new StackPanel{Margin=new Thickness(0,2,0,11)};
   var choice=new CheckBox{Content=title,IsChecked=initial};
+  choice.SetResourceReference(FrameworkElement.StyleProperty,"GzcGlassCheckbox");
   var feedback=SLText("");
   feedback.Visibility=Visibility.Collapsed;
   choice.Click+=(s,e)=>{

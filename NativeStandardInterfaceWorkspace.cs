@@ -148,7 +148,7 @@ public partial class Tool {
   var stationRun=new StackPanel();
   stationRun.Children.Add(SLText("工件型号",true));
   standardStationModels=SLText("");
-  standardStationModel=new ComboBox{MinWidth=185};
+  standardStationModel=new ComboBox{MinWidth=185,Tag="GlassSelect"};
   SizeStationAction(standardStationModel);
   System.Windows.Automation.AutomationProperties.SetName(standardStationModel,"工件型号");
   var stationActions=new WrapPanel();

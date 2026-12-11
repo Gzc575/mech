@@ -29,7 +29,7 @@ def render_notes(report,context=None):
             lines+=['  '+str(row) for row in r['data_excluded_references']]
     if c:
         lines+=['','日志：'+('、'.join(c.get('components',[])) or '未选择'),
-                '日志范围：'+{'today':'仅当日 '+str(c.get('log_day','')),'html':'仅 HTML','all':'全部日志'}.get(c.get('log_mode'),'全部日志'),
+                '日志范围：'+{'today':'仅当日 '+str(c.get('log_day','')),'html':'仅 HTML','all':'全部日志','range':f"{c.get('log_from')} 至 {c.get('log_through')}"}.get(c.get('log_mode'),'全部日志'),
                 '收集日志文件：'+str(c.get('log_file_count',0))+' 个']
     lines+=['','必须处理的缺失 / 配置问题：'+str(len(problems))+' 处']
     for i,row in enumerate(problems,1):lines+=['%d. %s'%(i,row.get('file','')),'   引用：'+str(row.get('value','')),'   原因：'+row.get('reason','')]
