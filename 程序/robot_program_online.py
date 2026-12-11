@@ -326,6 +326,16 @@ class YaskawaTeachReader:
             self.process.stdout.close()
 
 
+def read_yaskawa_base_tcp(connection):
+    raw = connection.exchange(0x75, 101, 0, 1)
+    if len(raw) != 52 or struct.unpack_from('<I', raw)[0] != 16:
+        raise ValueError('控制器未返回安川 R1 基座 TCP。')
+    fields_r1 = struct.unpack_from('<6i', raw, 20)
+    values = [value / scale for value, scale in zip(fields_r1, (1000, 1000, 1000, 10000, 10000, 10000))]
+    tool = struct.unpack_from('<I', raw, 8)[0]
+    return dict(xyzrxyz=values, frame=f'安川 R1 Base · 工具 {tool}')
+
+
 def read_yaskawa_teach_state(connection, tool):
     now = time.monotonic()
     if getattr(connection, 'teach_read_retry', 0) > now:
@@ -443,14 +453,11 @@ class YaskawaJobProgram:
         actual = None
         if stream or (include_pose and not state['running']):
             try:
-                raw = self.connection.exchange(0x75, 101, 0, 1)
-                if len(raw) == 52 and struct.unpack_from('<I', raw)[0] == 16:
-                    fields_r1 = struct.unpack_from('<6i', raw, 20)
-                    values = [value / scale for value, scale in zip(fields_r1, (1000, 1000, 1000, 10000, 10000, 10000))]
-                    if not state['running']:
-                        stopped_pose = dict(label='R1 基座 XYZ (mm) / Rx Ry Rz (°)', values=values)
-                    tool = struct.unpack_from('<I', raw, 8)[0]
-                    actual = dict(xyz_mm=values[:3], rxyz_deg=values[3:], frame=f'安川 R1 Base · 工具 {tool}')
+                reading = read_yaskawa_base_tcp(self.connection)
+                values = reading['xyzrxyz']
+                if not state['running']:
+                    stopped_pose = dict(label='R1 基座 XYZ (mm) / Rx Ry Rz (°)', values=values)
+                actual = dict(xyz_mm=values[:3], rxyz_deg=values[3:], frame=reading['frame'])
             except (OSError, RuntimeError, ValueError):
                 pass
         if actual is not None and sync_joints:

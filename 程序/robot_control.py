@@ -223,11 +223,17 @@ class Controller:
    self.adapter=ADAPTERS[key](p);self.session=str(uuid.uuid4());state=self.poll()
    return dict(session=self.session,adapter=self.adapter.name,capabilities=self.adapter.capabilities,state=state,verification='接口已连接；本软件未据此宣称该控制柜已完成实机核验。')
   except Exception:self.disconnect();raise
- def poll(self):
+ def poll(self, read_tcp=False):
   if self.adapter is None:raise ValueError('机器人尚未连接。')
   try:
    state=self.adapter.state()
    if self.last and state.get('identity')!=self.last.get('identity'):raise ValueError('机器人身份变化，请重新连接。')
+   if read_tcp:
+    if isinstance(self.adapter,YaskawaHses):
+     from robot_program_online import read_yaskawa_base_tcp
+     try:state['pose_readback']=read_yaskawa_base_tcp(self.adapter)
+     except (OSError, RuntimeError, ValueError) as error:state['pose_readback_error']=str(error)
+    else:state['pose_readback_error']='当前适配器未提供实机 TCP。'
    self.last=state;self.sample_at=time.monotonic()
    return dict(state,session=self.session,sampled_at=time.time(),unlocked=self.armed_until>time.monotonic(),unlock_remaining=max(0,self.armed_until-time.monotonic()))
   except Exception:self.disconnect();raise
@@ -290,7 +296,7 @@ def main():
    command=json.loads(line);action=command.get('action');result={}
    if action=='exit':controller.disconnect();break
    if action=='connect':result=controller.connect(command.get('profile',{}))
-   elif action=='state':result=dict(state=controller.poll())
+   elif action=='state':result=dict(state=controller.poll(command.get('read_tcp') is True))
    elif action=='arm':result=dict(state=controller.arm(command.get('seconds',10)))
    elif action=='verify_override':result=controller.verify_override(command.get('session'))
    elif action=='upload_program':

@@ -92,7 +92,8 @@ public partial class Tool {
   dialog.Width=760;dialog.Height=730;
   controlTimer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(500)};
   controlTimer.Tick+=(s,e)=>{
-   if(controlConnected&&!controlBusy)ControlSend(new{action="state"});
+   if(controlConnected&&!controlBusy)ControlSend(new{action="state",read_tcp=robotPage.IsVisible&&window.WindowState!=WindowState.Minimized});
+   if(robotPage.IsVisible)RefreshRobotReadback();
    ControlButtons();
   };
   dialog.Closed+=(s,e)=>{ControlStop();standardConnectPending=standardConnectFromDialog=false;controlTimer.Stop();controlWindow=null;};

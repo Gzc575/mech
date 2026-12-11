@@ -292,23 +292,27 @@ class Session:
         g,f = self.flange_geometry(q)
         return self.result(g,f)
 
-    def preview_pose(self, kind, values):
+    def preview_pose(self, kind, values, pick_relation=None):
         target = matrix(values)
+        held = self.held if pick_relation is None else matrix(pick_relation)
         if kind == 'workpiece':
-            if self.held is None: raise ValueError('请先读取 Viz 持有工件，或填写工件在 TCP 下的抓取关系。')
-            target = mul(target,inverse(self.held))
+            if held is None: raise ValueError('请先读取 Viz 持有工件，或填写工件在 TCP 下的抓取关系。')
+            target = mul(target,inverse(held))
         elif kind not in ('tcp','flange'): raise ValueError('位姿类型不正确。')
         target_flange_world = mul(self.base,target) if kind=='flange' else mul(mul(self.base,target),inverse(self.tool))
         self.clone.guard()
         seed = self.last_preview['geometry']['joint_positions']
+        previous_held = self.held
         def fk(q): return self.flange_geometry(q)[1]
         try:
             q, iterations, pe, re = numerical_ik(fk,target_flange_world,seed,
                 self.config['soft_limits_lower'],self.config['soft_limits_upper'])
+            self.held = held
             result = self.preview_joints(q)
             self.emit('status', message='逆解完成：位置误差 %.3f mm，角度误差 %.4f°；以当前姿态为参考，未做碰撞检查。' % (pe*1000, math.degrees(re)))
             return result
         except Exception:
+            self.held = previous_held
             self.flange_geometry(seed)
             raise
 
@@ -360,7 +364,7 @@ def main():
                 if action=='exit':break
                 if action=='attach':session.attach(cmd.get('project',''),int(cmd.get('pid',0)))
                 elif action=='joints':session.preview_joints(cmd['values'])
-                elif action=='pose':session.preview_pose(cmd['kind'],cmd['values'])
+                elif action=='pose':session.preview_pose(cmd['kind'],cmd['values'],cmd.get('pick_relation'))
                 elif action=='relation':session.relation(cmd.get('values'))
                 elif action=='apply':session.apply(int(cmd['preview_id']))
                 elif action=='detach':session.close();emit('detached')
