@@ -7,66 +7,114 @@ using System.Windows.Controls.Primitives;
 
 namespace MechMindExportTool {
 public partial class Tool {
-    WrapPanel sceneActionGroups, sceneViewTools;
+    WrapPanel sceneViewTools, sceneVizActions;
+    Grid sceneActionGroups;
     Button sceneImportCloudButton, sceneReuseMatchButton, sceneStopAction;
+    Button sceneChangeCaptureProject,sceneCaptureMenu,sceneSyncButton;
+    TextBlock sceneModelStep,sceneCaptureStep,sceneMatchStep;
 
     FrameworkElement BuildSceneAcquisitionActions() {
-        sceneActionGroups=new WrapPanel { Margin=new Thickness(0,0,0,6) };
+        sceneActionGroups=new Grid { Margin=new Thickness(0,0,0,8) };
+        foreach(double width in new[]{1d,1.55,1d})
+            sceneActionGroups.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(width,GridUnitType.Star)});
         sceneModelButton=SLButton("选择物体",SceneChooseObject);
         sceneModelButton.MaxWidth=275;
         sceneVizChooseButton=SLButton("选 Viz 物体",SceneShowVizObjects);
-        AddSceneActionGroup("物体",sceneModelButton,sceneVizChooseButton,SLButton("相机管理",ShowCameraPositionReview));
+        sceneModelStep=AddSceneActionGroup("1  选物体",sceneModelButton,sceneVizChooseButton);
 
+        sceneSolutionButton=SLButton("选择拍照工程",SceneChooseSolution);
         sceneCaptureButton=SLButton("拍照",SceneCaptureAndLocate);
         sceneImportCloudButton=SLButton("导入点云",SceneChooseCloud);
-        var acquisitionTools=new StackPanel { Margin=new Thickness(8) };
-        var popup=new Popup { StaysOpen=false,AllowsTransparency=true,Placement=PlacementMode.Bottom,Child=SLCard(acquisitionTools) };
-        acquisitionTools.Children.Add(SLButton("重复拍照 / 稳定性",()=>{popup.IsOpen=false;SceneRepeatDialog();}));
-        acquisitionTools.Children.Add(SLButton("生成拍照姿态 / 预览",()=>{popup.IsOpen=false;ScenePlanDialog();}));
-        var more=SLButton("采集工具",()=>popup.IsOpen=!popup.IsOpen);
-        popup.PlacementTarget=more;
-        AddSceneActionGroup("点云",sceneCaptureButton,sceneImportCloudButton,more);
+        var captureSettings=new StackPanel{Margin=new Thickness(5),MaxWidth=350};
+        sceneProjectHeading=SLText("未选 Vision 工程",true);
+        sceneProjectHeading.TextWrapping=TextWrapping.Wrap;
+        sceneAutoConfigText=SLText("");
+        sceneAutoConfigText.TextWrapping=TextWrapping.Wrap;
+        captureSettings.Children.Add(sceneProjectHeading);
+        captureSettings.Children.Add(sceneAutoConfigText);
+        Popup capturePopup;
+        sceneCaptureMenu=SceneActionPopup("采集设置",captureSettings,out capturePopup);
+        sceneChangeCaptureProject=SceneMenuButton(capturePopup,"更换拍照工程",SceneChooseSolution);
+        var captureTools=new WrapPanel{Margin=new Thickness(0,8,0,0)};
+        foreach(var button in new[]{
+            sceneChangeCaptureProject,SceneMenuButton(capturePopup,"从其他方案选工程",SceneBrowseSolution),
+            SceneMenuButton(capturePopup,"相机管理",ShowCameraPositionReview),SceneMenuButton(capturePopup,"查看连接与外参",SceneProjectDetails),
+            SceneMenuButton(capturePopup,"重复拍照 / 稳定性",SceneRepeatDialog),SceneMenuButton(capturePopup,"拍照姿态预览",ScenePlanDialog),
+            SceneMenuButton(capturePopup,"相机模型",SceneCameraModelDialog)
+        })captureTools.Children.Add(button);
+        captureSettings.Children.Add(captureTools);
+        sceneCaptureStep=AddSceneActionGroup("2  采集点云",sceneSolutionButton,sceneCaptureButton,
+            sceneImportCloudButton,sceneCaptureMenu);
 
         sceneRegisterButton=SLButton("选区并匹配",SceneSelectRegions);
         sceneReuseMatchButton=SLButton("沿用选区匹配",SceneRegister);
         sceneStopAction=SLButton("停止",SceneCancel);
-        AddSceneActionGroup("匹配",sceneRegisterButton,sceneReuseMatchButton,sceneStopAction);
+        sceneMatchStep=AddSceneActionGroup("3  匹配与确认",sceneRegisterButton,sceneReuseMatchButton,sceneStopAction);
         return sceneActionGroups;
     }
 
-    void AddSceneActionGroup(string title,params UIElement[] controls) {
-        var group=new WrapPanel { Margin=new Thickness(0,0,15,0) };
-        var label=SLText(title,true);
-        label.FontSize=12;
-        label.Margin=new Thickness(0,0,8,4);
-        label.VerticalAlignment=VerticalAlignment.Center;
-        group.Children.Add(label);
-        foreach (var control in controls) group.Children.Add(control);
-        sceneActionGroups.Children.Add(group);
+    TextBlock AddSceneActionGroup(string title,params Button[] controls) {
+        int column=sceneActionGroups.Children.Count;
+        var box=new StackPanel();
+        box.Children.Add(SLText(title,true));
+        var state=SLText("");
+        state.FontSize=12;
+        state.Margin=new Thickness(0,2,0,7);
+        state.TextTrimming=TextTrimming.CharacterEllipsis;
+        box.Children.Add(state);
+        var actions=new WrapPanel();
+        foreach(var control in controls){
+            control.MinHeight=32;
+            control.Padding=new Thickness(10,5,10,5);
+            actions.Children.Add(control);
+            ConfigureWorkspaceButtonMotion(control);
+        }
+        box.Children.Add(actions);
+        var card=SLCard(box);
+        card.Padding=new Thickness(11,9,10,4);
+        card.Margin=new Thickness(0,0,column<2?8:0,0);
+        Grid.SetColumn(card,column);
+        sceneActionGroups.Children.Add(card);
+        return state;
     }
 
-    void GroupSceneLiveActions() {
-        var root=PageContentRoot(scenePage);
-        var strip=root.Children.OfType<WrapPanel>().FirstOrDefault(panel=>panel.Children.Contains(liveSceneFollow));
-        if (strip==null) return;
-        var options=new StackPanel { Margin=new Thickness(8) };
-        var popup=new Popup { StaysOpen=false,AllowsTransparency=true,Placement=PlacementMode.Bottom,Child=SLCard(options) };
-        foreach (var control in strip.Children.Cast<UIElement>().Where(control=>control!=liveSceneState).ToArray()) {
-            strip.Children.Remove(control);
-            options.Children.Add(control);
-            var button=control as Button;
-            if (button!=null) button.Click+=(s,e)=>popup.IsOpen=false;
-        }
-        var live=SLButton("实时 Viz",()=>popup.IsOpen=!popup.IsOpen);
-        popup.PlacementTarget=live;
-        strip.Children.Remove(liveSceneState);
-        root.Children.Remove(strip);
+    Button SceneActionPopup(string label,Panel body,out Popup menu) {
+        var popup=new Popup{StaysOpen=false,AllowsTransparency=true,Placement=PlacementMode.Bottom,Child=SLCard(body)};
+        var trigger=SLButton(label,()=>popup.IsOpen=!popup.IsOpen);
+        popup.PlacementTarget=trigger;
+        menu=popup;
+        return trigger;
+    }
+
+    Button SceneMenuButton(Popup popup,string text,Action action) {
+        return SLButton(text,()=>{popup.IsOpen=false;action();});
+    }
+
+    void MountSceneLiveActions() {
+        var options=new StackPanel { Margin=new Thickness(5) };
+        Popup optionsPopup;
+        var menu=SceneActionPopup("Viz 选项",options,out optionsPopup);
+        options.Children.Add(liveSceneFollow);
+        options.Children.Add(SceneMenuButton(optionsPopup,"适应 Viz 场景",LiveFitScene));
+        options.Children.Add(SceneMenuButton(optionsPopup,"断开同步",LiveDisconnect));
+        sceneSyncButton=SLButton("同步 Viz",SyncSceneViz);
+        ConfigureWorkspaceButtonMotion(sceneSyncButton);
+        sceneVizActions.Children.Add(sceneSyncButton);
+        sceneVizActions.Children.Add(menu);
         liveSceneState.VerticalAlignment=VerticalAlignment.Center;
-        liveSceneState.Margin=new Thickness(0,0,0,4);
-        var group=new WrapPanel();
-        group.Children.Add(live);
-        group.Children.Add(liveSceneState);
-        sceneActionGroups.Children.Add(group);
+        liveSceneState.Margin=new Thickness(0,0,8,5);
+        sceneVizActions.Children.Insert(0,liveSceneState);
+    }
+
+    void SyncSceneViz() {
+        if(liveBusy||liveLoading||sceneBusy||sceneRepeatRunning)return;
+        bool same=String.IsNullOrWhiteSpace(sceneVizProject)||(!String.IsNullOrWhiteSpace(liveProject)&&
+            SameConfigurationPath(sceneVizProject,liveProject));
+        liveSceneFollow.IsChecked=true;
+        if(liveConnected&&!livePointsOnly&&liveScene!=null&&same) {
+            LiveResumeViews();
+            if(liveSceneVisual.Content!=null)LiveFitScene();
+        }else LiveConnect(true);
     }
 
     void BuildSceneViewTools(Grid viewer) {
@@ -86,6 +134,7 @@ public partial class Tool {
         var modelPopup=new Popup { StaysOpen=false,AllowsTransparency=true,Placement=PlacementMode.Bottom,Child=SLCard(modelTools) };
         modelTools.Children.Add(SLButton("模型颜色",()=>{modelPopup.IsOpen=false;SceneModelStyleDialog();}));
         modelTools.Children.Add(SLButton("面尺寸 / TCP",()=>{modelPopup.IsOpen=false;SceneSurfaceMenu();}));
+        modelTools.Children.Add(SLButton("从 Viz 读取夹具",()=>{modelPopup.IsOpen=false;SceneChooseVizTool();}));
         modelTools.Children.Add(SLButton("更多辅助",()=>{modelPopup.IsOpen=false;SceneAssistDialog();}));
         var model=SLButton("模型工具",()=>modelPopup.IsOpen=!modelPopup.IsOpen);
         modelPopup.PlacementTarget=model;
@@ -98,6 +147,7 @@ public partial class Tool {
         var displayPopup=new Popup { StaysOpen=false,AllowsTransparency=true,Placement=PlacementMode.Bottom,Child=SLCard(displayTools) };
         var display=SLButton("显示设置",()=>displayPopup.IsOpen=!displayPopup.IsOpen);
         displayPopup.PlacementTarget=display;
+        displayTools.Children.Add(SceneMenuButton(displayPopup,"还原布局",ResetSceneLayout));
         sceneViewTools.Children.Add(display);
         sceneFocusButton=SLButton("专注视图",ToggleSceneFocus);
         sceneViewTools.Children.Add(sceneFocusButton);
@@ -108,12 +158,24 @@ public partial class Tool {
     bool SceneCloudReady() { return sceneCloudPath!=null && File.Exists(sceneCloudPath.Text); }
 
     void RefreshSceneAcquisitionActions() {
-        if (sceneActionGuide==null || sceneImportCloudButton==null) return;
+        if (sceneActionGuide==null || sceneMatchStep==null) return;
         bool busy=sceneBusy||sceneRepeatRunning,model=SceneModelReady(),cloud=SceneCloudReady();
         bool camera=sceneIp.Length>0;
         bool canStart=!busy&&!sceneVizPickView;
         sceneActionGuide.Text=busy?"正在处理场景数据":!model?"选择定位物体":sceneConfirmed?"位置已确认":sceneResult!=null||sceneManualEdited?
             "检查叠加结果，确认位置":cloud?"选区并匹配":camera?"拍照或导入点云":"导入点云，或选择 Vision 工程后拍照";
+        sceneActionGuide.Visibility=busy&&!sceneFocus?Visibility.Visible:Visibility.Collapsed;
+        sceneModelStep.Text=model?sceneEntry.name:"未选物体";
+        sceneCaptureStep.Text=cloud?Path.GetFileName(sceneCloudPath.Text):camera?
+            (sceneVisionName.Length>0?sceneVisionName:"相机已配置"):"可导入点云，拍照需先选工程";
+        sceneMatchStep.Text=sceneConfirmed?"位置已确认":sceneResult!=null||sceneManualEdited?
+            "检查右侧结果并确认位置":cloud?"可选区匹配":"等待点云";
+        sceneSolutionButton.Visibility=camera?Visibility.Collapsed:Visibility.Visible;
+        sceneSolutionButton.IsEnabled=canStart;
+        sceneChangeCaptureProject.Visibility=camera?Visibility.Visible:Visibility.Collapsed;
+        sceneCaptureButton.Visibility=camera?Visibility.Visible:Visibility.Collapsed;
+        sceneCaptureMenu.IsEnabled=canStart;
+        if(sceneSyncButton!=null)sceneSyncButton.IsEnabled=!busy;
         sceneCaptureButton.IsEnabled=canStart&&model&&camera;
         sceneImportCloudButton.IsEnabled=canStart&&model;
         sceneRegisterButton.IsEnabled=canStart&&model&&cloud;

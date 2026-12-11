@@ -45,7 +45,7 @@ namespace MechMindExportTool {public partial class Tool {
   E<CheckBox>("AllowMissingDependencies").Content="检查不通过仍导出（附问题清单）";
   E<CheckBox>("IncludeSolutionData").Content="附带 data · 选择日期";
   I<TabControl>("Tabs").SelectionChanged+=(s,e)=>{if(e.OriginalSource==s)WorkspacePrimaryActions();};WorkspacePrimaryActions();
-  CompactSelectedPoint();GroupSceneLiveActions();window.Loaded+=(s,e)=>{UpdateAmbientGlass();WorkspaceSchemeCaption();};
+  CompactSelectedPoint();window.Loaded+=(s,e)=>{UpdateAmbientGlass();WorkspaceSchemeCaption();};
  }
  void CompactSelectedPoint(){if(selectedValues==null)return;var root=PageContentRoot(robotPage);var frame=root.Children.OfType<Border>().FirstOrDefault(b=>ActionTree(b).Contains(selectedValues));if(frame==null)return;int row=Grid.GetRow(frame);root.Children.Remove(frame);var section=new Expander{Header="Viz 定点取值 · 点选后自动展开",Content=frame,IsExpanded=false,Margin=new Thickness(0,0,0,8)};Grid.SetRow(section,row);root.Children.Add(section);selectedValues.TextChanged+=(s,e)=>{if(selectedValues.Text.Length>0)section.IsExpanded=true;};}
  void WorkspaceSchemeCaption(){if(workspaceSchemeButton==null)return;string path=E<TextBox>("Solution").Text.Trim().TrimEnd('\\','/');workspaceSchemeButton.Content=new TextBlock{Text=path.Length==0?"配置方案":"方案 · "+Path.GetFileName(path),TextTrimming=TextTrimming.CharacterEllipsis,MaxWidth=400};workspaceSchemeButton.ToolTip=path.Length==0?"打开配置区":"打开配置区\n"+path;}
