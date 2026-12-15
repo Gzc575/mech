@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Media3D;
@@ -37,8 +38,8 @@ class ThicknessApp {
     void State(){
         Btn("Open").IsEnabled=!busy&&pending==0;
         Get<DockPanel>("Options").IsEnabled=!busy&&loaded&&pending==0;
-        Btn("Preview").IsEnabled=faces.Count>0;
-        Btn("Clear").IsEnabled=faces.Count>0;
+        Btn("Preview").IsEnabled=groups.Count>0;
+        Btn("Clear").IsEnabled=groups.Count>0;
         Btn("Save").IsEnabled=Btn("Apply").IsEnabled=ready&&!busy&&pending==0;
         win.Cursor=busy?Cursors.Wait:Cursors.Arrow;
     }
@@ -60,15 +61,20 @@ class ThicknessApp {
         worker=Process.Start(info);
         worker.BeginErrorReadLine();
     }
-    class Face {
-        public int id;
-        public GeometryModel3D model;
+    class FaceGroup {
+        public int number;
+        public string color;
+        public readonly Dictionary<int,GeometryModel3D> members=new Dictionary<int,GeometryModel3D>();
         public TextBox depth;
         public StackPanel row;
+        public TextBlock label;
     }
-    readonly System.Collections.Generic.List<Face> faces=new System.Collections.Generic.List<Face>();
+    readonly List<FaceGroup> groups=new List<FaceGroup>();
+    FaceGroup active;
+    int FaceCount {get{return groups.Sum(g=>g.members.Count);}}
     readonly System.Collections.Generic.Dictionary<int,MeshGeometry3D> cache=new System.Collections.Generic.Dictionary<int,MeshGeometry3D>();
     readonly Model3DGroup marks=new Model3DGroup();
+    readonly Model3DGroup groupHover=new Model3DGroup();
     readonly GeometryModel3D hover=new GeometryModel3D();
     readonly System.Threading.SemaphoreSlim gate=new System.Threading.SemaphoreSlim(1,1);
     readonly string[] palette={"#008EAE","#8C62D6","#23935F","#DE5682","#375BDA","#BB7922"};
@@ -76,40 +82,71 @@ class ThicknessApp {
     int revision,serial,pending;
     Point? pointer;
     bool hovering;
-    void HideHover(){revision++;pointer=null;hover.Geometry=null;}
+    void HideHover(){groupHover.Children.Clear();revision++;pointer=null;hover.Geometry=null;}
+    void SelectGroup(FaceGroup group){
+        active=group;
+        foreach(var g in groups){
+            g.row.Background=g==active?Brushes.AliceBlue:Brushes.Transparent;
+            g.label.Text=(g==active?"▶ ":"● ")+g.number+"  ·  "+g.members.Count+" 面";
+        }
+    }
     void Edited(){
-        ready=false;patch.Geometry=null;marks.Children.Clear();
-        foreach(var f in faces)marks.Children.Add(f.model);
-        Get<TextBlock>("Empty").Visibility=faces.Count==0?Visibility.Visible:Visibility.Collapsed;
-        Note(faces.Count==0?"点选模型平面":"已选 "+faces.Count+" 个面   ·   各面厚度可独立修改");
+        groupHover.Children.Clear();ready=false;patch.Geometry=null;marks.Children.Clear();
+        foreach(var g in groups)foreach(var model in g.members.Values)marks.Children.Add(model);
+        Get<TextBlock>("Empty").Visibility=groups.Count==0?Visibility.Visible:Visibility.Collapsed;
+        SelectGroup(active);
+        Note(groups.Count==0?"点选模型平面":"已选 "+groups.Count+" 组，共 "+FaceCount+" 个面");
         State();
     }
-    void Remove(Face f){
-        Get<StackPanel>("Rows").Children.Remove(f.row);faces.Remove(f);Edited();
+    void Remove(FaceGroup g){
+        Get<StackPanel>("Rows").Children.Remove(g.row);
+        groups.Remove(g);
+        if(active==g)active=groups.LastOrDefault();
+        Edited();
     }
     void Clear(){
-        faces.Clear();serial=0;Get<StackPanel>("Rows").Children.Clear();Edited();
+        groups.Clear();active=null;serial=0;Get<StackPanel>("Rows").Children.Clear();Edited();
     }
-    void Toggle(int key, MeshGeometry3D geo){
-        var old=faces.FirstOrDefault(item=>item.id==key);
-        if(old!=null){Remove(old);return;}
-        string color=palette[serial%palette.Length];
-        var f=new Face{id=key,model=new GeometryModel3D{Geometry=geo},row=new StackPanel{Orientation=Orientation.Horizontal,Margin=new Thickness(0,3,0,3)}};
-        Paint(f.model,color);
-        f.depth=new TextBox{Text=faces.Count==0?"2":faces.Last().depth.Text,Width=78,Padding=new Thickness(7,5,7,5),VerticalContentAlignment=VerticalAlignment.Center};
-        f.row.Children.Add(new TextBlock{Text="●  面 "+(++serial),Width=76,VerticalAlignment=VerticalAlignment.Center,Foreground=(Brush)new BrushConverter().ConvertFromString(color),FontWeight=FontWeights.Bold});
-        f.row.Children.Add(f.depth);
-        f.row.Children.Add(new TextBlock{Text="  mm",Width=48,VerticalAlignment=VerticalAlignment.Center});
-        var remove=new Button{Content="×",Height=30,Width=30,Padding=new Thickness(0),ToolTip="移除此面"};
-        f.row.Children.Add(remove);
-        remove.Click+=(s,e)=>Remove(f);
-        f.depth.GotKeyboardFocus+=(s,e)=>f.depth.SelectAll();
-        f.depth.PreviewMouseLeftButtonDown+=(s,e)=>{if(!f.depth.IsKeyboardFocusWithin){e.Handled=true;f.depth.Focus();}};
-        f.depth.TextChanged+=(s,e)=>Edited();
-        f.row.MouseEnter+=(s,e)=>{HideHover();hover.Geometry=geo;};
-        f.row.MouseLeave+=(s,e)=>HideHover();
-        faces.Add(f);Get<StackPanel>("Rows").Children.Add(f.row);Edited();
+    FaceGroup NewGroup(){
+        var g=new FaceGroup{color=palette[serial%palette.Length],number=++serial};
+        g.row=new StackPanel{Orientation=Orientation.Horizontal,Margin=new Thickness(0,3,0,3),Cursor=Cursors.Hand};
+        g.label=new TextBlock{Width=84,VerticalAlignment=VerticalAlignment.Center,Foreground=(Brush)new BrushConverter().ConvertFromString(g.color),FontWeight=FontWeights.Bold};
+        g.depth=new TextBox{Text=active==null?"2":active.depth.Text,Width=78,Padding=new Thickness(7,5,7,5),VerticalContentAlignment=VerticalAlignment.Center};
+        g.row.Children.Add(g.label);
+        g.row.Children.Add(g.depth);
+        g.row.Children.Add(new TextBlock{Text="  mm",Width=38,VerticalAlignment=VerticalAlignment.Center});
+        var remove=new Button{Content="×",Height=30,Width=30,Padding=new Thickness(0),ToolTip="移除整组"};
+        g.row.Children.Add(remove);
+        remove.Click+=(s,e)=>Remove(g);
+        g.row.PreviewMouseLeftButtonDown+=(s,e)=>{if(!remove.IsMouseOver)SelectGroup(g);};
+        g.depth.GotKeyboardFocus+=(s,e)=>{SelectGroup(g);g.depth.SelectAll();};
+        g.depth.PreviewMouseLeftButtonDown+=(s,e)=>{if(!g.depth.IsKeyboardFocusWithin){e.Handled=true;g.depth.Focus();}};
+        g.depth.TextChanged+=(s,e)=>Edited();
+        g.row.MouseEnter+=(s,e)=>{
+            HideHover();
+            foreach(var item in g.members.Values){
+                var highlight=new GeometryModel3D{Geometry=item.Geometry};
+                Paint(highlight,"#FBB522");groupHover.Children.Add(highlight);
+            }
+        };
+        g.row.MouseLeave+=(s,e)=>HideHover();
+        groups.Add(g);Get<StackPanel>("Rows").Children.Add(g.row);
         Get<ScrollViewer>("Scroll").ScrollToEnd();
+        return g;
+    }
+    void Toggle(int key, MeshGeometry3D geo,bool append){
+        var old=groups.FirstOrDefault(g=>g.members.ContainsKey(key));
+        if(old!=null){
+            if(!append){SelectGroup(old);old.row.BringIntoView();return;}
+            old.members.Remove(key);
+            if(old.members.Count==0)Remove(old);else Edited();
+            return;
+        }
+        if(!append||active==null)active=NewGroup();
+        var model=new GeometryModel3D{Geometry=geo};
+        Paint(model,active.color);
+        active.members.Add(key,model);
+        Edited();
     }
     async Task<System.Collections.Generic.Dictionary<string,object>> Request(object message){
         var input=Encoding.UTF8.GetBytes(json.Serialize(message)+"\n");
@@ -124,6 +161,7 @@ class ThicknessApp {
     async Task Pick(Point p,bool preview){
         if(!loaded||busy||closed)return;
         int stamp=revision;
+        bool append=(Keyboard.Modifiers&ModifierKeys.Control)!=0;
         var o=camera.Position+Offset(p);var d=camera.LookDirection;d.Normalize();
         if(preview)hovering=true;else {pending++;State();}
         await gate.WaitAsync();
@@ -138,7 +176,7 @@ class ThicknessApp {
                 cache[key]=geo;
             }
             if(closed)return;
-            if(!preview)Toggle(key,geo);
+            if(!preview)Toggle(key,geo,append);
             else if(stamp==revision&&!busy&&pending==0)hover.Geometry=geo;
         }catch(Exception e){if(!preview)Note(e.Message);else if(stamp==revision)hover.Geometry=null;}
         finally{gate.Release();if(preview)hovering=false;else{pending--;State();}}
@@ -159,14 +197,16 @@ class ThicknessApp {
                 if(op!="load")throw new Exception("请重新打开 STL");
                 Start();
             }
-            var amounts=faces.Select(f=>{
+            var ids=new List<int>();
+            var amounts=groups.SelectMany(f=>{
                 double v;
                 if(!double.TryParse(f.depth.Text,out v)||!(v>0)||double.IsInfinity(v))
                     throw new Exception(((TextBlock)f.row.Children[0]).Text+" 的厚度需为正数");
-                return v;
+                ids.AddRange(f.members.Keys);
+                return Enumerable.Repeat(v,f.members.Count);
             }).ToArray();
             Note(op=="load"?"正在读取 STL 并建立选面索引…":op=="preview"?"正在生成加厚副本…":"请重新点选平面");
-            var res=await Request(new{op,path,scale=Scale,ids=faces.Select(f=>f.id).ToArray(),amount=amounts,reverse=Get<CheckBox>("Reverse").IsChecked==true});
+            var res=await Request(new{op,path,scale=Scale,ids,amount=amounts,reverse=Get<CheckBox>("Reverse").IsChecked==true});
             if(closed||op=="clear")return;
             var geo=await Task.Run(()=>ReadGeometry());
             if(closed)return;
@@ -186,7 +226,7 @@ class ThicknessApp {
             }else{
                 marks.Children.Clear();patch.Geometry=geo;Paint(patch,"#FF913B");
                 ready=true;
-                Note("已预览 "+faces.Count+" 个面   ·   橙色为加厚区域"+((bool)res["open"]&&!large?"   ·   仍有开放表面":""));
+                Note("已预览 "+FaceCount+" 个面   ·   橙色为加厚区域"+((bool)res["open"]&&!large?"   ·   仍有开放表面":""));
             }
         }catch(Exception e){Note(e.Message);}
         finally{gate.Release();busy=false;State();}
@@ -258,7 +298,7 @@ class ThicknessApp {
         var mark=new Model3DGroup();
         mark.Children.Add(new AmbientLight(Color.FromRgb(175,175,175)));
         mark.Children.Add(new DirectionalLight(Color.FromRgb(100,100,100),new Vector3D(-.4,.6,-1)));
-        mark.Children.Add(marks);mark.Children.Add(patch);Paint(hover,"#FBB522");mark.Children.Add(hover);
+        mark.Children.Add(marks);mark.Children.Add(patch);Paint(hover,"#FBB522");mark.Children.Add(hover);mark.Children.Add(groupHover);
         overlay.Children.Add(new ModelVisual3D{Content=mark});
         viewport.Children.Add(new ModelVisual3D{Content=scene});
         var pad=Get<Grid>("Pad");
