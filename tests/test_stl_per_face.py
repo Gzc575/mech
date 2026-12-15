@@ -32,6 +32,27 @@ class PerFaceDepth(unittest.TestCase):
         self.assertEqual(len(tool.cache),2)
         return dict(op='preview',ids=[x,z],amount=[5,2],scale=scale,reverse=False)
 
+    def test_apply_and_backup(self):
+        request=self.box(1000)
+        old=self.src.read_bytes()
+        tool.dispatch(request)
+        output=(tool.here/'copy.stl').read_bytes()
+        self.assertEqual(old,self.src.read_bytes())
+        apply=dict(op='apply',scale=1000,path=str(self.src))
+        result=tool.dispatch(apply)
+        self.assertEqual(old,Path(result['backup']).read_bytes())
+        self.assertNotEqual(old,output)
+        self.assertEqual(output,self.src.read_bytes())
+        with self.assertRaises(ValueError):
+            tool.dispatch(apply)
+
+    def test_external_change_blocks_apply(self):
+        tool.dispatch(self.box(1))
+        self.src.write_bytes(b'changed')
+        with self.assertRaises(ValueError):
+            tool.dispatch(dict(op='apply',scale=1,path=str(self.src)))
+        self.assertEqual(self.src.read_bytes(),b'changed')
+
     def test_distinct_depths_on_adjacent_faces(self):
         for scale in [1,1000]:
             request = self.box(scale)

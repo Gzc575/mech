@@ -39,7 +39,7 @@ class ThicknessApp {
         Get<DockPanel>("Options").IsEnabled=!busy&&loaded&&pending==0;
         Btn("Preview").IsEnabled=faces.Count>0;
         Btn("Clear").IsEnabled=faces.Count>0;
-        Btn("Save").IsEnabled=ready;
+        Btn("Save").IsEnabled=Btn("Apply").IsEnabled=ready&&!busy&&pending==0;
         win.Cursor=busy?Cursors.Wait:Cursors.Arrow;
     }
     void Start(){
@@ -278,6 +278,7 @@ class ThicknessApp {
             if(dlg.ShowDialog()==true)Open(dlg.FileName);
         };
         win.Drop+=(s,e)=>{var files=e.Data.GetData(DataFormats.FileDrop) as string[];if(files!=null&&files.Length==1)Open(files[0]);};
+        Btn("Apply").Click+=async(s,e)=>await ApplyOriginal();
         Btn("Save").Click+=(s,e)=>Save();
         Btn("Preview").Click+=async(s,e)=>await Query("preview");
         Btn("Clear").Click+=(s,e)=>Clear();
@@ -291,15 +292,47 @@ class ThicknessApp {
         pad.MouseLeave+=(s,e)=>HideHover();
         timer.Start();
         Get<ComboBox>("Units").SelectionChanged+=async(s,e)=>{if(loaded){Dimensions();await Query("clear");}};
-        win.Closed+=(s,e)=>{
-            closed=true;timer.Stop();
-            try{if(worker!=null&&!worker.HasExited){worker.StandardInput.Close();if(!worker.WaitForExit(500)){worker.Kill();worker.WaitForExit();}}}catch{}
-            try{if(Directory.Exists(temp))Directory.Delete(temp,true);}catch{}
-        };
+        win.Closing+=(s,e)=>{if(applying)e.Cancel=true;};
+        win.Closed+=(s,e)=>{closed=true;timer.Stop();CloseWorker();};
         State();
     }
-    public static void Show(string file,string unit){
+    void CloseWorker(){
+            try{if(worker!=null&&!worker.HasExited){worker.StandardInput.Close();if(!worker.WaitForExit(500)){worker.Kill();worker.WaitForExit();}}}catch{}
+            try{if(Directory.Exists(temp))Directory.Delete(temp,true);}catch{}
+    }
+    public static async Task<MeshGeometry3D> ReadPreview(string file){
         var tool=new ThicknessApp();
+        try{
+            tool.Start();
+            await tool.Request(new{op="view",path=file,scale=1});
+            return await Task.Run(()=>tool.ReadGeometry());
+        }finally{tool.CloseWorker();}
+    }
+    Action<string> applied;
+    bool applying;
+    async Task ApplyOriginal(){
+        if(!ready||busy||pending!=0)return;
+        if(MessageBox.Show(win,"将先备份再替换原 STL，引用该文件的所有物体都会受影响。继续吗？\n"+path,
+            "应用到原位置",MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
+        applying=busy=true;State();await gate.WaitAsync();Note("正在备份并更新原 STL…");
+        string backup;
+        try{
+            var result=await Request(new{op="apply",path,scale=Scale});
+            backup=(string)result["backup"];
+            ready=false;
+        }catch(Exception e){Note(e.Message);return;}
+        finally{gate.Release();applying=busy=false;State();}
+        initialUnit=Scale==1?"mm":"m";
+        string warning="";
+        try{if(applied!=null)applied(path);}catch(Exception ex){warning="GZC 刷新失败 "+ex.Message+"。";}
+        await Query("load");
+        string status="原 STL 已更新。"+warning+"Viz 若仍显示旧模型，请重新加载。备份 "+backup;
+        Note(loaded?status:"原文件已更新，重新载入失败。备份 "+backup);
+        Get<TextBlock>("Status").ToolTip=status;
+    }
+    public static void Show(string file,string unit,Action<string> applied=null){
+        var tool=new ThicknessApp();
+        tool.applied=applied;
         tool.Setup();
         if(File.Exists(file)){
             tool.initialUnit=unit;

@@ -8,7 +8,7 @@ from face_source import source_hash, load_stl
 def write_view(tri):
     np.asarray(tri,dtype='<f4').tofile(here/'view.bin')
 
-def load(path):
+def load(path, view_only=False):
     global cache, face_ids, planes, reach, src, fingerprint, raw, mesh, tri, ray, groups, scale, large
     src=Path(path)
     if src.suffix.lower()!='.stl': raise ValueError('请选择 STL 文件')
@@ -31,22 +31,23 @@ def load(path):
     size=float(max(hi-lo))
     if not size>0:raise ValueError('模型无有效尺寸')
     groups=[]
-    cache = {}
-    face_ids = np.full(len(tri), -1, dtype=np.int32)
-    # Plane equations are measured from a shared origin to limit float error.
-    global pivot
-    pivot=(hi.astype(float)+lo)/2
-    reach=float(np.linalg.norm(hi-lo))*.5
-    planes=np.empty((4,len(tri)),dtype='f4')
-    for start in range(0,len(tri),100000):
-        t=tri[start:start+100000].astype(float)
-        normal=np.cross(t[:,1]-t[:,0],t[:,2]-t[:,0])
-        normal/=np.maximum(np.linalg.norm(normal,axis=1,keepdims=True),1e-30)
-        planes[:3,start:start+len(t)]=normal.T
-        planes[3,start:start+len(t)]=np.einsum('ij,ij->i',t[:,0]-pivot,normal)
-    ray=o3d.t.geometry.RaycastingScene()
-    ray.add_triangles(o3d.core.Tensor(tri.reshape(-1,3)),o3d.core.Tensor(np.arange(tri.size//3,dtype='uint32').reshape(-1,3)))
-    ray.cast_rays(o3d.core.Tensor([[0.,0.,0.,0.,0.,1.]],dtype=o3d.core.Dtype.Float32))
+    if not view_only:
+        cache = {}
+        face_ids = np.full(len(tri), -1, dtype=np.int32)
+        # Plane equations are measured from a shared origin to limit float error.
+        global pivot
+        pivot=(hi.astype(float)+lo)/2
+        reach=float(np.linalg.norm(hi-lo))*.5
+        planes=np.empty((4,len(tri)),dtype='f4')
+        for start in range(0,len(tri),100000):
+            t=tri[start:start+100000].astype(float)
+            normal=np.cross(t[:,1]-t[:,0],t[:,2]-t[:,0])
+            normal/=np.maximum(np.linalg.norm(normal,axis=1,keepdims=True),1e-30)
+            planes[:3,start:start+len(t)]=normal.T
+            planes[3,start:start+len(t)]=np.einsum('ij,ij->i',t[:,0]-pivot,normal)
+        ray=o3d.t.geometry.RaycastingScene()
+        ray.add_triangles(o3d.core.Tensor(tri.reshape(-1,3)),o3d.core.Tensor(np.arange(tri.size//3,dtype='uint32').reshape(-1,3)))
+        ray.cast_rays(o3d.core.Tensor([[0.,0.,0.,0.,0.,1.]],dtype=o3d.core.Dtype.Float32))
     if len(tri)>150000:
         # Compact display only. Preserve all original triangles for ray hits.
         grid=160
@@ -139,11 +140,42 @@ def preview(amount,reverse):
     write_view(added)
     return dict(open=remains)
 
+def apply_original(path):
+    import os, tempfile, uuid
+    from datetime import datetime
+    global preview_hash
+    if not preview_hash or Path(path)!=src or src.is_symlink() or source_hash(src)!=fingerprint:
+        raise ValueError('原文件已变化或预览已失效，请重新打开')
+    output=here/'copy.stl'
+    backup=src.parent/'GZC_STL_backup'/(datetime.now().strftime('%Y%m%d_%H%M%S_')+uuid.uuid4().hex[:8])/(src.name+'.bak')
+    backup.parent.mkdir(parents=True,exist_ok=False)
+    with src.open('rb') as old, backup.open('xb') as dest:
+        shutil.copyfileobj(old,dest)
+    if source_hash(backup)!=fingerprint:raise ValueError('备份校验失败，未更新原文件')
+    staged=None
+    try:
+        with tempfile.NamedTemporaryFile(dir=src.parent,delete=False,suffix='.tmp') as stage:
+            staged=Path(stage.name)
+            with output.open('rb') as data:shutil.copyfileobj(data,stage)
+            stage.flush()
+            os.fsync(stage.fileno())
+        if source_hash(staged)!=preview_hash or source_hash(src)!=fingerprint:
+            raise ValueError('模型已变化，未更新原文件')
+        os.replace(staged,src)
+        preview_hash=None
+        return dict(backup=str(backup))
+    finally:
+        if staged is not None and staged.exists():staged.unlink()
+
+preview_hash=None
+
 def dispatch(q):
-    global scale, groups
+    global scale, groups, preview_hash
     op=q['op']
+    if op in ('load','preview','clear','view'):preview_hash=None
     scale=q['scale']
-    if op=='load':return load(q['path'])
+    if op in ('load','view'):return load(q['path'],op=='view')
+    if op=='apply':return apply_original(q['path'])
     if op=='clear':
         face_ids.fill(-1)
         cache.clear()
@@ -152,7 +184,9 @@ def dispatch(q):
         groups=[cache[k] for k in q['ids']]
         if len(np.unique(np.concatenate(groups)))!=sum(map(len,groups)):
             raise ValueError('选面重叠，请重新选择')
-        return preview(q['amount'],q['reverse'])
+        result=preview(q['amount'],q['reverse'])
+        preview_hash=source_hash(here/'copy.stl')
+        return result
     if op=='pick':
         before=len(cache)
         key=pick(q['origin'],q['direction'])

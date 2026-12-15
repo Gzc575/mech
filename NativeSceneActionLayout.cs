@@ -21,7 +21,11 @@ public partial class Tool {
         sceneModelButton.MaxWidth=275;
         sceneVizChooseButton=SLButton("选 Viz 物体",SceneShowVizObjects);
         sceneModelStep=AddSceneActionGroup("1  选物体",sceneModelButton,sceneVizChooseButton,
-            SLButton("选面加厚",()=>ThicknessApp.Show(sceneStlPath.Text,sceneStlScale==.001?"mm":"m")));
+            SLButton("选面加厚",()=>ThicknessApp.Show(sceneStlPath.Text,sceneStlScale==.001?"mm":"m",file=>{
+              if(!String.Equals(file,sceneStlPath.Text,StringComparison.OrdinalIgnoreCase))return;
+              SceneInvalidate();SceneClearGeometry();
+              if(!sceneBusy)ScenePreview();
+          })));
 
         sceneSolutionButton=SLButton("选择拍照工程",SceneChooseSolution);
         sceneCaptureButton=SLButton("拍照",SceneCaptureAndLocate);

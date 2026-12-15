@@ -20,7 +20,7 @@ namespace MechMindExportTool {public partial class Tool {
   var convexBody=PageContentRoot(convexPage).Children.OfType<Grid>().FirstOrDefault(g=>g.ColumnDefinitions.Count>=3);
   if(convexBody!=null)foreach(var frame in convexBody.Children.OfType<Border>()){
    int column=Grid.GetColumn(frame);
-   string key="convex_"+column,title=column==0?"夹具三维模型":"夹具参数与结果";
+   string key="convex_"+column,title=column==2?"夹具三维模型":"夹具参数与结果";
    RegisterWorkspacePane(key,title,()=>frame,grip:WorkspaceSourceGrip(frame,title),addButton:true);
    MakePaneResizable(frame,key,660,null);
   }

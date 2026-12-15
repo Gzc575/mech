@@ -14,7 +14,7 @@
 <TextBlock Text="选面加厚" FontSize="24" FontWeight="Bold" VerticalAlignment="Center" Margin="0,0,20,0"/>
 <TextBlock x:Name="FileName" Foreground="#537089" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"/>
 </DockPanel>
-<TextBlock DockPanel.Dock="Bottom" x:Name="Status" Margin="4,14,0,0" Text="打开文件或将 STL 拖入窗口" Foreground="#305474"/>
+<TextBlock DockPanel.Dock="Bottom" x:Name="Status" TextTrimming="CharacterEllipsis" Margin="4,14,0,0" Text="打开文件或将 STL 拖入窗口" Foreground="#305474"/>
 <Border DockPanel.Dock="Right" Background="White" Width="290" CornerRadius="16" Margin="14,0,0,0" Padding="18">
 <DockPanel x:Name="Options"><StackPanel DockPanel.Dock="Top">
 <TextBlock Text="模型尺寸" FontWeight="Bold" FontSize="17"/>
@@ -27,6 +27,7 @@
 <StackPanel DockPanel.Dock="Bottom" Margin="0,10,0,0">
 <CheckBox x:Name="Reverse" Content="反转薄片方向" VerticalContentAlignment="Center"/>
 <Button x:Name="Preview" Content="预览加厚" Background="#156BCD" Foreground="White" Margin="0,20,0,10"/>
+<Button x:Name="Apply" Content="应用到原位置" Margin="0,0,0,10"/>
 <Button x:Name="Save" Content="另存 STL 副本…"/>
 </StackPanel>
 <ScrollViewer x:Name="Scroll" VerticalScrollBarVisibility="Auto" Margin="0,6,0,0">

@@ -532,7 +532,7 @@ def main():
             failures.close()
         reader.close()
 
-def local_project(pid):
+def local_project(pid, models=False):
     """Resolve the project of one known Viz process without attaching to equipment."""
     from concurrent.futures import ThreadPoolExecutor
     import grpc
@@ -551,6 +551,10 @@ def local_project(pid):
             try:
                 result = reader.call('getCurrentProjectPath', timeout=1)
                 if isinstance(result.get('project_dir'), str):
+                    if models and result['project_dir']:
+                        rows=reader.call('getSceneObjects', timeout=2).get('scene_objects', [])
+                        objects=[{k:row.get(k,'') for k in ('name','model_path','model_name')} for row in rows]
+                        return json.dumps(dict(project=result['project_dir'],objects=objects),sort_keys=True)
                     return result['project_dir']
                 # The stock executor acknowledges the request but has no project.
                 # An unrelated local service returns {}, not this explicit response.
@@ -571,9 +575,12 @@ def local_project(pid):
 
 
 if __name__ == '__main__':
-    if len(sys.argv) == 3 and sys.argv[1] == '--local-project':
+    if len(sys.argv) == 3 and sys.argv[1] in ('--local-project','--local-models'):
         try:
-            emit('result', project=local_project(int(sys.argv[2])))
+            if sys.argv[1]=='--local-models':
+                emit('result', **json.loads(local_project(int(sys.argv[2]),True) or '{}'))
+            else:
+                emit('result', project=local_project(int(sys.argv[2])))
         except Exception as error:
             emit('error', message=str(error))
             sys.exit(1)
