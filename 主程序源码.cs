@@ -322,7 +322,7 @@ public partial class Tool {
             string profile=delivery??Path.Combine(local,"MECH-GZC-Scene-Preview");
             var tool=validate?new Tool(Path.Combine(Path.GetTempPath(),"MECH-GZC-validate-"+Guid.NewGuid().ToString("N")),false,true):
                 new Tool(profile,true,delivery!=null);
-            if(validate){tool.ValidateViews();Console.WriteLine("All six native WPF views loaded; no workers started.");return 0;}
+            if(validate){tool.ValidateViews();tool.ValidateNoReplayProfile();Console.WriteLine("All six native WPF views loaded; no workers started.");return 0;}
             app.DispatcherUnhandledException+=(sender,eventArgs)=>{eventArgs.Handled=true;tool.RecoverUiError(eventArgs.Exception);};
             app.Run(tool.MainWindow);return 0;
         }

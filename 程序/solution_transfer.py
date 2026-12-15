@@ -8,7 +8,47 @@ import sys
 import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from solution_export import Exporter, inside, normal, io_path, publish_move
+from solution_export import Exporter, inside, io_path, normal, read
+
+
+def hidden(folder, enabled):
+    if os.name != 'nt':
+        return
+    import ctypes
+    from ctypes import wintypes
+    set_attrs = ctypes.WinDLL('kernel32', use_last_error=True).SetFileAttributesW
+    set_attrs.argtypes = (wintypes.LPCWSTR, wintypes.DWORD)
+    set_attrs.restype = wintypes.BOOL
+    # Only change the newly allocated staging directory, never its children.
+    if not set_attrs(io_path(folder), 2 if enabled else 128):
+        raise ctypes.WinError(ctypes.get_last_error())
+
+
+class TransferExporter(Exporter):
+    """Check the staged tree before a single same-volume rename."""
+    def finalize_export(self, folder):
+        # Verify the complete inventory including binary models, not just rewritten references.
+        for key, (src, dest) in self.files.items():
+            path = folder / dest
+            if key in self.documents:
+                expected = self.documents[key][1]
+            else:
+                expected = self.script_contents.get(key)
+            if expected is not None:
+                ok = read(path) == expected
+            else:
+                ok = os.stat(io_path(path)).st_size == os.stat(io_path(src)).st_size
+            if not ok:
+                raise ValueError("副本文件不完整："+str(dest))
+            if src.suffix.casefold() == '.viz' and not isinstance(self.document_objects.get(key), dict):
+                raise ValueError("Viz 工程内容无效："+str(dest))
+        project = self.manifest.get('viz_project')
+        if project and not any(dest.parent == Path(project) and dest.suffix.lower()=='.viz'
+                               for _, dest in self.files.values()):
+            raise ValueError('缺少 Viz 主文件：'+str(project))
+
+    def before_publish(self, folder):
+        hidden(folder, False)
 
 
 def solution_plan(source, destination):
@@ -22,7 +62,7 @@ def solution_plan(source, destination):
         raise ValueError("目标必须在原方案目录之外。")
     if os.path.lexists(io_path(target)):
         raise ValueError("目标目录已存在，请换一个副本名称。")
-    plan = Exporter(source).plan()
+    plan = TransferExporter(source).plan()
     report = plan.report()
     digest = hashlib.sha256()
     digest.update(json.dumps((str(source), str(target), report["problems"]), ensure_ascii=False,
@@ -67,17 +107,13 @@ def transfer(source, destination, expected=None, *, create=False, allow_missing=
     if progress:
         progress("准备目标目录", "", 0, 0)
     # Staging and final publication stay on the same destination filesystem.
-    with tempfile.TemporaryDirectory(prefix=".gzc-transfer-", dir=str(target.parent)) as scratch:
+    with tempfile.TemporaryDirectory(prefix=".gzc-", dir=str(target.parent)) as scratch:
         scratch = Path(scratch).resolve(strict=True)
         if scratch.parent != target.parent or inside(scratch, source):
             raise ValueError("暂存目录超出目标范围。")
-        candidate = scratch / target.name
-        plan.export(candidate, make_zip=False, allow_missing=allow_missing, progress=progress)
-        if progress:
-            progress("生成正式目录", "", report["files"], report["files"])
-        if inside(target.resolve(strict=False), source):
-            raise ValueError("目标路径已改变，请重新选择。")
-        publish_move(candidate, target)
+        hidden(scratch, True)
+        plan.export(target, make_zip=False, allow_missing=allow_missing, progress=progress,
+                    staging=scratch, checked_report=report)
     result["published"] = True
     return result
 
@@ -90,7 +126,14 @@ def main():
     parser.add_argument("--create", action="store_true")
     parser.add_argument("--allow-missing", action="store_true")
     args = parser.parse_args()
+    import time
+    last_stage, last_update = '', 0
     def progress(stage, file, done, total):
+        nonlocal last_stage, last_update
+        now = time.monotonic()
+        if stage == last_stage and done < total-1 and now-last_update < .1:
+            return
+        last_stage, last_update = stage, now
         print(json.dumps(dict(type="progress", stage=stage, file=file, done=done, total=total), ensure_ascii=True), flush=True)
 
     try:

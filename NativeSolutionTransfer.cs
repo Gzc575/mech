@@ -50,15 +50,15 @@ public partial class Tool {
         var sourceRow=new DockPanel();
         var source=field("原方案",current,sourceRow);
         var targetRow=new DockPanel();
-        var destination=field("目标父目录","",targetRow);
+        var destination=field("保存位置","",targetRow);
         var nameRow=new DockPanel();
-        var name=field("副本名称",current.Length==0?"":Path.GetFileName(current)+"_转移副本",nameRow);
+        var name=field("副本名称",current.Length==0?"":Path.GetFileName(current),nameRow);
         var pickSource=SLButton("选择原方案",()=>{
             string folder=PickFolder("选择原方案目录",source.Text);
-            if(folder!=null){source.Text=folder;name.Text=Path.GetFileName(folder.TrimEnd('\\','/'))+"_转移副本";}
+            if(folder!=null){source.Text=folder;name.Text=Path.GetFileName(folder.TrimEnd('\\','/'));}
         });
         var pickTarget=SLButton("选择目标位置",()=>{
-            string folder=PickFolder("选择目标父目录",destination.Text);
+            string folder=PickFolder("选择保存位置",destination.Text);
             if(folder!=null)destination.Text=folder;
         });
         DockPanel.SetDock(pickSource,Dock.Right);
@@ -68,6 +68,16 @@ public partial class Tool {
         targetRow.Children.Add(pickTarget);
         targetRow.Children.Add(destination);
         nameRow.Children.Add(name);
+        var finalPath=SLText("");
+        finalPath.TextWrapping=TextWrapping.Wrap;
+        basic.Children.Add(finalPath);
+        Action updateTarget=()=>{
+            var parent=destination.Text.Trim().Trim('"');
+            var leaf=name.Text.Trim();
+            finalPath.Visibility=parent.Length>0&&leaf.Length>0?Visibility.Visible:Visibility.Collapsed;
+            finalPath.Text="最终目录  "+parent.TrimEnd(Path.DirectorySeparatorChar,Path.AltDirectorySeparatorChar)+Path.DirectorySeparatorChar+leaf;
+        };
+        updateTarget();
 
         var checkPanel=new StackPanel();
         var checkCard=SLCard(checkPanel);
@@ -151,10 +161,14 @@ public partial class Tool {
                 string parent=destination.Text.Trim().Trim('"');
                 string leaf=name.Text.Trim();
                 if(!Path.IsPathRooted(origin)||!Directory.Exists(origin)||!Path.IsPathRooted(parent)||!Directory.Exists(parent))
-                    throw new ArgumentException("请选择原方案和目标父目录。");
+                    throw new ArgumentException("请选择原方案和保存位置。");
                 if(leaf.Length==0||leaf=="."||leaf==".."||leaf.IndexOfAny(Path.GetInvalidFileNameChars())>=0||leaf.EndsWith(".",StringComparison.Ordinal))
                     throw new ArgumentException("请输入有效的副本名称。");
                 string target=Path.Combine(parent,leaf);
+                if(string.Equals(Path.GetFileName(parent.TrimEnd('\\','/')),leaf,StringComparison.OrdinalIgnoreCase))
+                    throw new ArgumentException("保存位置已与副本同名，请选择它的上一级目录，或修改副本名称。");
+                if(Directory.Exists(target)||File.Exists(target))
+                    throw new ArgumentException("目标已存在，请换位置或修改副本名称。不会覆盖已有文件。");
                 status.Text="正在检查方案依赖…";
                 var result=await SceneProcess(ExportPython(),"-I -X utf8 -B "+Quote(Path.Combine(home,"程序","solution_transfer.py"))+
                     " "+Quote(origin)+" "+Quote(target)+" --create"+
@@ -235,6 +249,7 @@ public partial class Tool {
         foreach(var action in new[]{pickSource,pickTarget,create,continueTransfer})
             action.VerticalContentAlignment=VerticalAlignment.Center;
         foreach(var input in new[]{source,destination,name})input.TextChanged+=(s,e)=>{
+            updateTarget();
             completed="";
             progressBar.Visibility=Visibility.Collapsed;
             checkedStamp="";

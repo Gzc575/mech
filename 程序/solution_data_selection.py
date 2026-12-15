@@ -1,7 +1,7 @@
 """Strict opt-in capture-data dates for ordinary solution exports."""
 import json,os,re
 from pathlib import Path
-from solution_export import normal,inside,identity,relative,exists,isdir,files_under,io_path,write
+from solution_export import Exporter,normal,inside,identity,relative,exists,isdir,files_under,io_path,write
 
 
 class CaptureDataMixin:
@@ -104,3 +104,30 @@ class CaptureDataMixin:
     def finalize_export(self,folder):
         # Data policy and omitted inputs are already in report(); the caller writes one TXT.
         super().finalize_export(folder)
+
+
+class RuntimeWithoutReplay(CaptureDataMixin, Exporter):
+    """Use the full dependency resolver without rescheduling or converting capture steps."""
+    def __init__(self, source, **kwargs):
+        # A raw directory fallback cannot distinguish replay inputs from required resources.
+        kwargs['tolerate_manifest_error'] = False
+        super().__init__(source, data_selection=[], **kwargs)
+
+    def path_string(self, value, route, file):
+        if route and route[-1].casefold() == 'datapath':
+            owner = self.owner_at(file, route)
+            if (isinstance(owner, dict) and 'virtualMode' in owner
+                    or len(route) > 1 and route[-2].casefold() == 'mecheye'):
+                if value and isinstance(owner, dict) and owner.get('virtualMode') is True:
+                    self.data_excluded_references.append(dict(
+                        file=relative(file, self.source), field='.'.join(route), original=value,
+                        reason='保留虚拟相机模式和原路径，回放需另备数据。'))
+                return value
+        return super().path_string(value, route, file)
+
+    def report(self):
+        report = super().report()
+        report.update(solution_profile='runtime_no_data', profile_label='运行包（无回放）',
+                      data_policy='exclude_replay', selection_mode='runtime_dependencies')
+        report['notes'] = report['notes'] + ['采集模式、相机、标定组与回放地址沿用原设置。未附带历史采集数据。']
+        return report

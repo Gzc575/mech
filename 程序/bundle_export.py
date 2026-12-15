@@ -369,7 +369,7 @@ def run(config, cancel_file=None):
     check_cancel(cancel_file)
     stamp = dt.datetime.now().strftime('%Y%m%d_%H%M%S') + '_' + uuid.uuid4().hex[:6]
     label = '方案与日志' if solution and selected else ('便携方案' if solution else '日志')
-    if solution:label += {'basic':'_基础精简','virtual':'_指定工程_虚拟数据'}.get(config.get('solution_profile','full'),'_完整运行')
+    if solution:label += {'runtime_no_data':'_运行包无回放','basic':'_基础精简','virtual':'_指定工程_虚拟数据'}.get(config.get('solution_profile','full'),'_完整运行')
     if log_mode=='today':label += '_当日日志'
     if log_mode=='range':label += '_'+str(log_from)+'_至_'+str(log_through)
     if incomplete: label += '_不完整_未通过检查'

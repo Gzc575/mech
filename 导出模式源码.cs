@@ -16,8 +16,16 @@ public static class ExportSelection {
 public partial class Tool {
     bool exportModeSync;
     string CurrentLogMode{get{return E<RadioButton>("HtmlOnly").IsChecked==true?"html":E<RadioButton>("TodayLogs").IsChecked==true?"today":customLogDates!=null&&customLogDates.IsChecked==true?"range":"all";}}
-    string CurrentSolutionProfile{get{return E<RadioButton>("VirtualSolutionProfile").IsChecked==true?"virtual":E<RadioButton>("BasicSolutionProfile").IsChecked==true?"basic":"full";}}
-    void RefreshSolutionProfile(){RefreshOrdinaryDataVisibility();E<UIElement>("VirtualProjectPanel").Visibility=CurrentSolutionProfile=="virtual"?Visibility.Visible:Visibility.Collapsed;E<TextBlock>("SolutionProfileHint").Text=CurrentSolutionProfile=="virtual"?"只登记勾选的 Vision 工程，保留所选日期 data，并自动设为虚拟模式；运行依赖随工程收集，原方案不改。":CurrentSolutionProfile=="basic"?"沿用 BAT 的精简范围：深度学习包、普通资源目录点云、图片和机器人 .mrob 等不带；生成前可查看省略清单。":"按实际引用收集模型、读取点云、标签和脚本依赖；缺失项会提示，仍可由你选择直接导出。";if(dependencyRows.Count>0)E<TextBlock>("DependencySummary").Text="导出范围已切换，请重新检查依赖或在生成预览中查看本次范围。";}
+    void ValidateNoReplayProfile(){
+        var choice=E<RadioButton>("RuntimeNoDataSolutionProfile");
+        choice.IsChecked=true;
+        if(CurrentSolutionProfile!="runtime_no_data" || E<UIElement>("OrdinaryDataSection").Visibility!=Visibility.Collapsed
+            || E<UIElement>("VirtualProjectPanel").Visibility!=Visibility.Collapsed)
+            throw new InvalidOperationException("无回放运行包的选项未正确切换。");
+        E<RadioButton>("FullSolutionProfile").IsChecked=true;
+    }
+    string CurrentSolutionProfile{get{return E<RadioButton>("RuntimeNoDataSolutionProfile").IsChecked==true?"runtime_no_data":E<RadioButton>("VirtualSolutionProfile").IsChecked==true?"virtual":E<RadioButton>("BasicSolutionProfile").IsChecked==true?"basic":"full";}}
+    void RefreshSolutionProfile(){RefreshOrdinaryDataVisibility();E<UIElement>("VirtualProjectPanel").Visibility=CurrentSolutionProfile=="virtual"?Visibility.Visible:Visibility.Collapsed;E<TextBlock>("SolutionProfileHint").Text=CurrentSolutionProfile=="runtime_no_data"?"保留原相机模式与配置，仅排除回放数据。":CurrentSolutionProfile=="virtual"?"只登记勾选的 Vision 工程，保留所选日期 data，并自动设为虚拟模式；运行依赖随工程收集，原方案不改。":CurrentSolutionProfile=="basic"?"沿用 BAT 的精简范围：深度学习包、普通资源目录点云、图片和机器人 .mrob 等不带；生成前可查看省略清单。":"按实际引用收集模型、读取点云、标签和脚本依赖；缺失项会提示，仍可由你选择直接导出。";if(dependencyRows.Count>0)E<TextBlock>("DependencySummary").Text="导出范围已切换，请重新检查依赖或在生成预览中查看本次范围。";}
 
     string CurrentExportMode{get{return E<RadioButton>("OnlySolution").IsChecked==true?"solution":E<RadioButton>("OnlyLogs").IsChecked==true?"logs":"combined";}}
     string ExportPython(){
@@ -40,8 +48,8 @@ public partial class Tool {
         try{var saved=Json.Read(File.ReadAllText(Path.Combine(settingsFolder,"settings.json")));var stored=Json.Str(saved,"exportMode");if(stored=="solution"||stored=="logs"||stored=="combined")mode=stored;}catch{}
         InitGlassLogDates();
         ChooseExportMode(mode);
-        try{var saved=Json.Read(File.ReadAllText(Path.Combine(settingsFolder,"settings.json")));E<RadioButton>(Json.Str(saved,"solutionProfile")=="virtual"?"VirtualSolutionProfile":Json.Str(saved,"solutionProfile")=="basic"?"BasicSolutionProfile":"FullSolutionProfile").IsChecked=true;}catch{}
-        InitVirtualProjectExport();InitOrdinarySolutionData();E<RadioButton>("TodayLogs").Checked+=(s,e)=>Modes();E<RadioButton>("VirtualSolutionProfile").Checked+=(s,e)=>RefreshSolutionProfile();E<RadioButton>("BasicSolutionProfile").Checked+=(s,e)=>RefreshSolutionProfile();E<RadioButton>("FullSolutionProfile").Checked+=(s,e)=>RefreshSolutionProfile();RefreshSolutionProfile();
+        try{var saved=Json.Read(File.ReadAllText(Path.Combine(settingsFolder,"settings.json")));E<RadioButton>(Json.Str(saved,"solutionProfile")=="runtime_no_data"?"RuntimeNoDataSolutionProfile":Json.Str(saved,"solutionProfile")=="virtual"?"VirtualSolutionProfile":Json.Str(saved,"solutionProfile")=="basic"?"BasicSolutionProfile":"FullSolutionProfile").IsChecked=true;}catch{}
+        InitVirtualProjectExport();InitOrdinarySolutionData();E<RadioButton>("TodayLogs").Checked+=(s,e)=>Modes();E<RadioButton>("RuntimeNoDataSolutionProfile").Checked+=(s,e)=>RefreshSolutionProfile();E<RadioButton>("VirtualSolutionProfile").Checked+=(s,e)=>RefreshSolutionProfile();E<RadioButton>("BasicSolutionProfile").Checked+=(s,e)=>RefreshSolutionProfile();E<RadioButton>("FullSolutionProfile").Checked+=(s,e)=>RefreshSolutionProfile();RefreshSolutionProfile();
     }
     void UpdateExportModeView(){
         var mode=CurrentExportMode;bool solution=mode!="logs",logs=mode!="solution";bool hasLogs=SelectedExportComponents().Count>0;

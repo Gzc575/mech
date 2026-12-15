@@ -9,7 +9,7 @@ namespace MechMindExportTool {public partial class Tool {
   E<TextBox>("Solution").TextChanged+=(s,e)=>{solutionDataEpoch++;solutionDataSource="";solutionDataProjects.Clear();E<TreeView>("SolutionDataTree").Items.Clear();E<TextBlock>("SolutionDataSummary").Text="方案已更换，请刷新工程与日期。";};
   window.Closing+=(s,e)=>{if(solutionDataWorker!=null)try{if(!solutionDataWorker.HasExited)solutionDataWorker.Kill();}catch{}};
  }
- void RefreshOrdinaryDataVisibility(){bool ordinary=CurrentSolutionProfile!="virtual";E<UIElement>("OrdinaryDataSection").Visibility=ordinary?Visibility.Visible:Visibility.Collapsed;E<UIElement>("SolutionDataPanel").Visibility=ordinary&&E<CheckBox>("IncludeSolutionData").IsChecked==true?Visibility.Visible:Visibility.Collapsed;}
+ void RefreshOrdinaryDataVisibility(){bool ordinary=CurrentSolutionProfile!="virtual"&&CurrentSolutionProfile!="runtime_no_data";E<UIElement>("OrdinaryDataSection").Visibility=ordinary?Visibility.Visible:Visibility.Collapsed;E<UIElement>("SolutionDataPanel").Visibility=ordinary&&E<CheckBox>("IncludeSolutionData").IsChecked==true?Visibility.Visible:Visibility.Collapsed;}
  async void LoadOrdinaryDataCatalog(){
   if(solutionDataWorker!=null)return;string source=E<TextBox>("Solution").Text.Trim().Trim('"');if(source.Length==0){E<TextBlock>("SolutionDataSummary").Text="请先选择方案。";return;}
   int epoch=++solutionDataEpoch;E<Button>("LoadSolutionData").IsEnabled=false;E<TextBlock>("SolutionDataSummary").Text="正在读取各工程 data 日期与大小…";
@@ -29,7 +29,7 @@ namespace MechMindExportTool {public partial class Tool {
  void PickOrdinaryDataDay(){var date=E<DatePicker>("SolutionDataDay").SelectedDate;if(!date.HasValue){E<TextBlock>("SolutionDataSummary").Text="先选择一天，再点击勾选。";return;}string key=date.Value.ToString("yyyyMMdd");int count=0;solutionDataBulk=true;foreach(var d in solutionDataProjects.SelectMany(p=>p.Dates))if(Regex.Replace(d.Name,"[^0-9]","")==key){d.Selected.IsChecked=true;count++;}solutionDataBulk=false;RefreshOrdinaryDataSummary();if(count==0)E<TextBlock>("SolutionDataSummary").Text+=" · 各工程没有这一天的数据";}
  void RefreshOrdinaryDataSummary(){var selected=solutionDataProjects.Where(p=>p.Dates.Any(d=>d.Selected.IsChecked==true)).ToList();var dates=selected.SelectMany(p=>p.Dates.Where(d=>d.Selected.IsChecked==true)).ToList();E<TextBlock>("SolutionDataSummary").Text="已选 "+selected.Count+" 个工程 · "+dates.Count+" 个日期 · data "+ExportSize(dates.Sum(d=>d.Bytes))+"；未选日期不带。";}
  object[] SelectedOrdinaryData(){
-  if(CurrentExportMode=="logs"||CurrentSolutionProfile=="virtual"||E<CheckBox>("IncludeSolutionData").IsChecked!=true)return new object[0];
+  if(CurrentExportMode=="logs"||CurrentSolutionProfile=="virtual"||CurrentSolutionProfile=="runtime_no_data"||E<CheckBox>("IncludeSolutionData").IsChecked!=true)return new object[0];
   if(!SameSource(solutionDataSource,E<TextBox>("Solution").Text))throw new Exception("请先读取当前方案的 data 日期。");
   var rows=solutionDataProjects.Where(p=>p.Dates.Any(d=>d.Selected.IsChecked==true)).Select(p=>(object)new{name=p.Name,dates=p.Dates.Where(d=>d.Selected.IsChecked==true).Select(d=>d.Name).ToArray()}).ToArray();if(rows.Length==0)throw new Exception("已选择附带 data，请勾选至少一个日期；不需要 data 时可取消勾选。");return rows;
  }

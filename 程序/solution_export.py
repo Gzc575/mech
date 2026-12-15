@@ -303,6 +303,7 @@ class Exporter:
         self.files, self.destinations = {}, {}
         self.queue, self.documents, self.active_scripts = deque(), {}, set()
         self.external_roots, self.script_contents = {}, {}
+        self._camera_folders = set()
         self.rewrites, self.references, self.problems, self.notes = [], [], [], []
         self.new_dirs, self.scanned_scripts = set(), set()
         self.resource_rows, self.document_objects = {}, {}
@@ -512,6 +513,58 @@ class Exporter:
             else:return None
         return node
 
+    def map_camera_data(self, folder):
+        if inside(folder, self.source) or identity(folder) in self.external_roots:
+            return
+        if not folder.name:
+            raise ValueError("虚拟相机数据不能指向磁盘根目录")
+        relative = Path("resource") / "data" / folder.name
+        if (relative not in self.external_roots.values() and not exists(self.source / relative)
+                and not any(inside(folder, root) for root in self.external_roots)):
+            self.external_roots[identity(folder)] = relative
+
+    def collect_camera_data(self, folder, file):
+        self.map_camera_data(folder)
+        destination = self.target(folder)
+        if destination in self._camera_folders:
+            return destination
+        camera_dirs, singles = [], []
+        def entries(path):
+            with os.scandir(io_path(path)) as listing:
+                for item in listing:
+                    if item.is_symlink() or getattr(item.stat(follow_symlinks=False), 'st_file_attributes', 0) & 0x400:
+                        continue
+                    yield path / item.name, item.is_dir(follow_symlinks=False)
+        for child, directory in entries(folder):
+            name = child.name.casefold()
+            if directory and (name in ('properties','depth','color','rgb','point_cloud','pointcloud','intensity')
+                              or name.endswith(('-depth','-color','-intensity','-pointcloud','-point-cloud','-normal'))):
+                camera_dirs.append(child)
+            elif directory:
+                for label in ('extri_param.json','intri_param.json'):
+                    item=child/label
+                    if exists(item) and not isdir(item):
+                        if item.is_symlink() or getattr(os.stat(io_path(item), follow_symlinks=False), 'st_file_attributes', 0) & 0x400:
+                            raise ValueError('相机标定文件不能是链接：'+str(item))
+                        singles.append(item)
+            elif name.startswith(('rgb_image_', 'depth_image_', 'property_', 'point_cloud_', 'intensity_image_')) or name in ('extri_param.json','intri_param.json'):
+                singles.append(child)
+        files = [p for d in camera_dirs for p in files_under(d, prune=False)
+                 if p.suffix.casefold() in IMAGES | {'.json','.pcd','.ply','.tiff','.bin','.exr','.npy','.npz'}]
+        files.extend(singles)
+        if not any(p.suffix.lower() in IMAGES | {'.pcd','.ply','.bin','.npy','.npz'} for p in files):
+            self.problem(str(file), str(folder), '未识别到外部虚拟相机数据，请核对 dataPath', 'missing_dependency')
+        self.new_dirs.add(destination)
+        for item in files:
+            # Captured metadata is payload, not a source of further local dependencies.
+            queued = len(self.queue)
+            self.add(item, relative(file, self.source))
+            if len(self.queue) > queued and self.queue[-1] == item:
+                self.queue.pop()
+        self._camera_folders.add(destination)
+        self.notes.append('虚拟相机仅收集采集数据、属性与标定文件：'+str(destination))
+        return destination
+
     def path_string(self, value, route, file):
         if not value or len(value) > 8192 or '\n' in value: return value
         key = route[-1].lower() if route else ''
@@ -551,6 +604,11 @@ class Exporter:
             value=replacement_source;self.used_overrides.add(resource_key)
         candidates, absolute = self.candidates(value, file, key)
         target_source = next((candidate for candidate in candidates if exists(candidate)), None)
+        if key == 'roipath' and not suffix and target_source is None and not absolute and not replacement_source:
+            sidecar = candidates[0].with_suffix('.json') if candidates and candidates[0].name else None
+            if sidecar and inside(sidecar, self.source) and exists(sidecar) and not isdir(sidecar):
+                self.implicit_reference(sidecar, file, '.'.join(route), value, 'Vision ROI 配置')
+                return original_value
         if critical and not output:
             names=[];node=self.document_objects.get(identity(file))
             for part in route:
@@ -577,8 +635,10 @@ class Exporter:
         if not output and not critical and (not inside(target_source,self.source) or isdir(target_source)):
             # Do not collect workstation logs, remembered dialogs, install paths, or metadata.
             return value
-        destination = self.target(target_source)
-        if exists(target_source) and not output:
+        camera_folder = (active_virtual_data and not output and isdir(target_source)
+                         and not inside(target_source, self.source))
+        destination = self.collect_camera_data(target_source, file) if camera_folder else self.target(target_source)
+        if not camera_folder and exists(target_source) and not output:
             if key=='library_relative_path' and isdir(target_source):
                 selected=target_source/'config.json'
                 if exists(selected):self.add(selected,'工件库目录引用：'+relative(file,self.source))
@@ -841,13 +901,14 @@ class Exporter:
         return required,review
 
     def report(self):
-        size = sum(os.stat(io_path(path)).st_size for path, _ in self.files.values())
-        groups = {}
-        for path,destination in self.files.values():
+        size, groups, selected = 0, {}, []
+        for key, (path, destination) in self.files.items():
+            length = os.stat(io_path(path)).st_size
             group = destination.parts[0]
-            groups[group] = groups.get(group,0) + os.stat(io_path(path)).st_size
-        selected=[dict(source=str(path),exported=str(destination).replace('\\','/'),bytes=os.stat(io_path(path)).st_size,
-                       reasons=sorted(self.selection_reasons.get(identity(path),set()))) for path,destination in self.files.values()]
+            size += length
+            groups[group] = groups.get(group, 0) + length
+            selected.append(dict(source=str(path), exported=destination.as_posix(), bytes=length,
+                                 reasons=sorted(self.selection_reasons.get(key, set()))))
         resource_rows=self.resource_project_rows()
         required, review = self.review_dependency_issues()
         review_fields={(row['file'],row.get('field','')) for row in review}
@@ -873,22 +934,31 @@ class Exporter:
                 'status':'blocked' if required else 'review_needed' if review else 'ready',
                 'verification':'文件依赖与路径静态检查；未启动 Vision/Viz 或运行机器人'}
 
-    def export(self, output, make_zip=True, allow_missing=False, force_export=False, include_report=True, progress=None):
-        required,review = self.review_dependency_issues()
+    def export(self, output, make_zip=True, allow_missing=False, force_export=False, include_report=True, progress=None, *, staging=None, checked_report=None):
+        required,_ = self.review_dependency_issues()
         if required and not force_export and (not allow_missing or any(p.get('kind')!='missing_dependency' for p in required)):
             raise ValueError('依赖检查未通过，详见检查报告。')
         output = normal(output)
         if exists(output): raise ValueError('输出已经存在，拒绝覆盖：'+str(output))
         if inside(self.source, output): raise ValueError('输出目录不能是原方案的父目录。')
-        partial = Path(str(output)+'.partial')
-        if exists(partial): raise ValueError('临时输出已经存在：'+str(partial))
-        os.makedirs(io_path(partial))
+        if staging is None:
+            partial = Path(str(output)+'.partial')
+            if exists(partial): raise ValueError('临时输出已经存在：'+str(partial))
+            os.makedirs(io_path(partial))
+        else:
+            partial = normal(staging)
+            if (partial.parent != output.parent or partial.resolve() != partial
+                    or any(partial.iterdir()) or inside(partial, self.source)):
+                raise ValueError('副本暂存目录无效')
+        made = {partial}
         total = len(self.files)
         for index, (path, destination) in enumerate(self.files.values(),1):
             if progress:
                 progress("复制与更新路径", str(destination), index-1, total)
             to = partial/destination
-            os.makedirs(io_path(to.parent), exist_ok=True)
+            if to.parent not in made:
+                os.makedirs(io_path(to.parent), exist_ok=True)
+                made.add(to.parent)
             if identity(path) in self.documents:
                 doc, content = self.documents[identity(path)]
                 if read(path) != doc.raw: raise ValueError('导出期间原工程被更改，请保存并停止编辑后重试：'+str(path))
@@ -919,15 +989,21 @@ class Exporter:
                 raise ValueError('复制后依赖丢失：'+ref['dependency'])
         if progress:
             progress("写入转移报告", "", total, total)
-        report = self.report()
+        report = dict(checked_report) if checked_report is not None else self.report()
         report['export'] = str(output)
-        report['status']='incomplete' if required else 'review_needed' if review else 'ready'
+        report['status']='incomplete' if required else 'review_needed' if report['review_items'] else 'ready'
         report['allow_missing_dependencies']=bool(allow_missing)
         report['force_export']=bool(force_export)
         if include_report:
             from export_notes import write_notes
             write_notes(partial,report)
         self.finalize_export(partial)
+        if staging is not None:
+            if progress:
+                progress("生成正式目录", "", total, total)
+            if inside(output.resolve(strict=False), self.source):
+                raise ValueError("目标路径已变化，请重新选择")
+            self.before_publish(partial)
         publish_move(partial,output)
         if make_zip:
             archive_path = Path(str(output)+'.zip')
@@ -943,6 +1019,9 @@ class Exporter:
                     archive.write(io_path(path),arcname,compress_type=method)
             publish_move(temporary_zip,archive_path)
         return output
+
+    def before_publish(self, folder):
+        pass
 
     def finalize_export(self, folder):
         pass
@@ -1021,13 +1100,17 @@ class BasicExporter(Exporter):
             row['profile_omitted']=bool(source and (identity(source) in excluded or any(inside(Path(path),Path(source)) for path in excluded)))
         return report
 
+
 def make_exporter(source,profile='full',**kwargs):
     selection=kwargs.pop('selected_projects',None)
     data_selection=kwargs.pop('data_selection',None)
     if profile=='virtual':
         from virtual_project_export import VirtualProjectExporter
         return VirtualProjectExporter(source,selected_projects=selection,**kwargs)
-    if profile not in ('basic','full'):raise ValueError('请选择基础精简包、完整运行包或指定工程＋虚拟数据。')
+    if profile == 'runtime_no_data':
+        from solution_data_selection import RuntimeWithoutReplay
+        return RuntimeWithoutReplay(source, **kwargs)
+    if profile not in ('basic','full'):raise ValueError('请选择有效的方案导出范围。')
     exporter_type=BasicExporter if profile=='basic' else Exporter
     if data_selection is not None:
         from solution_data_selection import CaptureDataMixin
