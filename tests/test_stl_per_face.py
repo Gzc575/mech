@@ -1,0 +1,56 @@
+"""Run with the GZC geometry Python interpreter."""
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'StlFaces'))
+try:
+    import worker as tool
+except ModuleNotFoundError as exc:
+    if exc.name in ('scene_locator','numpy','open3d'):
+        raise unittest.SkipTest('GZC geometry runtime required')
+    raise
+
+
+class PerFaceDepth(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        tool.here = Path(tmp.name)
+        self.src = tool.here / 'input.stl'
+
+    def box(self, scale):
+        tool.scale = scale
+        mesh = tool.o3d.geometry.TriangleMesh.create_box(80/scale,60/scale,10/scale)
+        mesh.compute_triangle_normals()
+        self.assertTrue(tool.o3d.io.write_triangle_mesh(str(self.src),mesh))
+        tool.load(self.src)
+        x = tool.pick([100/scale,20/scale,5/scale],[-1,0,0])
+        z = tool.pick([20/scale,20/scale,100/scale],[0,0,-1])
+        self.assertEqual(z,tool.pick([60/scale,40/scale,100/scale],[0,0,-1]))
+        self.assertEqual(len(tool.cache),2)
+        return dict(op='preview',ids=[x,z],amount=[5,2],scale=scale,reverse=False)
+
+    def test_distinct_depths_on_adjacent_faces(self):
+        for scale in [1,1000]:
+            request = self.box(scale)
+            tool.dispatch(request)
+            out = tool.o3d.io.read_triangle_mesh(str(tool.here/'copy.stl'))
+            out.remove_duplicated_vertices()
+            self.assertTrue(out.is_watertight())
+            tool.np.testing.assert_allclose(out.get_max_bound()*scale,[85,60,12],atol=.00001)
+            tool.np.testing.assert_allclose(out.get_min_bound(),[0,0,0])
+
+    def test_no_invalid_or_stale_export(self):
+        request = self.box(1)
+        with self.assertRaises(ValueError):
+            tool.dispatch(dict(request,amount=[2,0]))
+        self.src.write_bytes(b'changed')
+        with self.assertRaises(ValueError):
+            tool.dispatch(request)
+        self.assertFalse((tool.here/'copy.stl').exists())
+
+
+if __name__ == '__main__':
+    unittest.main()

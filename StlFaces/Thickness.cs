@@ -1,0 +1,317 @@
+using System;
+using System.IO;
+using System.Windows;
+using System.Windows.Media;
+using System.Windows.Media.Media3D;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Markup;
+using System.Diagnostics;
+using System.Linq;
+using System.Text;
+using System.Reflection;
+using System.Threading.Tasks;
+using System.Web.Script.Serialization;
+using Microsoft.Win32;
+
+class ThicknessApp {
+    Window win;
+    Viewport3D viewport;
+    OrthographicCamera camera=new OrthographicCamera();
+    GeometryModel3D body=new GeometryModel3D(), patch=new GeometryModel3D();
+    Process worker;
+    readonly string temp=Path.Combine(Path.GetTempPath(),"GzcFace_"+Guid.NewGuid().ToString("N"));
+    readonly JavaScriptSerializer json=new JavaScriptSerializer();
+    string path;
+    bool busy,loaded,ready,closed,large;
+
+    double yaw,pitch,width,radius;
+    Point3D focus,center;
+    Point down,previous;
+    double[] bounds;
+    bool dragged;
+    T Get<T>(string name) where T:class {return (T)win.FindName(name);}
+    Button Btn(string n){return Get<Button>(n);}
+    double Scale {get{return Get<ComboBox>("Units").SelectedIndex==0?1:1000;}}
+    void Note(string msg){Get<TextBlock>("Status").Text=msg;}
+    void State(){
+        Btn("Open").IsEnabled=!busy&&pending==0;
+        Get<DockPanel>("Options").IsEnabled=!busy&&loaded&&pending==0;
+        Btn("Preview").IsEnabled=faces.Count>0;
+        Btn("Clear").IsEnabled=faces.Count>0;
+        Btn("Save").IsEnabled=ready;
+        win.Cursor=busy?Cursors.Wait:Cursors.Arrow;
+    }
+    void Start(){
+        string root=Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+        string python=new[]{AppDomain.CurrentDomain.BaseDirectory,Path.Combine(root,"MECH-GZC")}
+            .Select(dir=>Path.Combine(dir,"定位运行环境","python.exe")).FirstOrDefault(File.Exists);
+        if(python==null)throw new Exception("需要桌面 MECH-GZC 的定位运行环境。也可把助手放到 GZC 主程序旁。");
+        Directory.CreateDirectory(temp);
+        foreach(string file in new[]{"worker.py","face_source.py","stl_face_thickness.py"}){
+            using(var stream=Assembly.GetExecutingAssembly().GetManifestResourceStream(file))
+            using(var target=File.Create(Path.Combine(temp,file)))stream.CopyTo(target);
+        }
+        var info=new ProcessStartInfo(python,"-I -B -u worker.py"){
+            WorkingDirectory=temp,UseShellExecute=false,CreateNoWindow=true,
+            RedirectStandardInput=true,RedirectStandardOutput=true,RedirectStandardError=true
+        };
+        info.EnvironmentVariables["OMP_NUM_THREADS"]="4";
+        worker=Process.Start(info);
+        worker.BeginErrorReadLine();
+    }
+    class Face {
+        public int id;
+        public GeometryModel3D model;
+        public TextBox depth;
+        public StackPanel row;
+    }
+    readonly System.Collections.Generic.List<Face> faces=new System.Collections.Generic.List<Face>();
+    readonly System.Collections.Generic.Dictionary<int,MeshGeometry3D> cache=new System.Collections.Generic.Dictionary<int,MeshGeometry3D>();
+    readonly Model3DGroup marks=new Model3DGroup();
+    readonly GeometryModel3D hover=new GeometryModel3D();
+    readonly System.Threading.SemaphoreSlim gate=new System.Threading.SemaphoreSlim(1,1);
+    readonly string[] palette={"#008EAE","#8C62D6","#23935F","#DE5682","#375BDA","#BB7922"};
+    string initialUnit;
+    int revision,serial,pending;
+    Point? pointer;
+    bool hovering;
+    void HideHover(){revision++;pointer=null;hover.Geometry=null;}
+    void Edited(){
+        ready=false;patch.Geometry=null;marks.Children.Clear();
+        foreach(var f in faces)marks.Children.Add(f.model);
+        Get<TextBlock>("Empty").Visibility=faces.Count==0?Visibility.Visible:Visibility.Collapsed;
+        Note(faces.Count==0?"点选模型平面":"已选 "+faces.Count+" 个面   ·   各面厚度可独立修改");
+        State();
+    }
+    void Remove(Face f){
+        Get<StackPanel>("Rows").Children.Remove(f.row);faces.Remove(f);Edited();
+    }
+    void Clear(){
+        faces.Clear();serial=0;Get<StackPanel>("Rows").Children.Clear();Edited();
+    }
+    void Toggle(int key, MeshGeometry3D geo){
+        var old=faces.FirstOrDefault(item=>item.id==key);
+        if(old!=null){Remove(old);return;}
+        string color=palette[serial%palette.Length];
+        var f=new Face{id=key,model=new GeometryModel3D{Geometry=geo},row=new StackPanel{Orientation=Orientation.Horizontal,Margin=new Thickness(0,3,0,3)}};
+        Paint(f.model,color);
+        f.depth=new TextBox{Text=faces.Count==0?"2":faces.Last().depth.Text,Width=78,Padding=new Thickness(7,5,7,5),VerticalContentAlignment=VerticalAlignment.Center};
+        f.row.Children.Add(new TextBlock{Text="●  面 "+(++serial),Width=76,VerticalAlignment=VerticalAlignment.Center,Foreground=(Brush)new BrushConverter().ConvertFromString(color),FontWeight=FontWeights.Bold});
+        f.row.Children.Add(f.depth);
+        f.row.Children.Add(new TextBlock{Text="  mm",Width=48,VerticalAlignment=VerticalAlignment.Center});
+        var remove=new Button{Content="×",Height=30,Width=30,Padding=new Thickness(0),ToolTip="移除此面"};
+        f.row.Children.Add(remove);
+        remove.Click+=(s,e)=>Remove(f);
+        f.depth.GotKeyboardFocus+=(s,e)=>f.depth.SelectAll();
+        f.depth.PreviewMouseLeftButtonDown+=(s,e)=>{if(!f.depth.IsKeyboardFocusWithin){e.Handled=true;f.depth.Focus();}};
+        f.depth.TextChanged+=(s,e)=>Edited();
+        f.row.MouseEnter+=(s,e)=>{HideHover();hover.Geometry=geo;};
+        f.row.MouseLeave+=(s,e)=>HideHover();
+        faces.Add(f);Get<StackPanel>("Rows").Children.Add(f.row);Edited();
+        Get<ScrollViewer>("Scroll").ScrollToEnd();
+    }
+    async Task<System.Collections.Generic.Dictionary<string,object>> Request(object message){
+        var input=Encoding.UTF8.GetBytes(json.Serialize(message)+"\n");
+        await worker.StandardInput.BaseStream.WriteAsync(input,0,input.Length);
+        await worker.StandardInput.BaseStream.FlushAsync();
+        var line=await worker.StandardOutput.ReadLineAsync();
+        if(line==null)throw new Exception("计算进程已退出，请重新打开 STL");
+        var res=json.Deserialize<System.Collections.Generic.Dictionary<string,object>>(line);
+        if(res.ContainsKey("error"))throw new Exception((string)res["error"]);
+        return res;
+    }
+    async Task Pick(Point p,bool preview){
+        if(!loaded||busy||closed)return;
+        int stamp=revision;
+        var o=camera.Position+Offset(p);var d=camera.LookDirection;d.Normalize();
+        if(preview)hovering=true;else {pending++;State();}
+        await gate.WaitAsync();
+        try{
+            if(closed||preview&&(stamp!=revision||busy||pending>0))return;
+            var res=await Request(new{op="pick",scale=Scale,origin=new[]{o.X,o.Y,o.Z},direction=new[]{d.X,d.Y,d.Z},known=cache.Keys.ToArray()});
+            int key=(int)res["key"];
+            MeshGeometry3D geo;
+            if(!cache.TryGetValue(key,out geo)){
+                geo=await Task.Run(()=>ReadGeometry());
+                if(cache.Count>=128)cache.Clear();
+                cache[key]=geo;
+            }
+            if(closed)return;
+            if(!preview)Toggle(key,geo);
+            else if(stamp==revision&&!busy&&pending==0)hover.Geometry=geo;
+        }catch(Exception e){if(!preview)Note(e.Message);else if(stamp==revision)hover.Geometry=null;}
+        finally{gate.Release();if(preview)hovering=false;else{pending--;State();}}
+    }
+    async Task Query(string op){
+        if(busy||closed||pending>0)return;
+        busy=true;ready=false;HideHover();
+        if(op!="preview"){Clear();cache.Clear();}
+        if(op=="load"){
+            loaded=false;body.Geometry=null;
+            Get<TextBlock>("FileName").Text=Path.GetFileName(path);
+            Get<TextBlock>("Size").Text="";Get<TextBlock>("Mode").Text="";
+        }
+        State();await gate.WaitAsync();
+        try{
+            if(closed)return;
+            if(worker==null||worker.HasExited){
+                if(op!="load")throw new Exception("请重新打开 STL");
+                Start();
+            }
+            var amounts=faces.Select(f=>{
+                double v;
+                if(!double.TryParse(f.depth.Text,out v)||!(v>0)||double.IsInfinity(v))
+                    throw new Exception(((TextBlock)f.row.Children[0]).Text+" 的厚度需为正数");
+                return v;
+            }).ToArray();
+            Note(op=="load"?"正在读取 STL 并建立选面索引…":op=="preview"?"正在生成加厚副本…":"请重新点选平面");
+            var res=await Request(new{op,path,scale=Scale,ids=faces.Select(f=>f.id).ToArray(),amount=amounts,reverse=Get<CheckBox>("Reverse").IsChecked==true});
+            if(closed||op=="clear")return;
+            var geo=await Task.Run(()=>ReadGeometry());
+            if(closed)return;
+            if(op=="load"){
+                bounds=json.ConvertToType<double[]>(res["bounds"]);
+                large=(bool)res["large"];
+                center=new Point3D((bounds[0]+bounds[3])/2,(bounds[1]+bounds[4])/2,(bounds[2]+bounds[5])/2);
+                radius=(new Point3D(bounds[3],bounds[4],bounds[5])-center).Length;
+                body.Geometry=geo;Reset();
+                Get<ComboBox>("Units").SelectedIndex=initialUnit=="m"?1:initialUnit=="mm"?0:radius<10?1:0;
+                Dimensions();
+                int count=(int)res["count"];
+                Get<TextBlock>("Mode").Text=count.ToString("N0")+" 个三角面"+(count>150000?"  ·  轻量显示":"")+"\n"+
+                    (large?"大模型附加封闭厚片，保留原网格，未做布尔合并。":"闭合零件向外加厚，开放薄片可反向。");
+                initialUnit=null;loaded=true;
+                Note("请先核对单位和尺寸，再点选平面");
+            }else{
+                marks.Children.Clear();patch.Geometry=geo;Paint(patch,"#FF913B");
+                ready=true;
+                Note("已预览 "+faces.Count+" 个面   ·   橙色为加厚区域"+((bool)res["open"]&&!large?"   ·   仍有开放表面":""));
+            }
+        }catch(Exception e){Note(e.Message);}
+        finally{gate.Release();busy=false;State();}
+    }
+    MeshGeometry3D ReadGeometry(){
+        var g=new MeshGeometry3D();
+        using(var reader=new BinaryReader(File.OpenRead(Path.Combine(temp,"view.bin")))){
+            int count=(int)(reader.BaseStream.Length/12);
+            var points=new Point3DCollection(count);
+            for(int i=0;i<count;i++)points.Add(new Point3D(reader.ReadSingle(),reader.ReadSingle(),reader.ReadSingle()));
+            g.Positions=points;
+        }
+        g.Freeze();return g;
+    }
+    void Paint(GeometryModel3D model,string color){
+        var brush=(SolidColorBrush)new BrushConverter().ConvertFromString(color);
+        var material=new MaterialGroup();
+        material.Children.Add(new DiffuseMaterial(brush));
+        if(model==patch)material.Children.Add(new EmissiveMaterial(new SolidColorBrush(Color.FromRgb(32,32,32))));
+        model.Material=model.BackMaterial=material;
+    }
+    void Dimensions(){
+        Get<TextBlock>("Size").Text=string.Join(" × ",Enumerable.Range(0,3).Select(i=>((bounds[i+3]-bounds[i])*Scale).ToString("0.###")))+" mm";
+    }
+    void Reset(){focus=center;yaw=-1.0;pitch=.55;width=radius*2.08*Math.Max(1,viewport.ActualWidth/Math.Max(viewport.ActualHeight,1));Update();}
+    void Update(){
+        var v=new Vector3D(Math.Cos(yaw)*Math.Cos(pitch),Math.Sin(yaw)*Math.Cos(pitch),Math.Sin(pitch));
+        camera.Position=focus+v*(radius*5);
+        camera.LookDirection=-v;
+        camera.UpDirection=new Vector3D(0,0,1);
+        camera.Width=width;
+        camera.NearPlaneDistance=radius*.001;camera.FarPlaneDistance=radius*12;
+        patch.Transform=new TranslateTransform3D(v*radius*.000002);
+    }
+    Vector3D Offset(Point p){
+        var x=Vector3D.CrossProduct(camera.LookDirection,camera.UpDirection);x.Normalize();
+        var y=Vector3D.CrossProduct(x,camera.LookDirection);
+        return ((p.X-viewport.ActualWidth/2)*x+(viewport.ActualHeight/2-p.Y)*y)*(width/viewport.ActualWidth);
+    }
+    void Save(){
+        if(!ready||busy)return;
+        var dlg=new SaveFileDialog{OverwritePrompt=false,Filter="STL 模型|*.stl",FileName=Path.GetFileNameWithoutExtension(path)+"_加厚.stl",InitialDirectory=Path.GetDirectoryName(path)};
+        if(dlg.ShowDialog()!=true)return;
+        bool created=false;
+        try{
+            using(var input=File.OpenRead(Path.Combine(temp,"copy.stl")))
+            using(var output=new FileStream(dlg.FileName,FileMode.CreateNew,FileAccess.Write)){
+                created=true;input.CopyTo(output);
+            }
+            Note("已保存副本   ·   "+dlg.FileName);
+        }catch(Exception ex){
+            if(created)try{File.Delete(dlg.FileName);}catch{}
+            Note(File.Exists(dlg.FileName)?"文件已存在，请另取名称":ex.Message);
+        }
+    }
+    async void Open(string file){if(!busy&&pending==0){path=file;await Query("load");}}
+    void Setup(){
+        using(var stream=Assembly.GetExecutingAssembly().GetManifestResourceStream("ui.xaml"))
+            win=(Window)XamlReader.Load(stream);
+        viewport=Get<Viewport3D>("View");viewport.Camera=camera;
+        var scene=new Model3DGroup();
+        scene.Children.Add(new AmbientLight(Color.FromRgb(100,110,125)));
+        scene.Children.Add(new DirectionalLight(Colors.White,new Vector3D(-.4,.6,-1)));
+        scene.Children.Add(new DirectionalLight(Color.FromRgb(110,120,145),new Vector3D(1,-.4,.4)));
+        Paint(body,"#829CB5");
+        scene.Children.Add(body);
+        var overlay=Get<Viewport3D>("Highlight");
+        overlay.Camera=camera;
+        var mark=new Model3DGroup();
+        mark.Children.Add(new AmbientLight(Color.FromRgb(175,175,175)));
+        mark.Children.Add(new DirectionalLight(Color.FromRgb(100,100,100),new Vector3D(-.4,.6,-1)));
+        mark.Children.Add(marks);mark.Children.Add(patch);Paint(hover,"#FBB522");mark.Children.Add(hover);
+        overlay.Children.Add(new ModelVisual3D{Content=mark});
+        viewport.Children.Add(new ModelVisual3D{Content=scene});
+        var pad=Get<Grid>("Pad");
+        pad.MouseDown+=(s,e)=>{if(!loaded)return;HideHover();down=previous=e.GetPosition(pad);dragged=false;pad.CaptureMouse();};
+        pad.MouseMove+=(s,e)=>{
+            if(!pad.IsMouseCaptured){if(!busy&&loaded){pointer=e.GetPosition(pad);revision++;}return;}
+            var p=e.GetPosition(pad);if(!dragged&&(p-down).Length<4)return;dragged=true;
+            if(e.LeftButton==MouseButtonState.Pressed){yaw-=(p.X-previous.X)*.009;pitch=Math.Max(-1.56,Math.Min(1.56,pitch+(p.Y-previous.Y)*.009));}
+            else focus+=Offset(previous)-Offset(p);
+            previous=p;Update();
+        };
+        pad.MouseUp+=async(s,e)=>{if(!pad.IsMouseCaptured)return;pad.ReleaseMouseCapture();if(!dragged&&e.ChangedButton==MouseButton.Left)await Pick(e.GetPosition(pad),false);};
+        pad.MouseWheel+=(s,e)=>{if(!loaded)return;HideHover();var p=e.GetPosition(pad);var before=Offset(p);width=Math.Max(radius*.0001,Math.Min(radius*20,width*Math.Pow(.83,e.Delta/120.0)));focus+=before-Offset(p);Update();};
+        Btn("Fit").Click+=(s,e)=>{if(loaded){HideHover();Reset();}};
+        Btn("Open").Click+=(s,e)=>{
+            var dlg=new OpenFileDialog{Filter="STL 模型|*.stl"};
+            if(dlg.ShowDialog()==true)Open(dlg.FileName);
+        };
+        win.Drop+=(s,e)=>{var files=e.Data.GetData(DataFormats.FileDrop) as string[];if(files!=null&&files.Length==1)Open(files[0]);};
+        Btn("Save").Click+=(s,e)=>Save();
+        Btn("Preview").Click+=async(s,e)=>await Query("preview");
+        Btn("Clear").Click+=(s,e)=>Clear();
+        Get<CheckBox>("Reverse").Click+=(s,e)=>Edited();
+        var timer=new System.Windows.Threading.DispatcherTimer{Interval=TimeSpan.FromMilliseconds(32)};
+        timer.Tick+=async(s,e)=>{
+            if(!pointer.HasValue||hovering||pending>0||busy||closed)return;
+            var p=pointer.Value;pointer=null;
+            await Pick(p,true);
+        };
+        pad.MouseLeave+=(s,e)=>HideHover();
+        timer.Start();
+        Get<ComboBox>("Units").SelectionChanged+=async(s,e)=>{if(loaded){Dimensions();await Query("clear");}};
+        win.Closed+=(s,e)=>{
+            closed=true;timer.Stop();
+            try{if(worker!=null&&!worker.HasExited){worker.StandardInput.Close();if(!worker.WaitForExit(500)){worker.Kill();worker.WaitForExit();}}}catch{}
+            try{if(Directory.Exists(temp))Directory.Delete(temp,true);}catch{}
+        };
+        State();
+    }
+    public static void Show(string file,string unit){
+        var tool=new ThicknessApp();
+        tool.Setup();
+        if(File.Exists(file)){
+            tool.initialUnit=unit;
+            tool.win.ContentRendered+=(s,e)=>{if(tool.path==null)tool.Open(file);};
+        }
+        tool.win.Show();
+    }
+#if STANDALONE
+    [STAThread] public static void Main(string[] args){
+        var app=new Application();
+        Show(args.Length==1?args[0]:null,null);
+        app.Run();
+    }
+#endif
+}
