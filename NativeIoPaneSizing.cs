@@ -21,7 +21,7 @@ namespace MechMindExportTool {public partial class Tool {
   System.Windows.Automation.AutomationProperties.SetName(splitter,key+" 宽度分隔条");
   ioPanePairs.Add(new IoPanePair{Grid=grid,Left=left,Right=right,Key=key,Height=height});
   var titles=key=="io_link"?new[]{"联动 DO","本轮 DI 变化"}:
-   key=="io_overview"?new[]{"IO 总表","试点与点位详情"}:new[]{"PLC 输出","PLC 输入"};
+   key=="io_overview"?new[]{"IO 总表","试点与点位详情"}:new[]{"设备输出","设备输入"};
   RegisterWorkspacePane(key+"_left",titles[0],()=>left,grip:leftGrip??WorkspaceSourceGrip(left,titles[0]),addButton:true);
   RegisterWorkspacePane(key+"_right",titles[1],()=>right,grip:rightGrip??WorkspaceSourceGrip(right,titles[1]),addButton:true);
   splitter.DragCompleted+=(s,e)=>{grid.UpdateLayout();InlinePaneSize a,b;double total=grid.ColumnDefinitions[0].ActualWidth+grid.ColumnDefinitions[2].ActualWidth;

@@ -20,6 +20,8 @@ RUNTIME_FILES = {
     "app-icon.ico", "app-icon.png", "Microsoft.Web.WebView2.Core.dll",
     "Microsoft.Web.WebView2.Wpf.dll", "WebView2Loader.dll", "机器人控制支持清单.json",
     "程序/camera_model_catalog.json", "程序/robot_model_catalog.json",
+    "程序/rokae/read_io.py", "程序/rokae/RokaeLicense.txt",
+    "程序/rokae/xCoreSDK.dll", "程序/rokae/xCoreSDK_python.cp312-win_amd64.pyd",
     "程序/EyeCapture.exe", "程序/VizCameraSelection.exe", "程序/VizNativeSelection.exe",
     "程序/Interop.UIAutomationClient.dll", "程序/estun_program_sdk.ps1",
     "程序/licenses/Interop.UIAutomationClient.txt", "程序/机器人控制服务接口.txt",
@@ -108,6 +110,13 @@ def package(root, output, runtime_archive=None):
                 write_runtime(archive, root, name)
             if runtime_archive is not None:
                 write_bundled_runtimes(archive, runtime_archive)
+            board = root / "IO总表"
+            if (board / "MechGzcIO12.exe").is_file():
+                for name in ("MechGzcIO12.exe", "使用说明.txt"):
+                    write_runtime(archive, root, "IO总表/" + name)
+                manifest = root / "IoBoard/runtime-files.txt"
+                for name in manifest.read_text(encoding="utf-8").splitlines():
+                    write_runtime(archive, root, "IO总表/" + name)
             archive.writestr(PROFILE_MARKER, uuid.uuid4().hex + "\n")
         with ZipFile(pending) as archive:
             bad = archive.testzip()

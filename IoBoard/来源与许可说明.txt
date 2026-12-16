@@ -1,0 +1,12 @@
+﻿Python 官方 Windows embeddable package，未经修改，附带 LICENSE.txt。
+独立运行时用于本工具后台。另附 pycomm3 1.2.16、python-snap7 3.8.0、grpcio 1.86.1、protobuf 7.37.0 和 typing_extensions 4.16.0，来源为 PyPI，许可见各自 dist-info 目录。
+来源：https://www.python.org/ftp/python/3.14.10/python-3.14.10-embed-amd64.zip
+官方发布页：https://www.python.org/downloads/release/python-31410/
+SHA-256：90905e64a840557d8c1bc4f5b74db3d7ee85e3ffb217611cac1c7813acea4159
+
+
+珞石只读适配使用独立 Python 3.12.10 嵌入式运行时，许可见 rokae/LICENSE.txt。
+https://www.python.org/ftp/python/3.12.10/python-3.12.10-embed-amd64.zip
+xCoreSDK-Python Windows v0.7.1 取自 https://github.com/RokaeRobot/xCoreSDK-Python/releases/tag/v0.7.1
+原始压缩包 SHA256 ab6050740aeafd50925825ef4836ce3d9f01a5cb1e6ff5a509e56f560e582de5
+使用原始 xCoreSDK.dll 和 cp312 模块，项目许可见 rokae/RokaeLicense.txt。

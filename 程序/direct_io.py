@@ -80,10 +80,10 @@ class DirectWorker(Worker):
             if self.adapter:
                 raise ValueError('请先断开当前设备，再切换设备。')
             kind = data.get('device')
-            if kind not in ('plc', 'robot'):
+            if kind not in ('plc', 'robot', 'rokae'):
                 raise ValueError('请选择 PLC 或机器人。')
             with self.adapter_lock:
-                stage = '识别 AB PLC' if kind == 'plc' else '连接安川机器人'
+                stage = '识别 AB PLC' if kind == 'plc' else '连接珞石' if kind == 'rokae' else '连接安川机器人'
                 try:
                     if kind == 'plc' and data.get('identity_only') is True:
                         self.adapter = AbIdentitySession(data.get('host', ''))
@@ -94,6 +94,9 @@ class DirectWorker(Worker):
                             config['ab']['ip'] = host(data['host'])
                         stage = '连接 AB PLC ' + config['ab']['ip']
                         self.adapter = InstalledAdapter(data['suite'], config)
+                    elif kind == 'rokae':
+                        from rokae_direct import RokaeIo
+                        self.adapter = RokaeIo(data)
                     else:
                         self.adapter = YaskawaIo(data)
                     stage = '读取设备首帧数据'
@@ -114,6 +117,9 @@ class DirectWorker(Worker):
             return
         if action not in ('manual_enable', 'manual_toggle', 'stop', 'disconnect', 'exit'):
             raise ValueError('IO 直连页不接受流程或 Viz 指令。')
+        if getattr(self.adapter, 'read_only', False) and (
+                action == 'manual_toggle' or action == 'manual_enable' and data.get('enabled')):
+            raise ValueError('珞石 IO 仅支持读回。')
         if isinstance(self.adapter, AbIdentitySession) and (
                 action == 'manual_toggle' or action == 'manual_enable' and data.get('enabled')):
             raise ValueError('当前为身份只读连接；请配置 DI/DO 标签后重新连接。')

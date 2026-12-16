@@ -1,6 +1,6 @@
 # MECH-GZC 开发交接 · 2026-12-16
 
-**当前状态**　桌面版 v3.81.0.77 对应代码 `c1c0e73`。分支 `codex/station-select-connect`。整理前工作树干净，本次只提交文档。下一页尚未指定。
+**当前状态**　桌面目标版 v3.81.0.79，分支 `codex/station-select-connect`。保留 v3.81.0.78 问题画布。新增 IO 直连的珞石只读采集和独立点位映射入口。
 
 ## 接手先看
 
@@ -22,6 +22,13 @@
 - 界面复用 WPF 主题。核对悬停、按压复位、动效关闭、壁纸取景、浮窗重叠和跨屏缩放。下拉展开前、中、后实测同排高度，避免白底和整行拉伸。动态效果用实际交互或录屏验收。
 - 编译入口为 `build.ps1` 和 `StlFaces/build.ps1`。桌面程序可用 `--validate` 检查初始化。真实窗口、安装后复验和实机结果分开记录。未获明确授权不得运行设备或改现场工程。空白包检查见 [README](README.md)。
 - Viz 热重载、碰撞定位、异常跳转等仅为候选建议。下一步先核对用户指定页面和验收目标。
+
+## 2026-12-16 珞石直连与 IO 总表
+
+- 主程序入口为 IO 总表 → IO 直连 → 机器人 · 珞石。直接采集仅支持只读，设备地址与映射窗口分别管理。点位映射启动独立 IO 总表 v1.2，修改后通过独立后台 RPC 读回，不自动同步到主程序、PLC、机器人或 Viz。
+- 直连实现见 NativeDirectIo.cs、程序/direct_io.py、程序/rokae_direct.py。使用定位运行环境中的 CPython 3.12 x64 启动程序/rokae/read_io.py。SDK 来自 https://github.com/RokaeRobot/xCoreSDK-Python/releases/tag/v0.7.1 的 Windows 压缩包，原始 SHA256 为 ab6050740aeafd50925825ef4836ce3d9f01a5cb1e6ff5a509e56f560e582de5。许可见程序/rokae/RokaeLicense.txt。
+- 独立版从新检出目录构建时先运行 python IoBoard/prepare.py 下载并校验依赖，再运行 .\IoBoard\build.ps1。也可使用 v1.2 交付包内的 runtime 目录放到根目录 IO总表 下再构建。先构建独立版再生成主程序交付包，清单见 IoBoard/runtime-files.txt。
+- 编译和 --validate 通过。真实 WPF 窗口下切换设备、机型下拉高度、模拟板 2 端口 8～11 及只读限制通过。tests/test_rokae_direct.py 覆盖错误重试和写入拒绝。现场 SDK 通信、实际 Hub/Viz、跨屏和混合 DPI 未测。
 
 ## 交接记录
 
