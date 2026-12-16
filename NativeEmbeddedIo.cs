@@ -1,32 +1,133 @@
 using System;
+using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
 
 namespace MechMindExportTool {
 public partial class Tool {
  TabItem ioBoardTab;
  IoBoardView ioBoardView;
  bool BoardHasDevice {get{return ioBoardView!=null&&ioBoardView.UsingHardware;}}
+ ComboBox ioSourceChoice;
+ Button ioTableButton,ioLinkButton,ioViewButton,ioTestButton;
+ bool ioSwitching,ioBoardCards;
+ TabItem ioLastTable;
+ Border ioConfigCard,ioLegacyFooter;
  void InitEmbeddedIo(bool isolated){
   var tabs=I<TabControl>("Tabs");
-  ioOverviewTab.Header="工程 IO";
+  ioOverviewTab.Header="工程点表";
   ioBoardView=new IoBoardView();
   ioBoardView.ConnectionBlock=()=>{
    try{RequireApplicationAccess();}catch(Exception e){return e.Message;}
-   return directBusy||directConnected||connected||connectionIoPending?"请先断开工程 IO 或 IO 直连。":null;
+   return directBusy||directConnected||connected||connectionIoPending?"请先断开工作站或设备测试连接。":null;
   };
-  ioBoardTab=new TabItem{Header=new TextBlock{Text="IO 总表",TextAlignment=TextAlignment.Center,MinWidth=54},MinWidth=92,Tag="main",Style=directIoTab.Style,Content=ioBoardView.Create(window,isolated)};
-  var card=(Border)((StackPanel)((Grid)I<Button>("Connect").Parent).Parent).Parent;
+  ioBoardTab=new TabItem{Header="IO 总表",Tag="main",Style=directIoTab.Style,Content=ioBoardView.Create(window,isolated)};
+  ioConfigCard=(Border)((StackPanel)((Grid)I<Button>("Connect").Parent).Parent).Parent;
   var footer=LogicalTreeHelper.GetParent(I<TextBlock>("Message"));
   while(footer!=null&&!(footer is Border))footer=LogicalTreeHelper.GetParent(footer);
-  tabs.SelectionChanged+=(s,e)=>{
-   if(e.OriginalSource!=tabs)return;
-   if(footer!=null)((Border)footer).Visibility=tabs.SelectedItem==ioBoardTab?Visibility.Collapsed:Visibility.Visible;
-   card.Visibility=tabs.SelectedItem==ioBoardTab||tabs.SelectedItem==directIoTab?Visibility.Collapsed:Visibility.Visible;
-   RefreshStationIoCard();
-  };
+  ioLegacyFooter=footer as Border;
   tabs.Items.Insert(0,ioBoardTab);
-  tabs.SelectedItem=ioBoardTab;
+  foreach(var tab in new[]{ioOverviewTab,allIoTab,directIoTab,ioBoardTab,ioLinkTab}){
+   tab.Visibility=Visibility.Collapsed;
+   tab.IsTabStop=false;
+  }
+  var bar=new DockPanel{Margin=new Thickness(0,0,0,10)};
+  var left=new StackPanel{Orientation=Orientation.Horizontal};
+  var right=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right};
+  bar.Children.Add(left);bar.Children.Add(right);
+  ioTableButton=SLButton("IO 总表",()=>{if(ioBoardView.Grouping)ioBoardView.Group(false);tabs.SelectedItem=(connected||connectionIoPending)&&(ioLastTable!=allIoTab)?ioOverviewTab:(ioLastTable??ioBoardTab);SyncIoNavigation();});
+  ioLinkButton=SLButton("IO 联动",()=>{
+   if(tabs.SelectedItem==ioBoardTab){
+    ioBoardView.Group(true);SyncIoNavigation();
+   }else if(tabs.SelectedItem==directIoTab&&(directBusy||directConnected)){
+    directStatus.Text="设备测试连接仅支持单点操作，请断开后使用工作站联动。";
+   }else tabs.SelectedItem=ioLinkTab;
+  });
+  ioViewButton=SLButton("卡片视图",()=>{
+   if(tabs.SelectedItem==ioBoardTab){ioBoardCards=!ioBoardCards;ioBoardView.Cards(ioBoardCards);}
+   else if(tabs.SelectedItem==allIoTab)ShowIoOverview();
+   else tabs.SelectedItem=allIoTab;
+   SyncIoNavigation();
+  });
+  ioTestButton=SLButton("设备测试",()=>{
+   if(tabs.SelectedItem==directIoTab){OpenIoMap();return;}
+   var c=ioBoardView.Profile;
+   if(c.mode==2&&!directConnected&&!directBusy){
+    if(c.arm!=1){directDevice.SelectedIndex=c.arm==2?2:1;directHost.Text=c.robot;
+     if(c.arm==2){rkModel.SelectedIndex=c.model;rkFirst.Text=c.first;rkCount.Text=c.amount;rkBoard.Text=c.board;}}
+    else if(c.brand==0){directDevice.SelectedIndex=0;directHost.Text=c.plc;}
+   }
+   tabs.SelectedItem=directIoTab;
+   if(BoardHasDevice)directStatus.Text="总表正在只读采集。请返回点表断开后再测试。";
+  });
+  foreach(var button in new[]{ioTableButton,ioLinkButton,ioViewButton,ioTestButton}){
+   button.Height=38;button.MinHeight=0;button.MinWidth=92;
+   button.VerticalAlignment=VerticalAlignment.Center;button.Margin=new Thickness(0,0,8,0);
+   button.Padding=new Thickness(12,3,12,3);
+  }
+  left.Children.Add(ioTableButton);left.Children.Add(ioLinkButton);
+  ioSourceChoice=new ComboBox{Tag="GlassSelect",Width=166,Height=38,VerticalContentAlignment=VerticalAlignment.Center,
+   ItemsSource=new[]{"模拟演示","StationRobot","设备直连","工作站 / Viz"},SelectedIndex=0};
+  ioSourceChoice.ToolTip="切换来源前，请先断开当前连接。";ToolTipService.SetShowOnDisabled(ioSourceChoice,true);
+  ioSourceChoice.SelectionChanged+=(s,e)=>{
+   if(ioSwitching)return;
+   int index=ioSourceChoice.SelectedIndex;
+   if(index<0)return;
+   bool linking=tabs.SelectedItem==ioLinkTab||ioBoardView.Grouping;
+   if(index==3){
+    ioBoardView.Group(false);
+    if(linking){ioLastTable=ioOverviewTab;tabs.SelectedItem=ioLinkTab;}else ShowIoOverview();
+   }
+   else{
+    ioBoardView.Group(false);tabs.SelectedItem=ioBoardTab;
+    ioBoardView.SelectMode(index);ioLastTable=ioBoardTab;if(linking)ioBoardView.Group(true);
+   }
+   SyncIoNavigation();
+  };
+  right.Children.Add(ioTestButton);right.Children.Add(ioViewButton);
+  var label=Label("数据来源");label.Margin=new Thickness(8,0,10,0);label.VerticalAlignment=VerticalAlignment.Center;
+  right.Children.Add(label);right.Children.Add(ioSourceChoice);
+  foreach(UIElement child in ioScrollContent.Children)if(Grid.GetRow(child)>=1)Grid.SetRow(child,Grid.GetRow(child)+1);
+  ioScrollContent.RowDefinitions.Insert(1,new RowDefinition{Height=GridLength.Auto});
+  Grid.SetRow(bar,1);ioScrollContent.Children.Add(bar);
+  ioBoardView.NavigationChanged=SyncIoNavigation;
+  tabs.SelectionChanged+=(s,e)=>{if(e.OriginalSource==s)SyncIoNavigation();};
+  tabs.SelectedItem=ioBoardTab;SyncIoNavigation();
+ }
+ void RefreshIoSelectorLock(){
+  if(ioSourceChoice==null)return;
+  ioSourceChoice.IsEnabled=!(directConnected||directBusy||connected||connectionIoPending||ioBoardView.IsBusy||ioBoardTab.IsSelected&&ioBoardView.HasSession);
+  ioTestButton.IsEnabled=!(directConnected||directBusy||BoardHasDevice);
+ }
+ void SyncIoNavigation(){
+  if(ioSwitching||ioSourceChoice==null)return;
+  ioSwitching=true;
+  try{
+   var tab=I<TabControl>("Tabs").SelectedItem as TabItem;
+   bool board=tab==ioBoardTab,direct=tab==directIoTab,project=tab==ioOverviewTab||tab==allIoTab;
+   bool links=tab==ioLinkTab||board&&ioBoardView.Grouping;
+   if(!links&&(board||direct||project))ioLastTable=tab;
+   if(tab==ioLinkTab&&ioLastTable!=allIoTab)ioLastTable=ioOverviewTab;
+   if(ioLegacyFooter!=null)ioLegacyFooter.Visibility=board?Visibility.Collapsed:Visibility.Visible;
+   ioConfigCard.Visibility=board||direct?Visibility.Collapsed:Visibility.Visible;
+   ioSourceChoice.SelectedIndex=board?ioBoardView.Profile.mode:direct?2:3;
+   RefreshIoSelectorLock();
+   ioViewButton.Visibility=!links&&(board||project)?Visibility.Visible:Visibility.Collapsed;
+   ioViewButton.Content=tab==allIoTab||board&&ioBoardCards?"表格视图":"卡片视图";
+   ioTestButton.Visibility=direct||board&&!links&&ioBoardView.Profile.mode==2?Visibility.Visible:Visibility.Collapsed;
+   ioTestButton.Content=direct?"返回点表":"设备测试";
+
+   ioTestButton.ToolTip=direct?"断开测试连接后返回点位映射":"AB 和安川的单点测试、设备识别及读回，切换前先断开连接";
+   ToolTipService.SetShowOnDisabled(ioTestButton,true);
+   foreach(var b in new[]{ioTableButton,ioLinkButton}){
+    bool selected=(b==ioLinkButton)==links;
+    b.Background=selected?GzcTheme.Brush("Background","#236FC6"):Brushes.Transparent;
+    b.Foreground=selected?Brushes.White:GzcTheme.Brush("Foreground","#294968");
+    b.FontWeight=selected?FontWeights.Bold:FontWeights.Normal;
+   }
+   RefreshStationIoCard();
+  }finally{ioSwitching=false;}
  }
 }
 }

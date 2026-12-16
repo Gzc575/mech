@@ -299,6 +299,17 @@ def command(action,arg):
         save(path,vals)
         for r in state['rows']:r['name'],r['point']=vals[r['id']]
         state['rev']+=1
+    elif action=='demo_group':
+        require(current['mode']==0 and state['ready'] and time.monotonic()-last<3,'仅支持有效模拟会话')
+        require(arg.get('key')==state['key'] and arg.get('rev')==state['rev'],'映射已变化，请重新选择')
+        ports=arg.get('ports')
+        value=arg.get('value')
+        require(type(value) is int and value in (0,1) and isinstance(ports,list) and ports and
+                all(type(p) is int and p>=0 for p in ports),'模拟值或点号无效')
+        valid={r['point'] for r in state['rows'] if r['dir']=='DO' and not r['reserved']}
+        require(len(set(ports))==len(ports) and set(ports)<=valid,'模拟点位未映射或重复')
+        for point in ports:
+            command('setDigitalOut',dict(port=point,value=value))
     elif action not in ('snapshot','ping','getDigitalIo','getDigitalIn','getDigitalOut','getPlcStatus','status','setDigitalOut'):raise ValueError("未知操作")
     if action=='ping':return dict(ok=True)
     if state['ready'] and time.monotonic()-last>3:

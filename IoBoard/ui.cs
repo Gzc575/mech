@@ -16,6 +16,86 @@ namespace MechMindExportTool {
 public sealed class IoBoardView {
  Grid embeddedShell;
  bool initialized;
+ internal Action NavigationChanged;
+ internal bool IsBusy {get{return busy;}}
+ internal bool HasSession {get{return active;}}
+ internal Config Profile {get{return Current();}}
+ internal bool Grouping {get;private set;}
+ bool cards;
+ Grid headings,actionsRow;
+ Border groupBar;
+ Button groupLow,groupHigh;
+ TextBlock groupHint;
+ HashSet<string> selectedGroup=new HashSet<string>();
+ internal void UseDirectPlc(string host){
+  if(busy||active||Dirty()||!ready||scenario.SelectedIndex!=2)return;
+  pb.SelectedIndex=0;plc.Text=host;Source();Say("已带入 PLC 地址，请核对标签和插槽。");
+ }
+ internal void SelectMode(int mode){
+  if(!active&&!busy&&mode>=0&&mode<3)scenario.SelectedIndex=mode;
+ }
+ internal void Cards(bool show){
+  cards=show;Render();scroll.ScrollToTop();
+ }
+ internal void Group(bool show){
+  if(Grouping==show)return;
+  Grouping=show;Hide();page=0;
+  groupBar.Visibility=show?Visibility.Visible:Visibility.Collapsed;
+  actionsRow.Visibility=show?Visibility.Collapsed:Visibility.Visible;
+  apply.Visibility=show?Visibility.Collapsed:Visibility.Visible;
+  Render();scroll.ScrollToTop();
+  if(show)Say(!active?"先连接数据来源，再选择需要联动的点位。":Dirty()?"请先返回总表应用点表，再进行联动。":scenario.SelectedIndex==0?"勾选多个已映射 DO，统一修改模拟值。DI 实时读回。":"当前连接只读，勾选点位可组合观察。工程动作请使用工作站 / Viz 来源。");
+  else Say(Dirty()?"修改待应用。":"已返回当前点表。");
+ }
+ void RefreshGroup(){
+  if(groupBar==null)return;
+  bool demo=scenario.SelectedIndex==0;
+  groupLow.Visibility=groupHigh.Visibility=demo?Visibility.Visible:Visibility.Collapsed;
+  groupLow.IsEnabled=groupHigh.IsEnabled=demo&&online&&!busy&&!Dirty()&&selectedGroup.Count>0;
+  var chosen=items.Where(x=>selectedGroup.Contains(x.id)).ToArray();
+  groupHint.Text="已选 "+chosen.Length+" 个点　·　"+(online?"当前为 1 的点 "+chosen.Count(x=>x.value==true):"读回无效");
+ }
+ async void GroupWrite(int value){
+  if(!Grouping||busy||!online||Dirty()||scenario.SelectedIndex!=0)return;
+  var points=items.Where(x=>selectedGroup.Contains(x.id)&&x.dir=="DO"&&x.point>=0&&!x.reserved).Select(x=>x.point).ToArray();
+  if(points.Length==0)return;
+  await Send("demo_group",new{key=key,rev=rev,ports=points,value=value},"已更新 "+points.Length+" 个模拟输出。");
+ }
+ void SetUpGroup(Grid table){
+  var g=GridOf(-1,0,0,0);
+  groupHint=T("",14,"#335778",true);Put(g,groupHint,0);
+  Put(g,Btn("清空选择",()=>{selectedGroup.Clear();Render();}),1);
+  groupLow=Btn("模拟置 0",()=>GroupWrite(0));groupHigh=Btn("模拟置 1",()=>GroupWrite(1),true);
+  groupLow.Margin=M(8,0,8,0);Put(g,groupLow,2);Put(g,groupHigh,3);
+  groupBar=new Border{Child=g,Padding=M(0,6,0,6),Visibility=Visibility.Collapsed};
+  Put(table,groupBar,0,3);
+ }
+ void RenderTiles(IEnumerable<Item> rows){
+  var grid=GridOf(-1,-1,-1);
+  int i=0;
+  foreach(var item in rows){
+   var r=item;
+   if(i%3==0)grid.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
+   var g=GridOf(-1,0);Rows(g,24,21,22);
+   var label=T(r.name==""?r.addr:r.name,15,"#213958",true);label.ToolTip=r.name+"  "+r.addr;Put(g,label,0);
+   var state=T("",14,"#335778",true);Put(g,state,1);
+   var addr=T(r.dev+"  "+r.addr,12,"#476483");Grid.SetColumnSpan(addr,2);Put(g,addr,0,1);
+   var hits=T("",12,"#536D8C");hits.ToolTip="变化次数";Put(g,hits,1,2);
+   var caption=r.reserved?"系统占用":r.point<0?"未映射":r.dir+" "+r.point;
+   if(Grouping){
+    var cb=new CheckBox{Content=caption,IsChecked=selectedGroup.Contains(r.id),IsEnabled=r.point>=0&&!r.reserved&&(scenario.SelectedIndex!=0||r.dir=="DO"),VerticalAlignment=VerticalAlignment.Center};
+    cb.Click+=(s,e)=>{if(cb.IsChecked==true)selectedGroup.Add(r.id);else selectedGroup.Remove(r.id);RefreshGroup();};
+    Put(g,cb,0,2);
+   }else{
+    Put(g,T(caption,13,"#476483",true),0,2);
+    if(!r.reserved){g.Cursor=Cursors.Hand;g.ToolTip="点击编辑逻辑点号";g.MouseLeftButtonUp+=(s,e)=>{if(online&&!published&&!busy)PickPoint(r);};}
+   }
+   var frame=new Border{Child=g,Padding=M(12,6,12,6),Margin=M(3,3,6,4),CornerRadius=new CornerRadius(11),BorderThickness=new Thickness(1),BorderBrush=B("#6682A3C8")};
+   drawn.Add(new View{item=r,state=state,hits=hits,frame=frame});Put(grid,frame,i%3,i/3);i++;
+  }
+  list.Children.Add(grid);
+ }
+
  internal void RefreshPalette(){
   if(root==null)return;
   RefreshText(root);
@@ -31,7 +111,8 @@ public sealed class IoBoardView {
  internal void UseDirectRobot(int arm,string host,int type,string slotId,string start,string size){
   if(!initialized||busy&&!ready){pendingSelection=()=>UseDirectRobot(arm,host,type,slotId,start,size);return;}
   if(busy||active||Dirty()||!ready)return;
-  scenario.SelectedIndex=2;pb.SelectedIndex=2;rb.SelectedIndex=arm;robot.Text=host;
+  if(scenario.SelectedIndex!=2){scenario.SelectedIndex=2;pb.SelectedIndex=2;}
+  rb.SelectedIndex=arm;robot.Text=host;
   if(arm==2){model.SelectedIndex=type;board.Text=slotId;first.Text=start;amount.Text=size;advancedOpen=true;}
   Source();Say("已带入机器人参数，核对后点击「一键连接」。");
  }
@@ -107,7 +188,10 @@ ComboBox model;TextBox board,first,amount;StackPanel rkLine,plcLine;Grid config;
 #endif
  Put(head,stop,4);
  scenario=Pick(new[]{"模拟演示","StationRobot","设备直连"},0,160);
- Put(head,H(T("数据来源　",13),scenario),3);Put(root,head,0);
+#if !IO_EMBEDDED
+ Put(head,H(T("数据来源　",13),scenario),3);
+#endif
+ Put(root,head,0);
  config=GridOf(-1);Rows(config,31,52,0);
  var top=GridOf(0,0,-1,0);Put(top,T("设备连接",17,"#173652",true),0);status=T("●  未连接",13,"#607790");status.Margin=M(16);Put(top,status,1);advanced=Btn("高级参数  ﹀",ToggleAdvanced);advanced.Height=31;Put(top,advanced,3);Put(config,top,0);
 
@@ -147,6 +231,9 @@ ComboBox model;TextBox board,first,amount;StackPanel rkLine,plcLine;Grid config;
  summary=T("",13,"#365676");summary.Margin=M(8);Put(tools,summary,3);
  prev=Btn("上一页",()=>{page--;Render();scroll.ScrollToTop();});next=Btn("下一页",()=>{page++;Render();scroll.ScrollToTop();});prev.Height=next.Height=33;pages=T("",13);
  Put(tools,H(prev,pages,next),4);tools.Margin=M(0,6,0,6);Put(table,tools,0,3);
+#if IO_EMBEDDED
+ headings=header;actionsRow=tools;SetUpGroup(table);
+#endif
  var foot=GridOf(-1,0);feedback=T("",13,"#365475");feedback.TextWrapping=TextWrapping.Wrap;feedback.Margin=M(0,0,12);Put(foot,feedback,0);
  apply=Btn("应用配置",Apply,true,132);Put(foot,apply,1);Put(table,new Border{BorderBrush=B("#5587A5C4"),BorderThickness=M(0,1),Child=foot},0,5);
  var tableCard=Panel(table);tableCard.Padding=M(18,0,18,2);Put(root,tableCard,0,3);
@@ -232,10 +319,18 @@ void Source(){
  connect.Background=B(active?"#E7F1FD":"#236FC6");connect.Foreground=B(active?"#225C9D":"#FFFFFF");
  apply.IsEnabled=online&&!busy&&!published;apply.ToolTip="保存到独立后台，供本地映射使用，不修改 Viz 工程";test.IsEnabled=items.Count>0&&online;undo.IsEnabled=auto.IsEnabled=online&&!busy;
  list.IsEnabled=online&&!busy&&!published;auto.IsEnabled=undo.IsEnabled=online&&!busy&&!published;empty.Text=direct?"填写设备 IP 后连接，支持单独读取 PLC 或机器人":host?"启动本机 StationRobot 后，点击一键连接":"点击「一键连接」体验信号变化、命名与映射";if(items.Count==0)empty.Visibility=Visibility.Visible;
+#if IO_EMBEDDED
+ if(NavigationChanged!=null)NavigationChanged();
+ RefreshGroup();
+#endif
  }
 bool Dirty(){return items.Any(r=>r.name!=r.original||r.point!=r.prior);}
 bool Confirm(string msg){return MessageBox.Show(w,msg,"MECH-GZC IO",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)==MessageBoxResult.Yes;}
-void Clear(){items.Clear();key="";lastError="";page=filter=0;search.Clear();Render();}
+void Clear(){
+#if IO_EMBEDDED
+ selectedGroup.Clear();
+#endif
+ items.Clear();key="";lastError="";page=filter=0;search.Clear();Render();}
 async void Connect(){
  if(busy)return;if(!ready){await Boot();return;}
  if(Dirty()&&!Confirm("尚有未应用的修改，确定放弃并切换连接吗？"))return;
@@ -265,6 +360,10 @@ void Update(Data d,bool force){
  bool arrived=!online&&d.ready;
  online=d.ready;active=d.active;rpcPort=d.rpc;if(d.hub_port>0)hubPortText=d.hub_port.ToString();published=!String.IsNullOrEmpty(d.hub);rpcBtn.Content=published?"Hub · "+d.hub:"RPC 联调";
  if(!online&&overlay!=null&&!rpcOpen)Hide();
+#if IO_EMBEDDED
+ if(!active&&Grouping&&switched)Group(false);
+ if(d.key!=key||d.rev!=rev)selectedGroup.Clear();
+#endif
  engine.Text="●  后台运行中";
  status.Text=online?"●  "+d.device+"   ·   "+d.age+" ms 前采样":active?"●  连接中…":"●  未连接";
  status.Foreground=Ink(online?"#00795B":"#4E6788");
@@ -280,6 +379,9 @@ void Update(Data d,bool force){
  if(changed&&overlay==null&&!list.IsKeyboardFocusWithin&&!list.IsMouseOver&&page==0&&scroll.VerticalOffset<1)Render();else Paint();
  }else{Paint();}
  if(switched||force)Source();
+#if IO_EMBEDDED
+ if(arrived&&Grouping&&Dirty())Say("自动分配的点号待确认，请先在总表应用配置。");
+#endif
 }
 #if IO_EMBEDDED
 async void Stop(){
@@ -302,18 +404,35 @@ bool Match(Item r){
  &&(r.name+" "+r.dev+" "+r.addr+" "+r.dir+" "+(r.point<0?"":r.point.ToString())).IndexOf(find,StringComparison.OrdinalIgnoreCase)>=0;}
  void Stats(){summary.Text="已映射 "+items.Count(a=>a.point>=0)+"　·　待分配 "+items.Count(a=>!a.reserved&&a.point<0)+(Dirty()?"　·　待保存":"");}
  void Paint(){
+#if IO_EMBEDDED
+ if(Grouping)RefreshGroup();
+#endif
  int rank=items.Count>0?items.Max(a=>a.rank):0;
  foreach(var v in drawn){var r=v.item;
  v.state.Text=!online?"—":r.value==true?"●   1":"○   0";v.state.Foreground=Ink(!online?"#7387A2":r.value==true?"#007A5C":"#59708C");
- v.hits.Text=r.changes.ToString();v.frame.Background=online&&rank>0&&r.rank==rank?B(GzcTheme.Dark?"#70207870":"#584FDCC4"):r.reserved?B(GzcTheme.Dark?"#614E3814":"#51FFE5A0"):Brushes.Transparent;}}
+ v.hits.Text=r.changes.ToString();
+#if IO_EMBEDDED
+ if(cards||Grouping)v.hits.Text="变化 "+r.changes;
+#endif
+v.frame.Background=online&&rank>0&&r.rank==rank?B(GzcTheme.Dark?"#70207870":"#584FDCC4"):r.reserved?B(GzcTheme.Dark?"#614E3814":"#51FFE5A0"):Brushes.Transparent;}}
  void Render(){
  if(loading)return;
  for(int k=0;k<filters.Count;k++){filters[k].Background=B(GzcTheme.Dark?(filter==k?"#246AA6":"#222B435E"):(filter==k?"#D0E6FF":"#50FFFFFF"));filters[k].Foreground=Ink(filter==k?"#135FB8":"#3E5877");filters[k].FontWeight=filter==k?FontWeights.Bold:FontWeights.Normal;}
- var result=items.Where(Match).OrderByDescending(r=>r.rank).ToList();int n=result.Count;
+ var result=items.Where(Match).OrderByDescending(r=>r.rank).ToList();
+#if IO_EMBEDDED
+ if(Grouping)result=items.Where(Match).OrderByDescending(r=>r.dir=="DO"&&!r.reserved&&r.point>=0).ThenBy(r=>r.point).ToList();
+#endif
+ int n=result.Count;
  int total=Math.Max(1,(n+per-1)/per);page=Math.Max(0,Math.Min(total-1,page));
  pages.Text="   "+(page+1)+" / "+total+"   ";prev.IsEnabled=page>0;next.IsEnabled=page<total-1;
  count.Text=n+" 个点";empty.Text=items.Count==0?"等待连接":"没有符合条件的点位";empty.Visibility=n==0?Visibility.Visible:Visibility.Collapsed;
  list.Children.Clear();drawn.Clear();
+#if IO_EMBEDDED
+ bool tiles=Grouping||cards;
+ ((Border)headings.Parent).Visibility=tiles?Visibility.Collapsed:Visibility.Visible;
+ Grid.SetRow(scroll,tiles?1:2);Grid.SetRowSpan(scroll,tiles?2:1);
+ if(tiles){RenderTiles(result.Skip(page*per).Take(per));Stats();Paint();return;}
+#endif
  foreach(var r in result.Skip(page*per).Take(per)){
  var g=Cols();g.Height=49;var a=T("",14,"#476486",true);Put(g,a,0);
  Put(g,T(r.dev,14,"#294968",true),1);if(r.reserved)Put(g,T(r.addr,14,"#685134"),2);

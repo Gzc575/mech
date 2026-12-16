@@ -82,6 +82,7 @@ with tempfile.TemporaryDirectory(dir='.') as tmp:
             try:b.invoke(channel,'setDigitalOut',port=0,value=1);assert False
             except b.grpc.RpcError as err:assert err.code()==b.grpc.StatusCode.PERMISSION_DENIED
         print('PASS station mode RPC denied output')
+        assert not api('demo_group',dict(key=x['key'],rev=x['rev'],ports=[0],value=1))['ok']
         Mock.stale=True;time.sleep(.7)
         assert not api('getDigitalIo')['ok'] and api('snapshot')['rows'][0]['value'] is None
         Mock.stale=False;api('connect',dict(config=dict(mode=0)));time.sleep(.5)
@@ -93,6 +94,16 @@ with tempfile.TemporaryDirectory(dir='.') as tmp:
         api('connect',dict(config=dict(mode=0,di='Custom_DI',do='Test_Out')));time.sleep(.6)
         q=api('snapshot')
         assert q['rows'][0]['addr']=='Custom_DI[0]' and q['rows'][4]['addr']=='Test_Out[0]'
+        q['rows'][4]['point']=4
+        q['rows'][6]['point']=6
+        q=api('save',q)
+        def batch(ports,value):
+            return api('demo_group',dict(key=q['key'],rev=q['rev'],ports=ports,value=value))
+        assert batch([4,6],1)['ok']
+        assert not batch([4,99],0)['ok']
+        assert api('getDigitalIo')['digital_out'][0]==80
+        assert batch([4,6],0)['ok'] and api('getDigitalIo')['digital_out'][0]==0
+        print('PASS mock group write, no partial on invalid point, station denied')
         assert not api('register',dict(port=0,name='gzc_io'))['ok']
         print('PASS custom demo tags, no mock publish')
         api('stop');proc.wait(3)

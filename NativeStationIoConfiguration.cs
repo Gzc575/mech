@@ -9,7 +9,7 @@ using System.Windows.Controls;
 namespace MechMindExportTool {
 public partial class Tool {
     TextBlock stationIoCardStatus,stationIoMappingStatus;
-    Button ioConnectionDetails,ioConnectionSetup;
+    Button ioConnectionDetails;
     string stationIoRepairPath="";
     string ioReadOnlyReason="";
     string stationIoDeviceHint="";
@@ -25,10 +25,6 @@ public partial class Tool {
         ((Panel)I<TextBlock>("ConfigInfo").Parent).Children.Add(stationIoCardStatus);
         stationIoMappingStatus=SLText("");
         ((Panel)stationIoCardStatus.Parent).Children.Add(stationIoMappingStatus);
-        ioConnectionSetup=SLButton("连接配置",OpenIoConfiguration);
-        header.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});
-        Grid.SetColumn(ioConnectionSetup,header.ColumnDefinitions.Count-1);
-        header.Children.Add(ioConnectionSetup);
         ioConnectionDetails=SLButton("连接详情",ShowStationDiagnostics);
         ioConnectionDetails.Margin=new Thickness(0,0,8,0);
         header.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});
@@ -76,8 +72,6 @@ public partial class Tool {
         bool needsConfiguration=StationIoNeedsConfiguration();
         connect.Content=connectionIoPending?"正在连接 IO…":!needsConfiguration?"连接 IO":
             hasRoot?"配置并连接":"选择方案";
-        ioConnectionSetup.Visibility=main&&hasRoot&&!needsConfiguration?Visibility.Visible:Visibility.Collapsed;
-        ioConnectionSetup.IsEnabled=!connectionIoPending&&!stationIoBusy&&!connected;
         string mapping=I<TextBox>("MappingPath").Text;
         var mappingText=!hasRoot?"":mapping.Length==0?"映射 · 待连接或核对":"映射 · "+Path.GetFileName(mapping);
         if(stationIoMappingStatus.Text!=mappingText)stationIoMappingStatus.Text=mappingText;
@@ -86,6 +80,7 @@ public partial class Tool {
         I<Button>("Disconnect").Visibility=connected&&main?Visibility.Visible:Visibility.Collapsed;
         ioConnectionDetails.Visibility=main&&(ioReadOnly||connectionIoError.Length>0||connected&&!ioHealthy)
             ?Visibility.Visible:Visibility.Collapsed;
+        if(!ioSwitching&&ioSourceChoice!=null)RefreshIoSelectorLock();
         // Leave the configured scheme and address visible even when live readback drops.
     }
 

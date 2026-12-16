@@ -31,7 +31,7 @@ public partial class Tool {
  void UpdateIoTabHeight(){
   var tabs=I<TabControl>("Tabs");
   if(ioBoardTab!=null&&tabs.SelectedItem==ioBoardTab){
-   tabs.Height=Math.Max(570,io.ActualHeight-62);return;
+   tabs.Height=Math.Max(535,io.ActualHeight-108);return;
   }
   if(tabs.SelectedItem==ioOverviewTab){
    // Each module owns its height; the outer page scrolls instead of clipping it.
