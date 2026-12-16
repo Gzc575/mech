@@ -68,6 +68,9 @@ public partial class Tool {
   var alarmSnapshot=SLText("");
   executionStatus.TextWrapping=alarmSnapshot.TextWrapping=TextWrapping.Wrap;
   Dictionary<string,object> execution=null;
+  var rlInsert=SLButton("Vision 取点 / 相对点",()=>EditRokaeBlock(owner(),editor,status,
+   ()=>rokae()&&rokaeDraftPath.Length>0&&!pending&&!editor.IsReadOnly));
+  rlInsert.ToolTip="打开 RL 模块后，光标放在空行插入，放在已生成段内修改。";
   Action refresh=()=>{
    if(testSession!=controlSession||!controlConnected){
     testSession=controlSession;
@@ -81,6 +84,8 @@ public partial class Tool {
    foreach(var button in controls)button.IsEnabled=!pending;
    task.IsEnabled=module.IsEnabled=editor.IsEnabled=!pending;
    bool projectOnly=rokae(),localRokae=rokaeDraftPath.Length>0;
+   rlInsert.Visibility=projectOnly?Visibility.Visible:Visibility.Collapsed;
+   rlInsert.IsEnabled=projectOnly&&localRokae&&!pending&&!editor.IsReadOnly;
    if(projectOnly&&(!controlConnected||listedSession!=controlSession))active.Text="";
    if(list!=null){
     list.Content=projectOnly?"刷新工程列表":"刷新程序列表";
@@ -212,7 +217,7 @@ public partial class Tool {
      newDraft=true;
      editor.IsReadOnly=false;
      editor.Text=content;
-     status.Text=loadedModule+" · RL 草稿";
+     status.Text=loadedModule+" · RL 草稿，光标放在函数内空行可插入 Vision 取点或相对点。";
      refresh();
      return;
     }
@@ -240,7 +245,7 @@ public partial class Tool {
     refresh();
    }catch(Exception ex){status.Text=ex.GetBaseException().Message;}
   });
-  target.Children.Add(openSource);panel.Children.Add(target);
+  target.Children.Add(openSource);target.Children.Add(rlInsert);panel.Children.Add(target);
   var executionActions=new WrapPanel();
   Action<string> run=mode=>{
    var pointer=Json.Value(execution,"progpointer") as Dictionary<string,object>;

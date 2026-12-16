@@ -17,6 +17,25 @@ public sealed class IoBoardView {
  Grid embeddedShell;
  bool initialized;
  internal Action NavigationChanged;
+ Data rlSnapshot;
+ DateTime rlReceived;
+ // Reuse the existing backend only. A hidden page must never start a session.
+ internal string RokaeSignals(string host){
+  var d=rlSnapshot;
+  if(!ready||!active||d==null||d.config==null||d.config.mode!=2||d.config.arm!=2)
+   return "珞石 IO 未接入";
+  if(String.IsNullOrEmpty(host)||d.config.robot!=host)return "IO 地址不一致，未关联";
+  if(!embeddedShell.IsVisible&&!busy&&!polling&&!stopping&&
+     (DateTime.UtcNow-rlReceived).TotalMilliseconds>=500)Poll();
+  if(!online||!d.ready||!String.IsNullOrEmpty(d.error)||d.rows==null||d.age<0||d.age+(DateTime.UtcNow-rlReceived).TotalMilliseconds>=3000)
+   return "IO 等待有效采样";
+  var signals=d.rows.Where(r=>r.dev=="机器人"&&!r.reserved&&r.value==true)
+   .OrderByDescending(r=>r.rank).Select(r=>String.IsNullOrWhiteSpace(r.name)?r.addr:r.name+" ("+r.addr+")").ToArray();
+  if(!d.rows.Any(r=>r.dev=="机器人"&&!r.reserved&&r.value.HasValue))return "IO 暂无有效值";
+  if(signals.Length==0&&d.rows.Any(r=>r.dev=="机器人"&&!r.reserved&&!r.value.HasValue))return "IO 部分点位未知";
+  return signals.Length==0?"无已置位信号":"置位 "+String.Join("、",signals.Take(4))+
+   (signals.Length>4?" 等 "+signals.Length+" 点":"");
+ }
  internal bool IsBusy {get{return busy;}}
  internal bool HasSession {get{return active;}}
  internal Config Profile {get{return Current();}}
@@ -349,6 +368,9 @@ async void Poll(){if(busy||polling||stopping)return;int version=seq;polling=true
  catch(Exception e){if(version==seq&&!stopping){online=active=ready=false;timer.Stop();engine.Text="后台离线";status.Text="●  读数无效";Source();Paint();Say("未收到后台响应，请重新启动后台。"+e.GetBaseException().Message,true);}}
  finally{polling=false;}}
 void Update(Data d,bool force){
+#if IO_EMBEDDED
+ rlSnapshot=d;rlReceived=DateTime.UtcNow;
+#endif
  bool switched=active!=d.active||online!=d.ready;
  bool arrived=!online&&d.ready;
  online=d.ready;active=d.active;rpcPort=d.rpc;if(d.hub_port>0)hubPortText=d.hub_port.ToString();published=!String.IsNullOrEmpty(d.hub);rpcBtn.Content=published?"Hub · "+d.hub:"RPC 联调";

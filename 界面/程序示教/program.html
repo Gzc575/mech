@@ -1799,7 +1799,7 @@ const availableProjects=()=>desktopActive()?(desktopProgram.projects||[]).map(it
 function requestDesktop(kind,extra={}){
   sendStage('desktop-request',null,null,{data:{kind,revision:desktopProgram?.revision||'',...(desktopActive()?{text:plainSource()}:{}),...extra}});
 }
-let controllerConnection=null;
+let controllerConnection=null,rokaeController=false,rokaeStatus='';
 function updateDesktopControls(){
   const real=$('real-mode').getAttribute('aria-pressed')==='true';
   const connected=controllerConnection??!!desktopState.connected;
@@ -1814,6 +1814,11 @@ function updateDesktopControls(){
     $(button).disabled=!same||!desktopState[flag]||editingText||moving||!!timer;
   }
   $('robot-arm').textContent=desktopState.armed?'锁定执行':'解锁执行';
+  if(desktopReady&&rokaeController){
+    for(const id of ['desktop-read','desktop-draft','robot-arm','robot-deploy','robot-run','robot-step','robot-stop'])$(id).disabled=true;
+    $('robot-link-state').textContent=rokaeStatus||'珞石 · 请在标准接口连接控制器，使用 RL 程序编辑草稿';
+    return;
+  }
   if(desktopReady)$('robot-link-state').textContent=connected?'控制柜已连接':'控制柜未连接';
 }
 function loadDesktopProgram(source){
@@ -1847,7 +1852,7 @@ function receiveDesktop(data){
     return;
   }
   if(data.kind==='desktop-ready'){desktopReady=true;updateDesktopControls();return;}
-  if(data.kind==='controller-connection'){controllerConnection=data.connected;updateDesktopControls();return;}
+  if(data.kind==='controller-connection'){controllerConnection=data.connected;rokaeController=!!data.rokae;rokaeStatus=data.rlStatus||'';updateDesktopControls();return;}
   if(data.kind==='program-state'){desktopState=data;updateDesktopControls();updateTeach(selected.kind);return;}
   if(data.kind==='program-preflight'){
     if(desktopActive()&&plainSource()===data.text.replace(/^\uFEFF/,'').replace(/\r\n?/g,'\n')){

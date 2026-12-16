@@ -90,7 +90,9 @@ public partial class Tool {
   right.Children.Add(label);right.Children.Add(ioSourceChoice);
   foreach(UIElement child in ioScrollContent.Children)if(Grid.GetRow(child)>=1)Grid.SetRow(child,Grid.GetRow(child)+1);
   ioScrollContent.RowDefinitions.Insert(1,new RowDefinition{Height=GridLength.Auto});
-  Grid.SetRow(bar,1);ioScrollContent.Children.Add(bar);
+  var navigation=new StackPanel();
+  navigation.Children.Add(bar);navigation.Children.Add(RokaeRuntimeLine());
+  Grid.SetRow(navigation,1);ioScrollContent.Children.Add(navigation);
   ioBoardView.NavigationChanged=SyncIoNavigation;
   tabs.SelectionChanged+=(s,e)=>{if(e.OriginalSource==s)SyncIoNavigation();};
   tabs.SelectedItem=ioOverviewTab;SyncIoNavigation();

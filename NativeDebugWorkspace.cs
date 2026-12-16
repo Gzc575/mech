@@ -40,7 +40,7 @@ public partial class Tool {
     {
         RequireApplicationAccess();
         if(debugWorkspace!=null){debugWorkspace.Window.Activate();return debugWorkspace;}
-        var opened=new GzcDebugWorkspace(window,io.Resources,workspaceSources,Path.Combine(settingsFolder,"workspace_panels.json"),StationWrite);
+        var opened=new GzcDebugWorkspace(window,io.Resources,workspaceSources,Path.Combine(settingsFolder,"workspace_panels.json"),StationWrite,RokaeRuntimeLine());
         debugWorkspace=opened;
         opened.Window.Closed+=(sender,args)=>{if(ReferenceEquals(debugWorkspace,opened))debugWorkspace=null;};
         opened.Window.Show();
@@ -138,7 +138,7 @@ internal sealed class GzcDebugWorkspace
     public Window Window { get; private set; }
 
     public GzcDebugWorkspace(Window owner,ResourceDictionary ioResources,IDictionary<string,GzcWorkspaceSource> sources,
-        string path,Action<string,object> write)
+        string path,Action<string,object> write,TextBlock rlLine=null)
     {
         this.sources=sources;
         this.write=write;
@@ -161,6 +161,7 @@ internal sealed class GzcDebugWorkspace
         tools.Children.Add(Button("适应画面",Fit));
         tools.Children.Add(Button("设置",OpenSettings));
         DockPanel.SetDock(tools,Dock.Top);layout.Children.Add(tools);
+        if(rlLine!=null){DockPanel.SetDock(rlLine,Dock.Top);layout.Children.Add(rlLine);}
         var transforms=new TransformGroup();
         transforms.Children.Add(scale);transforms.Children.Add(camera);canvas.RenderTransform=transforms;
         viewport.Children.Add(canvas);viewport.Children.Add(empty);

@@ -52,6 +52,7 @@ public partial class Tool {
   connection.Children.Add(targets);
   standardController=SLText("");
   connection.Children.Add(standardController);
+  standardRlRuntime=RokaeRuntimeLine();connection.Children.Add(standardRlRuntime);
   AddStandardInterfaceCard(body,connection);
 
   var program=new StackPanel();
@@ -432,6 +433,7 @@ public partial class Tool {
  }
 
  void RefreshStandardInterfaceConnection(){
+  string rlMessage=RefreshRokaeRuntime();
   if(standardController==null)return;
   if(controlConnected&&StandardTargetAdapter()!=controlAdapter)
    standardTarget.SelectedItem=FindStandardTarget(controlAdapter);
@@ -457,12 +459,12 @@ public partial class Tool {
   standardConnectionSettings.Visibility=!estun&&(controlConnected||CanConnectStandardSavedRobot(target))?
    Visibility.Visible:Visibility.Collapsed;
   standardConnectionSettings.IsEnabled=!controlBusy;
-  PostStandardTeaching(new{kind="controller-connection",connected=controlConnected});
+  PostStandardTeaching(new{kind="controller-connection",connected=controlConnected,rokae=rokae,rlStatus=rlMessage});
   standardController.Text=(target==standardModelAdapter?standardModelName+" · ":"")+state;
   UpdateStandardProgramWorkspace();
   standardNext.IsEnabled=target.Length>0&&(controlConnected?hasEditor:estun||!controlBusy);
   standardProgramStatus.Text=estun?"使用官方 SDK 加载、单步或运行柜内程序。执行能力由 SDK 和控制器模式决定。":
-   rokae?"珞石 xCore · 在线查看工程，本机编辑 RL 模块。":
+   rokae?"珞石 xCore · 打开 RL 模块，在空行插入 Vision 取点或相对点。":
    !controlConnected?"连接后读取柜内程序和可用的提交功能。":
    controlAdapter=="abb_rws"?"RAPID · 读取、编辑和编译，提交后核对任务正文。":
    controlAdapter=="yaskawa_hses"?"INFORM · 读取、编辑和上传 JBI，加载后核对正文。":
@@ -716,6 +718,7 @@ public partial class Tool {
    if(FindOnlineProgramText("MOVJ Home\nMOVJ Pick","movj",0,4,false)!=10||
     FindOnlineProgramText("MOVJ Home\nMOVJ Pick","movj",10,4,true)!=0)
     throw new InvalidOperationException("程序编辑器查找未通过核验。");
+   ValidateRokaeBlocks();
    string trial=Path.Combine(settingsFolder,"rokae-editor-validation");
    Directory.CreateDirectory(trial);
    var source=Path.Combine(trial,"main.mod");
