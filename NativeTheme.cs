@@ -139,6 +139,7 @@ public partial class Tool {
   bool changed=GzcTheme.Dark!=dark;
   GzcGlass.Configure(pageMaterial=="glass",pressFeedback&&appearanceIntensity>0,glassTarget=="desktop",glassTransparency,glassCanvas);GzcTheme.Apply(dark,pressFeedback);foreach(Window w in Application.Current.Windows){var owner=w;while(owner!=null&&owner!=window)owner=owner.Owner;if(owner!=window)continue;w.UpdateLayout();ThemeTree(w);ThemeCaption(w);}
   ApplyPageAppearance();
+  if(changed&&ioBoardView!=null)ioBoardView.RefreshPalette();
   var backdrop=new LinearGradientBrush();backdrop.StartPoint=new Point(0,0);backdrop.EndPoint=new Point(1,1);backdrop.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString(dark?"#11161C":"#EDF1F6"),0));backdrop.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString(dark?"#1C2530":"#FBFCFE"),.56));backdrop.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString(dark?"#141B23":"#EAF0F6"),1));backdrop.Freeze();E<Grid>("MainLayout").Background=backdrop;if(changed&&window.IsVisible)AnimatePage(E<Grid>("MainLayout"));
   foreach(var channel in doChannels.Concat(diChannels).Concat(homeDo).Concat(homeDi).Concat(ioLinkDiCards).Concat(ioTrialDiCards).Distinct())channel.ThemeChanged();foreach(var card in ioLinkCards)card.ThemeChanged();
   if(vizCanvas!=null)vizCanvas.Background=CanvasGrid();

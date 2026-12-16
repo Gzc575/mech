@@ -34,6 +34,15 @@ public partial class Tool {
         header.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});
         Grid.SetColumn(ioConnectionDetails,header.ColumnDefinitions.Count-1);
         header.Children.Add(ioConnectionDetails);
+        foreach(var button in header.Children.OfType<Button>()){
+            button.Height=WorkspaceActionHeight;
+            button.MinHeight=0;
+            button.VerticalAlignment=VerticalAlignment.Center;
+            button.VerticalContentAlignment=VerticalAlignment.Center;
+            button.Padding=new Thickness(8,4,8,4);
+            button.Margin=new Thickness(0,0,8,0);
+            button.Width=120;
+        }
         var enable=I<Border>("EnableCard");
         Detach(enable);
         enable.Margin=new Thickness(0,8,0,0);
@@ -60,7 +69,7 @@ public partial class Tool {
 
     void RefreshStationIoCard(){
         if(stationIoCardStatus==null)return;
-        var main=I<TabControl>("Tabs").SelectedItem!=directIoTab;
+        var main=I<TabControl>("Tabs").SelectedItem!=directIoTab&&I<TabControl>("Tabs").SelectedItem!=ioBoardTab;
         I<Border>("EnableCard").Visibility=connected&&main?Visibility.Visible:Visibility.Collapsed;
         var connect=I<Button>("Connect");
         bool hasRoot=StationIoRoot.Length>0;

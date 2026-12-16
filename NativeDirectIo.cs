@@ -47,10 +47,9 @@ public partial class Tool {
  int previousDirectDevice;
  bool IsRokaeIo {get{return directDevice.SelectedIndex==2;}}
  void OpenIoMap(){
-  var file=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"IO总表","MechGzcIO12.exe");
-
-  if(!File.Exists(file))throw new InvalidOperationException("请先安装独立 IO 总表 v1.2。");
-  Process.Start(new ProcessStartInfo(file){WorkingDirectory=Path.GetDirectoryName(file),UseShellExecute=false});
+  I<TabControl>("Tabs").SelectedItem=ioBoardTab;
+  if(directDevice.SelectedIndex>0)
+   ioBoardView.UseDirectRobot(IsRokaeIo?2:0,directHost.Text.Trim(),rkModel.SelectedIndex,rkBoard.Text,rkFirst.Text,rkCount.Text);
  }
  void BuildDirectIo(){
   directIoTab=new TabItem{Header="IO 直连",Tag="main",Style=io.TryFindResource(typeof(TabItem)) as Style};
@@ -182,7 +181,7 @@ public partial class Tool {
   ConnectDirectIo(directDevice.SelectedIndex==0&&!File.Exists(directConfig.Text));
  }
  void ConnectDirectIo(bool identityOnly){
-  RequireApplicationAccess();if(directBusy||directConnected)return;if(connected||connectionIoPending)throw new InvalidOperationException("先断开 IO 总表的设备连接，再使用 IO 直连。");
+  RequireApplicationAccess();if(directBusy||directConnected)return;if(BoardHasDevice||connected||connectionIoPending)throw new InvalidOperationException("先断开 IO 总表的设备连接，再使用 IO 直连。");
   if(directDevice.SelectedIndex>0&&String.IsNullOrWhiteSpace(directHost.Text))throw new InvalidOperationException("填写机器人 IP。");
   if(identityOnly&&String.IsNullOrWhiteSpace(directHost.Text))throw new InvalidOperationException("填写 AB PLC IP。");
   int board,first,count;
@@ -257,4 +256,3 @@ public partial class Tool {
  }
 }
 }
-

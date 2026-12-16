@@ -268,7 +268,7 @@ public partial class Tool {
         Click(io,"ReadConfig",ReadIoConfiguration);
         Click(io,"Connect",()=>{
             if(pendingIoConfiguration!=null)throw new InvalidOperationException("请等 IO 配置读取完成后再连接。");
-            if(directConnected||directBusy)throw new InvalidOperationException("先断开 IO 直连页的设备，再连接 IO 总表。");
+            if(BoardHasDevice||directConnected||directBusy)throw new InvalidOperationException("请先断开 IO 总表或 IO 直连。");
             string path=I<TextBox>("ConfigPath").Text;
             if (StationIoNeedsConfiguration()) {
                 OpenIoConfiguration();
@@ -304,7 +304,7 @@ public partial class Tool {
         InitManualPanel();InitIo();LoadSettings();InitExportModes();InitDependencyReview();if(CorrectionFeatureEnabled)InitCorrection();Modes();Click(window,"NavExport",()=>{io.Visibility=Visibility.Collapsed;E<UIElement>("ExportPage").Visibility=Visibility.Visible;E<Button>("NavExport").Background=GzcTheme.Map("Background",(Brush)new BrushConverter().ConvertFromString("#233D5D"));E<Button>("NavIo").Background=GzcTheme.Map("Background",Brushes.Transparent);});Click(window,"NavIo",()=>{io.Visibility=Visibility.Visible;ResumeIoWorkspace();E<UIElement>("ExportPage").Visibility=Visibility.Collapsed;E<Button>("NavIo").Background=GzcTheme.Map("Background",(Brush)new BrushConverter().ConvertFromString("#233D5D"));E<Button>("NavExport").Background=GzcTheme.Map("Background",Brushes.Transparent);});
         bool allowStartupPreferences=(cleanDelivery&&requireAccess)||String.IsNullOrWhiteSpace(isolatedSettingsRoot);
         window.Closed+=(s,e)=>CloseStandardTeaching();
-        InitSceneLocator();InitRobotPose();InitCollisionModel();InitVizLive();InitRobotControl();InitFlexibleWindows();InitThemeSystem();BuildRobotSetupToolbar();InitSetupWorkspace();InitInlinePaneSizes();InitIoViewport();InitIoTimeline();InitUiDiagnostics();InitActionHierarchy();InitMobileControl(allowStartupPreferences);InitSceneVizObjects();InitStationWorkspace();InitConnectionStatus(allowStartupPreferences);InitWorkspacePolish();InitResourceCleanup();InitApplicationAccess(requireAccess);InitIoOverviewSource();ShowSetupWorkspace();
+        InitSceneLocator();InitRobotPose();InitCollisionModel();InitVizLive();InitRobotControl();InitFlexibleWindows();InitThemeSystem();BuildRobotSetupToolbar();InitSetupWorkspace();InitInlinePaneSizes();InitIoViewport();InitIoTimeline();InitUiDiagnostics();InitActionHierarchy();InitMobileControl(allowStartupPreferences);InitSceneVizObjects();InitStationWorkspace();InitConnectionStatus(allowStartupPreferences);InitWorkspacePolish();InitResourceCleanup();InitApplicationAccess(requireAccess);InitIoOverviewSource();ShowSetupWorkspace();InitEmbeddedIo(!allowStartupPreferences);
         foreach(string name in new[]{"AllLogs","HtmlOnly"})E<RadioButton>(name).Checked+=(s,e)=>Modes();E<CheckBox>("IncludeSolution").Checked+=(s,e)=>Modes();E<CheckBox>("IncludeSolution").Unchecked+=(s,e)=>Modes();
         foreach(var pair in new[]{new[]{"BrowseSuite","Suite","选择软件安装目录"},new[]{"BrowseOutput","Output","选择导出位置"},new[]{"BrowseSolution","Solution","选择直接包含 .msoln 的方案目录"}}){var p=pair;Click(window,p[0],()=>{var chosen=PickFolder(p[2],E<TextBox>(p[1]).Text);if(chosen!=null){E<TextBox>(p[1]).Text=p[1]=="Suite"?NormalizeSuite(chosen):chosen;if(p[1]=="Solution"&&CurrentSolutionProfile!="virtual"&&E<CheckBox>("IncludeSolutionData").IsChecked==true)LoadOrdinaryDataCatalog();}});}
         Click(window,"ExportRobotProgram",ShowRobotProgramExport);Click(window,"Start",StartExport);Click(window,"Cancel",()=>{if(cancelFile!=null)File.WriteAllText(cancelFile,"cancel");E<Button>("Cancel").IsEnabled=false;E<TextBlock>("Status").Text="正在停止导出…";});Click(window,"OpenOutput",()=>{if(Directory.Exists(lastFolder))Process.Start(new ProcessStartInfo("explorer.exe",Quote(lastFolder)){UseShellExecute=true});});
@@ -330,4 +330,3 @@ public partial class Tool {
     }
 }
 }
-

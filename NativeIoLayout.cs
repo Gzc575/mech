@@ -30,6 +30,9 @@ public partial class Tool {
  ScrollViewer FindIoScroll(DependencyObject node){for(var n=node;n!=null;){var scroll=n as ScrollViewer;if(scroll!=null)return scroll;n=n is Visual||n is System.Windows.Media.Media3D.Visual3D?VisualTreeHelper.GetParent(n):LogicalTreeHelper.GetParent(n);}return null;}
  void UpdateIoTabHeight(){
   var tabs=I<TabControl>("Tabs");
+  if(ioBoardTab!=null&&tabs.SelectedItem==ioBoardTab){
+   tabs.Height=Math.Max(570,io.ActualHeight-62);return;
+  }
   if(tabs.SelectedItem==ioOverviewTab){
    // Each module owns its height; the outer page scrolls instead of clipping it.
    tabs.Height=double.NaN;

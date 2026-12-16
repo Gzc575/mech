@@ -1,6 +1,6 @@
 # MECH-GZC 开发交接 · 2026-12-16
 
-**当前状态**　桌面目标版 v3.81.0.79，分支 `codex/station-select-connect`。保留 v3.81.0.78 问题画布。新增 IO 直连的珞石只读采集和独立点位映射入口。
+**当前状态**　桌面目标版 v3.81.0.80，分支 `codex/station-select-connect`。保留 v3.81.0.78 问题画布。IO 总表已内嵌，工程 IO 保留原方案与 Viz 功能。
 
 ## 接手先看
 
@@ -23,7 +23,13 @@
 - 编译入口为 `build.ps1` 和 `StlFaces/build.ps1`。桌面程序可用 `--validate` 检查初始化。真实窗口、安装后复验和实机结果分开记录。未获明确授权不得运行设备或改现场工程。空白包检查见 [README](README.md)。
 - Viz 热重载、碰撞定位、异常跳转等仅为候选建议。下一步先核对用户指定页面和验收目标。
 
-## 2026-12-16 珞石直连与 IO 总表
+## v3.81.0.80 内嵌 IO 总表
+
+- 左侧 IO 总表默认选中新总表。原方案入口改为工程 IO。IO 直连的点位映射只切换标签页，空闲时会带入机器人参数。映射保存到 v1.2 同一后台，不自动改工作站工程。
+- NativeEmbeddedIo.cs 和 IoBoard/ui.cs 共用原生控件。主程序构建定义 IO_EMBEDDED。全新检出先运行 python IoBoard/prepare.py，再运行根目录 build.ps1。主程序只需要后台运行时，发布清单排除独立前端。
+- WPF 隔离窗口已验证深浅色、模拟连接、应用、联调面板和跨页返回。工程 IO 三按钮在 125% 下高度均为 38.4 DIP，中心线同高。实际硬件和混合屏未测。
+
+## v3.81.0.79 珞石直连与 IO 总表（历史）
 
 - 主程序入口为 IO 总表 → IO 直连 → 机器人 · 珞石。直接采集仅支持只读，设备地址与映射窗口分别管理。点位映射启动独立 IO 总表 v1.2，修改后通过独立后台 RPC 读回，不自动同步到主程序、PLC、机器人或 Viz。
 - 直连实现见 NativeDirectIo.cs、程序/direct_io.py、程序/rokae_direct.py。使用定位运行环境中的 CPython 3.12 x64 启动程序/rokae/read_io.py。SDK 来自 https://github.com/RokaeRobot/xCoreSDK-Python/releases/tag/v0.7.1 的 Windows 压缩包，原始 SHA256 为 ab6050740aeafd50925825ef4836ce3d9f01a5cb1e6ff5a509e56f560e582de5。许可见程序/rokae/RokaeLicense.txt。

@@ -111,12 +111,11 @@ def package(root, output, runtime_archive=None):
             if runtime_archive is not None:
                 write_bundled_runtimes(archive, runtime_archive)
             board = root / "IO总表"
-            if (board / "MechGzcIO12.exe").is_file():
-                for name in ("MechGzcIO12.exe", "使用说明.txt"):
-                    write_runtime(archive, root, "IO总表/" + name)
-                manifest = root / "IoBoard/runtime-files.txt"
-                for name in manifest.read_text(encoding="utf-8").splitlines():
-                    write_runtime(archive, root, "IO总表/" + name)
+            if not (board / "runtime/pythonw.exe").is_file():
+                raise FileNotFoundError("缺少 IO 总表后台，请先运行 IoBoard/prepare.py 和 build.ps1。")
+            manifest = root / "IoBoard/runtime-files.txt"
+            for name in manifest.read_text(encoding="utf-8").splitlines():
+                write_runtime(archive, root, "IO总表/" + name)
             archive.writestr(PROFILE_MARKER, uuid.uuid4().hex + "\n")
         with ZipFile(pending) as archive:
             bad = archive.testzip()
