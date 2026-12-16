@@ -85,27 +85,13 @@ with tempfile.TemporaryDirectory(dir='.') as tmp:
         assert not api('demo_group',dict(key=x['key'],rev=x['rev'],ports=[0],value=1))['ok']
         Mock.stale=True;time.sleep(.7)
         assert not api('getDigitalIo')['ok'] and api('snapshot')['rows'][0]['value'] is None
-        Mock.stale=False;api('connect',dict(config=dict(mode=0)));time.sleep(.5)
-        assert api('snapshot')['rows'][0]['name']!='test'
-        api('disconnect');api('connect',dict(config=cfg));time.sleep(.5)
+        Mock.stale=False
+        assert not api('connect',dict(config=dict(mode=0)))['ok']
+        assert not api('snapshot')['active']
+        api('connect',dict(config=cfg));time.sleep(.55)
         assert api('snapshot')['rows'][0]['name']=='test'
-        print('PASS stale rejection, station separation and restore')
-        api('disconnect')
-        api('connect',dict(config=dict(mode=0,di='Custom_DI',do='Test_Out')));time.sleep(.6)
-        q=api('snapshot')
-        assert q['rows'][0]['addr']=='Custom_DI[0]' and q['rows'][4]['addr']=='Test_Out[0]'
-        q['rows'][4]['point']=4
-        q['rows'][6]['point']=6
-        q=api('save',q)
-        def batch(ports,value):
-            return api('demo_group',dict(key=q['key'],rev=q['rev'],ports=ports,value=value))
-        assert batch([4,6],1)['ok']
-        assert not batch([4,99],0)['ok']
-        assert api('getDigitalIo')['digital_out'][0]==80
-        assert batch([4,6],0)['ok'] and api('getDigitalIo')['digital_out'][0]==0
-        print('PASS mock group write, no partial on invalid point, station denied')
-        assert not api('register',dict(port=0,name='gzc_io'))['ok']
-        print('PASS custom demo tags, no mock publish')
+        assert api('getPlcStatus')['read_only'] and not api('getPlcStatus')['simulated']
+        print('PASS stale rejection, disabled legacy mode and persisted station mapping')
         api('stop');proc.wait(3)
     finally:
         if proc.poll() is None:proc.terminate();proc.wait()

@@ -123,7 +123,6 @@ def s7(c,stack):
         return [('PLC',k,dbnames(d,start,n),bits(plc.db_read(d,start,(n+7)//8),n)) for k,d in zip(('DI','DO'),db)]
     return sample
 bridge=None
-demo_out={}
 def rokae_conf(c):
     return (number(c.get('model',0),0,5),number(c.get('board',0),0,65535),number(c.get('first',0),0,65535),number(c.get('amount',4),1,128))
 def rokae(c,stack):
@@ -161,25 +160,7 @@ def rokae(c,stack):
     return scan
 
 
-def demo(c):
-    rk=c.get('arm')==2
-    if rk:_,board,first,_=rokae_conf(c)
-
-    tags={kind:c.get(kind.lower(),'Mmind_'+kind) for kind in ('DI','DO')}
-    require(len(set(t.lower() for t in tags.values()))==2 and all(re.fullmatch('[a-zA-Z_][a-zA-Z_0-9]{0,79}',t) for t in tags.values()),'模拟输入和输出各需一个不同的数组标签')
-
-    val=[True,False,True,False,True,False,False,False]*2
-    i=0
-    while True:
-        if i and i%6==0:
-            index=[2,3,0,8,9,10,11][(i//6-1)%7]
-            val[index]=not val[index]
-        with lock:
-            for index,v in demo_out.items():val[index]=v
-        i+=1
-        yield ('珞石模拟工作站' if rk else '模拟工作站'),[(dev,k,[(f'{tags[k]}[{j}]' if not idx else f'B{board} · {k}{first+j}' if rk else ('IN' if k=='DI' else 'OT')+str(j+1)) for j in range(4)],val[idx*8+q*4:idx*8+q*4+4]) for idx,dev in enumerate(('PLC','机器人')) for q,k in enumerate(('DI','DO'))],{}
 def source(c):
-    if c['mode']==0:yield from demo(c);return
     if c['mode']==1:yield from stations(c);return
     require(c['mode']==2,'无效的来源')
     with ExitStack() as stack:
@@ -196,16 +177,17 @@ def source(c):
 lock=threading.RLock()
 token=secrets.token_urlsafe(32)
 generation=0
-current=read(home/'last.json',dict(mode=0,brand=0,arm=1,plc='',robot='',port='8088',slot='0',rack='0',di='Mmind_DI',do='Mmind_DO',start='0',length='256'))
+defaults=dict(mode=1,brand=0,arm=1,plc='',robot='',port='8088',slot='0',rack='0',di='Mmind_DI',do='Mmind_DO',start='0',length='256')
+current=read(home/'last.json',defaults)
+if current.get('mode') not in (1,2):current=defaults.copy()
 state=dict(active=False,ready=False,rows=[],key='',error='',device='',rev=0)
 last=0
 def dataset(c,identity,parts,config):
-    route=({'mode':0} if c['mode']==0 else {'mode':1,'port':c['port']} if c['mode']==1 else {k:v for k,v in c.items() if k!='port'})
+    route=({'mode':1,'port':c['port']} if c['mode']==1 else {k:v for k,v in c.items() if k!='port'})
     k=hashlib.sha256(json.dumps([route,identity,[p[:3] for p in parts],config.get('io_heartbeat'),config.get('cycle_handshake')],sort_keys=True,ensure_ascii=False).encode()).hexdigest()[:24]
     return k
 def load_rows(c,key,parts,config):
     saved=read(home/(key+'.json'),{})
-    demo_names=['工件到位','IO 心跳','工位空闲','视觉请求','视觉就绪','IO 心跳','抓取完成','请求换盘','夹爪已闭合','真空检测','允许抓取','','夹爪打开','回原位完成','','循环完成']
     rows=[]
     starts={}
     for dev,kind,addresses,arr in parts:
@@ -218,9 +200,8 @@ def load_rows(c,key,parts,config):
             if dev=='PLC':
                 if hb.get('enabled') and i==hb.get(kind.lower()+'_point'):sysname='IO 心跳'
                 if cycle.get('enabled') and i in cycle.get(kind.lower(),{}).values():sysname='循环握手'
-                if c['mode']==0 and i==1:sysname='IO 心跳'
             ident=dev+'|'+kind+'|'+addr
-            name,point=saved.get(ident,[demo_names[len(rows)] if c['mode']==0 else '',-1])
+            name,point=saved.get(ident,['',-1])
             rows.append(dict(id=ident,dev=dev,dir=kind,addr=addr,bit=i+base,name=sysname or name,point=-1 if sysname else point,reserved=bool(sysname),value=arr[i],changes=0,rank=0))
     return rows
 def capture(c,g):
@@ -248,8 +229,6 @@ def capture(c,g):
                     else:
                         values=[v for _,_,_,vs in parts for v in vs]
                         require(len(values)==len(state['rows']),'点数变化')
-                        if c['mode']==0:
-                            for index,v in demo_out.items():values[index]=v
                         rank=max((q['rank'] for q in state['rows']),default=0)+1
                         for row,v in zip(state['rows'],values):
                             if v!=row['value']:
@@ -273,7 +252,8 @@ def command(action,arg):
     if action=='connect':
         require(not bridge or not bridge.name,'请先注销 Hub 服务再切换工作站')
         require(not state['active'],'已有连接，请先断开')
-        demo_out.clear()
+        mode=arg['config'].get('mode')
+        require(type(mode) is int and mode in (1,2),'请选择 StationRobot 或设备直连')
         close()
         current=arg['config']
         save(home/'last.json',current)
@@ -299,36 +279,15 @@ def command(action,arg):
         save(path,vals)
         for r in state['rows']:r['name'],r['point']=vals[r['id']]
         state['rev']+=1
-    elif action=='demo_group':
-        require(current['mode']==0 and state['ready'] and time.monotonic()-last<3,'仅支持有效模拟会话')
-        require(arg.get('key')==state['key'] and arg.get('rev')==state['rev'],'映射已变化，请重新选择')
-        ports=arg.get('ports')
-        value=arg.get('value')
-        require(type(value) is int and value in (0,1) and isinstance(ports,list) and ports and
-                all(type(p) is int and p>=0 for p in ports),'模拟值或点号无效')
-        valid={r['point'] for r in state['rows'] if r['dir']=='DO' and not r['reserved']}
-        require(len(set(ports))==len(ports) and set(ports)<=valid,'模拟点位未映射或重复')
-        for point in ports:
-            command('setDigitalOut',dict(port=point,value=value))
     elif action not in ('snapshot','ping','getDigitalIo','getDigitalIn','getDigitalOut','getPlcStatus','status','setDigitalOut'):raise ValueError("未知操作")
     if action=='ping':return dict(ok=True)
     if state['ready'] and time.monotonic()-last>3:
         close();state['error']='数据超过 3 秒未刷新，已断开'
     sizes={k:max([sum(1 for r in state['rows'] if r['dir']==k)]+[r['point']+1 for r in state['rows'] if r['dir']==k]) for k in ('DI','DO')}
     if action in ('getPlcStatus','status'):
-        return dict(ok=True,connected=state['ready'],cache_ok=state['ready'],active=state['active'],error=state['error'],device=state['device'],mode=current['mode'],cache_age_ms=int((time.monotonic()-last)*1000) if state['ready'] else None,di_length=sizes['DI'],do_length=sizes['DO'],simulated=current['mode']==0,read_only=current['mode']!=0,service_name=bridge.name if bridge else '',revision=state['rev'])
+        return dict(ok=True,connected=state['ready'],cache_ok=state['ready'],active=state['active'],error=state['error'],device=state['device'],mode=current['mode'],cache_age_ms=int((time.monotonic()-last)*1000) if state['ready'] else None,di_length=sizes['DI'],do_length=sizes['DO'],simulated=False,read_only=True,service_name=bridge.name if bridge else '',revision=state['rev'])
     if action=='setDigitalOut':
-        if current['mode']!=0:raise PermissionError('实机只读，不执行写入')
-        require(state['ready'],'尚无有效读数')
-        p,v=arg.get('port'),arg.get('value')
-        require(type(p) is int and p>=0 and type(v) in (int,bool) and v in (0,1),'请传入非负整数 port 和 0/1 value')
-        for idx,r in enumerate(state['rows']):
-            if r['dir']=='DO' and r['point']==p and not r['reserved']:
-                demo_out[idx]=bool(v)
-                if r['value']!=bool(v):
-                    r.update(value=bool(v),changes=r['changes']+1,rank=max(i['rank'] for i in state['rows'])+1)
-                return dict(ok=True,port=p,value=int(v),simulated=True)
-        raise ValueError('DO 未映射或系统占用')
+        raise PermissionError('只读接口，不执行输出写入')
     if action in ('getDigitalIo','getDigitalIn','getDigitalOut'):
         require(state['ready'],'没有有效采样')
         require(any(r['point']>=0 for r in state['rows']),'请先应用点表')
@@ -356,7 +315,6 @@ def http_call(action,arg):
     with admin:
         if action=='register':
             with lock:
-                require(current['mode']!=0,'模拟数据禁止注册到实际 Hub')
                 require(state['ready'] and time.monotonic()-last<3 and state['key']==arg['key'] and state['rev']==arg['rev'],'采样或点表已过期')
                 require(any(r['point']>=0 for r in state['rows']),'请先应用点表')
             bridge.register(arg['port'],arg['name'])

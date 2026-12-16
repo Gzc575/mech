@@ -9,7 +9,7 @@ using System.Windows.Controls;
 namespace MechMindExportTool {
 public partial class Tool {
     TextBlock stationIoCardStatus,stationIoMappingStatus;
-    Button ioConnectionDetails;
+    Button ioConnectionDetails,ioConfigButton;
     string stationIoRepairPath="";
     string ioReadOnlyReason="";
     string stationIoDeviceHint="";
@@ -70,6 +70,7 @@ public partial class Tool {
         var connect=I<Button>("Connect");
         bool hasRoot=StationIoRoot.Length>0;
         bool needsConfiguration=StationIoNeedsConfiguration();
+        if(ioConfigButton!=null)ioConfigButton.Visibility=main&&hasRoot&&!needsConfiguration?Visibility.Visible:Visibility.Collapsed;
         connect.Content=connectionIoPending?"正在连接 IO…":!needsConfiguration?"连接 IO":
             hasRoot?"配置并连接":"选择方案";
         string mapping=I<TextBox>("MappingPath").Text;
@@ -88,6 +89,10 @@ public partial class Tool {
         var config=I<TextBox>("ConfigPath");
         var mapping=I<TextBox>("MappingPath");
         string root=StationIoRoot;
+        if(!switching){
+            config.Text="";
+            mapping.Text="";
+        }
         if(switching){
             stationIoDeviceHint="";
             config.Text="";
@@ -96,7 +101,10 @@ public partial class Tool {
             I<TextBlock>("ConfigInfo").Text="";
             ReadSignalMapping(new Dictionary<string,object>());
         }
-        stationIoCardStatus.Text="请先选择工作站方案";
+        var title=I<TextBlock>("ConfigInfo");
+        title.Text=root.Length==0?"未选择方案":"当前方案 · "+Path.GetFileName(root.TrimEnd(Path.DirectorySeparatorChar,Path.AltDirectorySeparatorChar));
+        title.ToolTip=root;
+        stationIoCardStatus.Text=root.Length==0?"选择方案后自动读取 IO 配置和点位映射。":"";
         stationIoRepairPath="";
         stationIoMappingStatus.ToolTip=null;
         if(root.Length==0)return;

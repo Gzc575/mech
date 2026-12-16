@@ -270,6 +270,7 @@ public partial class Tool {
             if(pendingIoConfiguration!=null)throw new InvalidOperationException("请等 IO 配置读取完成后再连接。");
             if(BoardHasDevice||directConnected||directBusy)throw new InvalidOperationException("请先断开 IO 总表或 IO 直连。");
             string path=I<TextBox>("ConfigPath").Text;
+            if (StationIoRoot.Length==0) {ShowSetupWorkspace();return;}
             if (StationIoNeedsConfiguration()) {
                 OpenIoConfiguration();
                 return;

@@ -254,7 +254,7 @@ public partial class Tool {
         ioOverviewGrid.GridLinesVisibility=DataGridGridLinesVisibility.Horizontal;
         var gridHost=new Grid();
         gridHost.Children.Add(ioOverviewGrid);
-        var empty=Label("读取 Viz 后显示点位");
+        var empty=Label("连接方案 IO 或同步 Viz 后显示点位");
         empty.HorizontalAlignment=HorizontalAlignment.Center;
         empty.VerticalAlignment=VerticalAlignment.Center;
         empty.IsHitTestVisible=false;
@@ -340,7 +340,7 @@ public partial class Tool {
             var saved = Json.Read(File.ReadAllText(IoOverviewFile));
             foreach (var row in Json.Rows(Json.Value(saved,"bindings")))
                 ioOverviewProjects[Json.Str(row,"root")]=Json.Str(row,"project");
-            ioOverviewRoot=Json.Str(saved,"last_root");
+            // The active solution owns its IO route. Saved bindings only apply within it.
         } catch (IOException) { } catch (ArgumentException) { }
         try { ioOverviewDrafts.AddRange(Json.Rows(Json.Value(Json.Read(File.ReadAllText(IoOverviewDraftFile)),"drafts"))); }
         catch (IOException) { } catch (ArgumentException) { }
@@ -363,7 +363,6 @@ public partial class Tool {
         string selected;
         try { selected=IoFullPath(E<TextBox>("Solution").Text); }
         catch (ArgumentException) { return; }
-        if (selected.Length==0 && window.IsLoaded) selected=ioOverviewRoot;
         bool changed=!IoSamePath(selected,ioOverviewRoot);
         if (changed) {
             ioOverviewPreviousTrial=ioTrialCapture;
@@ -375,7 +374,7 @@ public partial class Tool {
             ioOverviewSource.ToolTip=null;
             RebuildIoOverview();
             RefreshIoLinks();
-            ShowIoOverview();
+            if(!BoardHasDevice&&!directBusy&&!directConnected)ShowIoOverview();
         }
         if (ioOverviewBusy || ioOverviewSnapshot!=null || selected.Length==0 || !window.IsLoaded) return;
         await LoadIoOverview(selected,false);
@@ -450,7 +449,7 @@ public partial class Tool {
                 (choose || String.IsNullOrEmpty(boundPath))) path=projects[0];
             if (path==null && choose && projects.Count>0) path=ChooseIoOverviewFile(projects);
             if (path==null) {
-                ioOverviewSource.Text=projects.Count==0?"当前方案未找到 Viz 工程。":
+                ioOverviewSource.Text=projects.Count==0?"当前方案未登记 Viz 工程。":
                     !choose && !String.IsNullOrEmpty(boundPath)?"原绑定的 Viz 工程已不在方案中，请重新选择。":
                     choose?"未更改 Viz 工程绑定。":"当前方案有多个 Viz 工程。请选择要绑定的工程。";
                 return;

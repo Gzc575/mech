@@ -32,7 +32,7 @@ public partial class Tool {
    if(includeJson&&File.Exists(stem+".json")){result.Add(stem+".json");continue;}
    throw new Exception("工程中缺少 Viz 工作流文件："+name);
   }
-  if(result.Count==0)throw new Exception("此方案没有登记 Viz 工程。");return result.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+  if(result.Count==0&&!includeJson)throw new Exception("此方案没有登记 Viz 工程。");return result.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
  }
  async void ImportVizFromSolution(string action){
   string folder=PickFolder("选择包含 .msoln 的方案目录",lastVizSolution??E<TextBox>("Solution").Text);if(folder==null)return;var status=I<TextBlock>("VizDoStatus");status.Text="正在读取方案登记的 Viz 工程…";

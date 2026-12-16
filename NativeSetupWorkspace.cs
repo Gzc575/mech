@@ -177,7 +177,7 @@ public partial class Tool {
         int configColumn=Grid.GetColumn(read);
         Detach(read);
         if (operationBar!=null) {
-            var go=SLButton("IO 配置",OpenIoConfiguration);go.Width=120;go.Height=WorkspaceActionHeight;go.Margin=new Thickness(0,0,8,0);
+            var go=ioConfigButton=SLButton("IO 配置",OpenIoConfiguration);go.Width=120;go.Height=WorkspaceActionHeight;go.Margin=new Thickness(0,0,8,0);
             Grid.SetColumn(go,configColumn);
             operationBar.Children.Add(go);
         }

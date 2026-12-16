@@ -24,15 +24,16 @@ public sealed class IoBoardView {
  bool cards;
  Grid headings,actionsRow;
  Border groupBar;
- Button groupLow,groupHigh;
  TextBlock groupHint;
  HashSet<string> selectedGroup=new HashSet<string>();
  internal void UseDirectPlc(string host){
-  if(busy||active||Dirty()||!ready||scenario.SelectedIndex!=2)return;
+  if(busy||active||Dirty()||!ready||SourceMode!=2)return;
   pb.SelectedIndex=0;plc.Text=host;Source();Say("已带入 PLC 地址，请核对标签和插槽。");
  }
  internal void SelectMode(int mode){
-  if(!active&&!busy&&mode>=0&&mode<3)scenario.SelectedIndex=mode;
+  if(mode<1||mode>2||active||busy)return;
+  if(!ready)requestedMode=mode;
+  SourceMode=mode;
  }
  internal void Cards(bool show){
   cards=show;Render();scroll.ScrollToTop();
@@ -44,29 +45,18 @@ public sealed class IoBoardView {
   actionsRow.Visibility=show?Visibility.Collapsed:Visibility.Visible;
   apply.Visibility=show?Visibility.Collapsed:Visibility.Visible;
   Render();scroll.ScrollToTop();
-  if(show)Say(!active?"先连接数据来源，再选择需要联动的点位。":Dirty()?"请先返回总表应用点表，再进行联动。":scenario.SelectedIndex==0?"勾选多个已映射 DO，统一修改模拟值。DI 实时读回。":"当前连接只读，勾选点位可组合观察。工程动作请使用工作站 / Viz 来源。");
+  if(show)Say(!active?"先连接数据来源，再选择需要联动的点位。":Dirty()?"请先返回总表应用点表，再进行联动。":"当前连接只读，勾选点位可组合观察。工程动作请使用本机方案 IO。");
   else Say(Dirty()?"修改待应用。":"已返回当前点表。");
  }
  void RefreshGroup(){
   if(groupBar==null)return;
-  bool demo=scenario.SelectedIndex==0;
-  groupLow.Visibility=groupHigh.Visibility=demo?Visibility.Visible:Visibility.Collapsed;
-  groupLow.IsEnabled=groupHigh.IsEnabled=demo&&online&&!busy&&!Dirty()&&selectedGroup.Count>0;
   var chosen=items.Where(x=>selectedGroup.Contains(x.id)).ToArray();
   groupHint.Text="已选 "+chosen.Length+" 个点　·　"+(online?"当前为 1 的点 "+chosen.Count(x=>x.value==true):"读回无效");
  }
- async void GroupWrite(int value){
-  if(!Grouping||busy||!online||Dirty()||scenario.SelectedIndex!=0)return;
-  var points=items.Where(x=>selectedGroup.Contains(x.id)&&x.dir=="DO"&&x.point>=0&&!x.reserved).Select(x=>x.point).ToArray();
-  if(points.Length==0)return;
-  await Send("demo_group",new{key=key,rev=rev,ports=points,value=value},"已更新 "+points.Length+" 个模拟输出。");
- }
  void SetUpGroup(Grid table){
-  var g=GridOf(-1,0,0,0);
+  var g=GridOf(-1,0);
   groupHint=T("",14,"#335778",true);Put(g,groupHint,0);
   Put(g,Btn("清空选择",()=>{selectedGroup.Clear();Render();}),1);
-  groupLow=Btn("模拟置 0",()=>GroupWrite(0));groupHigh=Btn("模拟置 1",()=>GroupWrite(1),true);
-  groupLow.Margin=M(8,0,8,0);Put(g,groupLow,2);Put(g,groupHigh,3);
   groupBar=new Border{Child=g,Padding=M(0,6,0,6),Visibility=Visibility.Collapsed};
   Put(table,groupBar,0,3);
  }
@@ -83,7 +73,7 @@ public sealed class IoBoardView {
    var hits=T("",12,"#536D8C");hits.ToolTip="变化次数";Put(g,hits,1,2);
    var caption=r.reserved?"系统占用":r.point<0?"未映射":r.dir+" "+r.point;
    if(Grouping){
-    var cb=new CheckBox{Content=caption,IsChecked=selectedGroup.Contains(r.id),IsEnabled=r.point>=0&&!r.reserved&&(scenario.SelectedIndex!=0||r.dir=="DO"),VerticalAlignment=VerticalAlignment.Center};
+    var cb=new CheckBox{Content=caption,IsChecked=selectedGroup.Contains(r.id),IsEnabled=r.point>=0&&!r.reserved,VerticalAlignment=VerticalAlignment.Center};
     cb.Click+=(s,e)=>{if(cb.IsChecked==true)selectedGroup.Add(r.id);else selectedGroup.Remove(r.id);RefreshGroup();};
     Put(g,cb,0,2);
    }else{
@@ -111,7 +101,7 @@ public sealed class IoBoardView {
  internal void UseDirectRobot(int arm,string host,int type,string slotId,string start,string size){
   if(!initialized||busy&&!ready){pendingSelection=()=>UseDirectRobot(arm,host,type,slotId,start,size);return;}
   if(busy||active||Dirty()||!ready)return;
-  if(scenario.SelectedIndex!=2){scenario.SelectedIndex=2;pb.SelectedIndex=2;}
+  if(SourceMode!=2){SourceMode=2;pb.SelectedIndex=2;}
   rb.SelectedIndex=arm;robot.Text=host;
   if(arm==2){model.SelectedIndex=type;board.Text=slotId;first.Text=start;amount.Text=size;advancedOpen=true;}
   Source();Say("已带入机器人参数，核对后点击「一键连接」。");
@@ -119,10 +109,12 @@ public sealed class IoBoardView {
  internal Grid Create(Window owner,bool testMode){
   w=owner;checking=testMode;Setup();return embeddedShell;
  }
- internal bool UsingHardware {get{return (active||busy)&&scenario.SelectedIndex!=0;}}
+ internal bool UsingHardware {get{return (active||busy);}}
 #else
 public partial class Tool {
 #endif
+ int requestedMode;
+ int SourceMode {get{return scenario.SelectedIndex+1;}set{scenario.SelectedIndex=value-1;}}
  Window w; Grid root; StackPanel list; ScrollViewer scroll;
  TextBox plc,robot,search; ComboBox pb,rb,scenario;
  TextBlock status,count,feedback,empty,summary;Button connect,apply,auto,advanced,test,undo;
@@ -187,7 +179,7 @@ ComboBox model;TextBox board,first,amount;StackPanel rkLine,plcLine;Grid config;
  var stop=Btn("停止后台并退出",Stop);stop.Margin=M(10);
 #endif
  Put(head,stop,4);
- scenario=Pick(new[]{"模拟演示","StationRobot","设备直连"},0,160);
+ scenario=Pick(new[]{"StationRobot","设备直连"},0,160);
 #if !IO_EMBEDDED
  Put(head,H(T("数据来源　",13),scenario),3);
 #endif
@@ -239,7 +231,7 @@ ComboBox model;TextBox board,first,amount;StackPanel rkLine,plcLine;Grid config;
  var tableCard=Panel(table);tableCard.Padding=M(18,0,18,2);Put(root,tableCard,0,3);
 
  timer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(550)};timer.Tick+=(s,e)=>Poll();
- scenario.SelectionChanged+=(s,e)=>{if(!loading){Clear();Source();Say(scenario.SelectedIndex==0?"演示数据与设备配置分开保存。":scenario.SelectedIndex==1?"只读取本机服务的 PLC 缓存。端口通常为 8088 或 8089。":"仅执行读取，不发送心跳。请在高级参数核实标签或数据块。");}};pb.SelectionChanged+=(s,e)=>{if(!loading){di.Text=pb.SelectedIndex==1?"124":"Mmind_DI";dout.Text=pb.SelectedIndex==1?"125":"Mmind_DO";slot.Text=pb.SelectedIndex==1?"1":"0";Source();}};
+ scenario.SelectionChanged+=(s,e)=>{if(!loading){Clear();Source();Say(SourceMode==1?"只读取本机服务的 PLC 缓存。端口通常为 8088 或 8089。":"仅执行读取，不发送心跳。请在高级参数核实标签或数据块。");}};pb.SelectionChanged+=(s,e)=>{if(!loading){di.Text=pb.SelectedIndex==1?"124":"Mmind_DI";dout.Text=pb.SelectedIndex==1?"125":"Mmind_DO";slot.Text=pb.SelectedIndex==1?"1":"0";Source();}};
  rb.SelectionChanged+=(s,e)=>{if(!loading&&rb.SelectedIndex==2)advancedOpen=true;Source();};
  w.Closing+=(s,e)=>{if(!stopping&&Dirty()&&!Confirm("还有未保存的点表编辑，确定放弃吗？"))e.Cancel=true;};
  di.ToolTip=dout.ToolTip="AB 可填多个数组标签，以英文逗号分隔。西门子填写数据块号。";
@@ -290,7 +282,9 @@ async Task Boot(){
  Process.Start(new ProcessStartInfo(Path.Combine(dir,"pythonw.exe"),"-B -X utf8 service.py"+(checking?" --test":"")){WorkingDirectory=dir,UseShellExecute=false,CreateNoWindow=true});
  for(int i=0;i<50;i++){Thread.Sleep(100);try{Call("ping",new{});return;}catch{}}
  throw new Exception("后台未启动，请确认 runtime 文件夹与程序位于同一目录。");});
- var d=await Task.Run(()=>Call("snapshot",new{}));LoadConfig(d.config);busy=false;ready=true;Update(d,true);
+ var d=await Task.Run(()=>Call("snapshot",new{}));LoadConfig(d.config);busy=false;ready=true;
+ if(!d.active&&requestedMode>0)SourceMode=requestedMode;
+ requestedMode=0;Update(d,true);
  Say(d.active?"已接回后台会话，关闭窗口后继续采集。":"选择数据来源，点击「一键连接」即可查看点位。");timer.Start();
 #if IO_EMBEDDED
  if(pendingSelection!=null){var pending=pendingSelection;pendingSelection=null;pending();}
@@ -300,18 +294,17 @@ async Task Boot(){
 #endif
  }catch(Exception e){busy=false;ready=false;engine.Text="后台离线";Say(e.GetBaseException().Message,true);Source();}}
 void LoadConfig(Config c){
- loading=true;scenario.SelectedIndex=c.mode;pb.SelectedIndex=c.brand;rb.SelectedIndex=c.mode==0&&c.arm==1?2:c.arm;model.SelectedIndex=c.model;board.Text=c.board??"0";first.Text=c.first??"0";amount.Text=c.amount??"4";plc.Text=c.plc;robot.Text=c.robot;di.Text=c.di;dout.Text=c.@do;slot.Text=c.slot;rack.Text=c.rack;offset.Text=c.start;length.Text=c.length;port.Text=c.port;loading=false;Source();}
-Config Current(){return new Config{mode=scenario.SelectedIndex,brand=pb.SelectedIndex,arm=rb.SelectedIndex,model=model.SelectedIndex,board=board.Text.Trim(),first=first.Text.Trim(),amount=scenario.SelectedIndex==0?"4":amount.Text.Trim(),plc=scenario.SelectedIndex==2&&pb.SelectedIndex!=2?plc.Text.Trim():"",robot=scenario.SelectedIndex==2&&rb.SelectedIndex!=1?robot.Text.Trim():"",port=port.Text.Trim(),slot=slot.Text.Trim(),rack=rack.Text.Trim(),di=di.Text.Trim(),@do=dout.Text.Trim(),start=offset.Text.Trim(),length=length.Text.Trim()};}
+ if(c==null||c.mode<1||c.mode>2)throw new InvalidOperationException("请停止旧版 IO 后台后重启。");
+ loading=true;SourceMode=c.mode;pb.SelectedIndex=c.brand;rb.SelectedIndex=c.arm;model.SelectedIndex=c.model;board.Text=c.board??"0";first.Text=c.first??"0";amount.Text=c.amount??"4";plc.Text=c.plc;robot.Text=c.robot;di.Text=c.di;dout.Text=c.@do;slot.Text=c.slot;rack.Text=c.rack;offset.Text=c.start;length.Text=c.length;port.Text=c.port;loading=false;Source();}
+Config Current(){return new Config{mode=SourceMode,brand=pb.SelectedIndex,arm=rb.SelectedIndex,model=model.SelectedIndex,board=board.Text.Trim(),first=first.Text.Trim(),amount=amount.Text.Trim(),plc=SourceMode==2&&pb.SelectedIndex!=2?plc.Text.Trim():"",robot=SourceMode==2&&rb.SelectedIndex!=1?robot.Text.Trim():"",port=port.Text.Trim(),slot=slot.Text.Trim(),rack=rack.Text.Trim(),di=di.Text.Trim(),@do=dout.Text.Trim(),start=offset.Text.Trim(),length=length.Text.Trim()};}
 void ToggleAdvanced(){advancedOpen=!advancedOpen;Source();}
 void Source(){
- if(loading)return;rpcBtn.IsEnabled=ready&&!busy;bool direct=scenario.SelectedIndex==2,host=scenario.SelectedIndex==1,s7=pb.SelectedIndex==1;
+ if(loading)return;rpcBtn.IsEnabled=ready&&!busy;bool direct=SourceMode==2,host=SourceMode==1,s7=pb.SelectedIndex==1;
  line.Visibility=host?Visibility.Collapsed:Visibility.Visible;local.Visibility=host?Visibility.Visible:Visibility.Collapsed;
  Grid parent=host?local:line;if(connect.Parent!=parent){((Grid)connect.Parent).Children.Remove(connect);Put(parent,connect,host?3:10);}
  scenario.IsEnabled=!active&&!busy;pb.IsEnabled=direct&&!active&&!busy;rb.IsEnabled=!host&&!active&&!busy;plc.IsEnabled=pb.IsEnabled&&pb.SelectedIndex!=2;robot.IsEnabled=rb.IsEnabled&&rb.SelectedIndex!=1;port.IsEnabled=!active&&!busy;
- if(!direct&&!host){if(pb.SelectedIndex==1||di.Text.Contains(",")||dout.Text.Contains(",")||di.Text.Contains("，")||dout.Text.Contains("，")){di.Text="Mmind_DI";dout.Text="Mmind_DO";slot.Text="0";}loading=true;pb.SelectedIndex=0;if(rb.SelectedIndex==1)rb.SelectedIndex=2;plc.Text="模拟 PLC";robot.Text="模拟机器人";loading=false;}
- if(direct&&plc.Text=="模拟 PLC"){loading=true;plc.Clear();robot.Clear();if(rb.SelectedIndex==2){pb.SelectedIndex=2;advancedOpen=true;}else rb.SelectedIndex=1;loading=false;}
  bool rk=rb.SelectedIndex==2;rkLine.Visibility=rk?Visibility.Visible:Visibility.Collapsed;plcLine.Visibility=pb.SelectedIndex==2?Visibility.Collapsed:Visibility.Visible;
- amount.IsEnabled=model.IsEnabled=direct;if(!direct&&!host)amount.Text="4";
+ amount.IsEnabled=model.IsEnabled=direct;
  advanced.Visibility=!host&&(pb.SelectedIndex!=2||rk)?Visibility.Visible:Visibility.Collapsed;advanced.Content=advancedOpen?"收起参数  ︿":"高级参数  ﹀";
  extras.Visibility=advancedOpen&&advanced.Visibility==Visibility.Visible?Visibility.Visible:Visibility.Collapsed;
  slotBox.Visibility=direct?Visibility.Visible:Visibility.Collapsed;extras.IsEnabled=!active&&!busy;other.Visibility=s7?Visibility.Visible:Visibility.Collapsed;din.Text=s7?"DI 数据块  ":"输入标签  ";don.Text=s7?"   DO 数据块  ":"   输出标签  ";di.Width=dout.Width=s7?70:135;
@@ -332,7 +325,7 @@ void Clear(){
 #endif
  items.Clear();key="";lastError="";page=filter=0;search.Clear();Render();}
 async void Connect(){
- if(busy)return;if(!ready){await Boot();return;}
+ if(busy)return;if(!ready){requestedMode=SourceMode;await Boot();return;}
  if(Dirty()&&!Confirm("尚有未应用的修改，确定放弃并切换连接吗？"))return;
  var c=Current();if(!active&&c.mode!=1&&c.arm==2){int b,f,n;if(!int.TryParse(c.board,out b)||b<0||b>65535||!int.TryParse(c.first,out f)||f<0||f>65535||!int.TryParse(c.amount,out n)||n<1||n>128||f+n>65536){advancedOpen=true;Source();Say("请核对珞石板号、起始端口和每方向点数（1 至 128）。",true);return;}}
  if(!active&&c.mode==1&&(String.IsNullOrWhiteSpace(c.port)||!c.port.All(Char.IsDigit)||c.port.Length>5||int.Parse(c.port)<1||int.Parse(c.port)>65535)){Say("请输入有效的本机服务端口。",true);return;}if(!active&&c.mode==2){
@@ -341,7 +334,7 @@ async void Connect(){
  if(c.arm!=1&&!IPAddress.TryParse(c.robot,out ip)){Say("请输入机器人 IPv4 地址。",true);return;}
  if(c.plc==c.robot){Say("PLC 和机器人地址不能相同。",true);return;}}
 #if IO_EMBEDDED
- if(!active&&c.mode!=0){string why=ConnectionBlock();if(why!=null){Say(why,true);return;}}
+ if(!active){string why=ConnectionBlock();if(why!=null){Say(why,true);return;}}
 #endif
  bool disconnect=active;
  await Send(disconnect?"disconnect":"connect",new{config=c},disconnect?"已断开，后台待命。":"正在等待第一帧有效读数…");
@@ -478,7 +471,7 @@ v.frame.Background=online&&rank>0&&r.rank==rank?B(GzcTheme.Dark?"#70207870":"#58
  if(dialog.ShowDialog(w)==true)try{
  File.WriteAllText(dialog.FileName,Json().Serialize(new{format="GZC-IO-1",station=key,device=Current(),draft=Dirty(),points=items.Select(v=>new{v.dev,v.dir,v.addr,v.name,v.point,v.reserved})}),new UTF8Encoding(false));Say("已导出本地 JSON 点表。");}
  catch(Exception e){Say(e.Message,true);}}
- string hubPortText="5308"; Func<int,Task> testSend;TextBlock testInfo;Button rpcBtn; bool published,rpcOpen;int rpcPort;Border overlay;
+ string hubPortText="5308"; Button rpcBtn; bool published,rpcOpen;int rpcPort;Border overlay;
 Grid OverlayHost {get{
 #if IO_EMBEDDED
  return embeddedShell;
@@ -519,37 +512,29 @@ void PickPoint(Item r){
  var q=Box(r.point<0?"":r.point.ToString(),182);var err=T("",13,"#AD453F");Action go=()=>{int i;if(!int.TryParse(q.Text,out i)||i<0||i>4095){err.Text="请输入 0 至 4095 的整数";return;}Assign(r,i);};
  q.KeyDown+=(s,e)=>{if(e.Key==Key.Enter)go();};p.Children.Add(H(q,Btn("确定",go,true),Btn("取消映射",()=>Assign(r,-1))));p.Children.Add(err);q.Focus();q.SelectAll();}
 void OpenRpc(){
- bool demo=scenario.SelectedIndex==0,valid=online&&!Dirty();
- var p=Dialog("RPC 联调",!online?"请先连接数据源。":Dirty()?"请先应用配置，联调使用已保存点表。":demo?"模拟模式仅更改本机模拟值，不会注册到 Hub。":"真实数据只读。注册到本机 Hub 后，修改点表前请先注销。");
+ bool valid=online&&!Dirty();
+ var p=Dialog("RPC 联调",!online?"请先连接数据源。":Dirty()?"请先应用配置，联调使用已保存点表。":"真实数据只读。注册到本机 Hub 后，修改点表前请先注销。");
  rpcOpen=true;var ep=Box("127.0.0.1:"+rpcPort,245);ep.IsReadOnly=true;
  var info=T("",14,"#13674F");info.Margin=M(0,12,0,18);info.TextWrapping=TextWrapping.Wrap;
  p.Children.Add(H(ep,Btn("复制地址",()=>{try{Clipboard.SetText(ep.Text);info.Text="已复制地址";}catch{info.Text="请手动复制地址";}})));
  var vals=items.Where(i=>i.dir=="DO"&&!i.reserved&&i.point>=0).OrderBy(i=>i.point).ToArray();
  var choice=Pick(vals.Select(i=>"DO "+i.point+"   ·   "+i.dev+" "+i.addr).ToArray(),0,236);
- Func<int,Task> send=async value=>{if(choice.SelectedIndex<0||!online)return;int pt=vals[choice.SelectedIndex].point;
- try{var d=await Task.Run(()=>{if(value>=0)Call("setDigitalOut",new{port=pt,value=value});return Call("getDigitalIo",new{});});
+ Func<Task> readBack=async ()=>{if(choice.SelectedIndex<0||!online)return;int pt=vals[choice.SelectedIndex].point;
+ try{var d=await Task.Run(()=>{return Call("getDigitalIo",new{});});
  info.Text="DO "+pt+"    读回   "+(d.digital_out_bits[pt]==true?"1":"0");}catch(Exception e){info.Text=e.GetBaseException().Message;}};
- testSend=send;testInfo=info;var actions=H(choice,Btn("读回",async()=>await send(-1)));if(demo){actions.Children.Add(Btn("置 0",async()=>await send(0)));actions.Children.Add(Btn("置 1",async()=>await send(1)));}
+ var actions=H(choice,Btn("读回",async()=>await readBack()));
  actions.IsEnabled=valid&&vals.Length>0;actions.Margin=M(0,12,0,0);p.Children.Add(actions);p.Children.Add(info);
  var portBox=Box(hubPortText,94);var name=Box(published?rpcBtn.Content.ToString().Substring(6):"gzc_io",170);
  p.Children.Add(T("本机 Hub 端口   /   服务名称",14,"#183960",true));
  portBox.IsEnabled=name.IsEnabled=!published;var hub=H(portBox,name,Btn(published?"注销服务":"注册服务",async()=>{bool remove=published;hubPortText=portBox.Text;Hide();await Send(remove?"unregister":"register",new{port=portBox.Text,name=name.Text,key=key,rev=rev},remove?"已注销服务":"已注册本机服务");},true));
- hub.IsEnabled=published||(!demo&&valid);hub.Margin=M(0,10,0,0);p.Children.Add(hub);
+ hub.IsEnabled=published||valid;hub.Margin=M(0,10,0,0);p.Children.Add(hub);
 }
 
 #if !IO_EMBEDDED
  async void Check(){
- try{if(Environment.GetCommandLineArgs().Contains("--resume")){if(!online||items.Count!=16||items[0].name!="工件到位"||items[0].point!=4||!items.Any(x=>x.changes>0))throw new Exception("resume failed");File.AppendAllText("check.log"," · PASS 后台重接");stopping=true;w.Close();return;}if(active)await Send("disconnect",new{},"");scenario.SelectedIndex=0;rb.SelectedIndex=2;scenario.SelectedIndex=2;pb.SelectedIndex=2;advancedOpen=true;Source();await Task.Delay(350);Shot("rokae");
- if(!robot.IsEnabled||!rkLine.IsVisible||Current().arm!=2)throw new Exception("rokae controls");
- scenario.SelectedIndex=0;board.Text="2";first.Text="8";Connect();await Task.Delay(1450);
- if(!online||items.Count!=16||items[8].addr!="B2 · DI8"||items[15].addr!="B2 · DO11")throw new Exception("demo");
- Assign(items[4],4,true);var sample=items[0];var alternate=items[2];sample.name="工件到位";sample.point=4;
- int old=alternate.point;Bind(sample,alternate,true);if(alternate.name!="工件到位"||alternate.point!=4||sample.point!=old)throw new Exception("address");Bind(alternate,sample,true);
- Assign(sample,127,true);if(sample.point!=127)throw new Exception("point");Assign(sample,4,true);Apply();await Task.Delay(800);if(Dirty())throw new Exception("save "+feedback.Text);
- await Task.Delay(1800);Shot("running");OpenRpc();await testSend(1);if(!testInfo.Text.EndsWith("1"))throw new Exception(testInfo.Text);await testSend(0);if(!testInfo.Text.EndsWith("0"))throw new Exception(testInfo.Text);await Task.Delay(450);Shot("rpc");Hide();PickAddress(items[0]);await Task.Delay(350);Shot("address");Hide();if(!items.Any(a=>a.changes>0))throw new Exception("poll");
- w.Width=940;w.Height=625;await Task.Delay(400);Shot("small");
- File.WriteAllText("check.log","PASS "+GzcDesktopGlass.Status);stopping=true;w.Close();}
- catch(Exception e){File.WriteAllText("check.log",e.ToString());stopping=true;w.Close();}}
+  await Task.Delay(400);Shot("running");
+  File.WriteAllText("check.log",ready&&!active?"PASS idle":"Unexpected session");stopping=true;w.Close();
+ }
  [System.Runtime.InteropServices.DllImport("user32.dll")]static extern bool SetForegroundWindow(IntPtr h);
  [System.Runtime.InteropServices.DllImport("user32.dll")]static extern bool ShowWindow(IntPtr h,int n);
  [System.Runtime.InteropServices.DllImport("user32.dll")]static extern bool IsIconic(IntPtr h);

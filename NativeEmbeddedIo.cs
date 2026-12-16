@@ -36,7 +36,7 @@ public partial class Tool {
   var left=new StackPanel{Orientation=Orientation.Horizontal};
   var right=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right};
   bar.Children.Add(left);bar.Children.Add(right);
-  ioTableButton=SLButton("IO 总表",()=>{if(ioBoardView.Grouping)ioBoardView.Group(false);tabs.SelectedItem=(connected||connectionIoPending)&&(ioLastTable!=allIoTab)?ioOverviewTab:(ioLastTable??ioBoardTab);SyncIoNavigation();});
+  ioTableButton=SLButton("IO 总表",()=>{if(ioBoardView.Grouping)ioBoardView.Group(false);tabs.SelectedItem=(connected||connectionIoPending)&&(ioLastTable!=allIoTab)?ioOverviewTab:(ioLastTable??ioOverviewTab);SyncIoNavigation();});
   ioLinkButton=SLButton("IO 联动",()=>{
    if(tabs.SelectedItem==ioBoardTab){
     ioBoardView.Group(true);SyncIoNavigation();
@@ -68,20 +68,20 @@ public partial class Tool {
   }
   left.Children.Add(ioTableButton);left.Children.Add(ioLinkButton);
   ioSourceChoice=new ComboBox{Tag="GlassSelect",Width=166,Height=38,VerticalContentAlignment=VerticalAlignment.Center,
-   ItemsSource=new[]{"模拟演示","StationRobot","设备直连","工作站 / Viz"},SelectedIndex=0};
-  ioSourceChoice.ToolTip="切换来源前，请先断开当前连接。";ToolTipService.SetShowOnDisabled(ioSourceChoice,true);
+   ItemsSource=new[]{"本机方案 IO","StationRobot","设备直连"},SelectedIndex=0};
+  ioSourceChoice.ToolTip="默认读取配置区当前方案。切换来源前，请先断开当前连接。";ToolTipService.SetShowOnDisabled(ioSourceChoice,true);
   ioSourceChoice.SelectionChanged+=(s,e)=>{
    if(ioSwitching)return;
    int index=ioSourceChoice.SelectedIndex;
    if(index<0)return;
    bool linking=tabs.SelectedItem==ioLinkTab||ioBoardView.Grouping;
-   if(index==3){
+   if(index==0){
     ioBoardView.Group(false);
     if(linking){ioLastTable=ioOverviewTab;tabs.SelectedItem=ioLinkTab;}else ShowIoOverview();
    }
    else{
-    ioBoardView.Group(false);tabs.SelectedItem=ioBoardTab;
-    ioBoardView.SelectMode(index);ioLastTable=ioBoardTab;if(linking)ioBoardView.Group(true);
+    ioBoardView.Group(false);ioBoardView.SelectMode(index);tabs.SelectedItem=ioBoardTab;
+    ioLastTable=ioBoardTab;if(linking)ioBoardView.Group(true);
    }
    SyncIoNavigation();
   };
@@ -93,7 +93,7 @@ public partial class Tool {
   Grid.SetRow(bar,1);ioScrollContent.Children.Add(bar);
   ioBoardView.NavigationChanged=SyncIoNavigation;
   tabs.SelectionChanged+=(s,e)=>{if(e.OriginalSource==s)SyncIoNavigation();};
-  tabs.SelectedItem=ioBoardTab;SyncIoNavigation();
+  tabs.SelectedItem=ioOverviewTab;SyncIoNavigation();
  }
  void RefreshIoSelectorLock(){
   if(ioSourceChoice==null)return;
@@ -111,7 +111,7 @@ public partial class Tool {
    if(tab==ioLinkTab&&ioLastTable!=allIoTab)ioLastTable=ioOverviewTab;
    if(ioLegacyFooter!=null)ioLegacyFooter.Visibility=board?Visibility.Collapsed:Visibility.Visible;
    ioConfigCard.Visibility=board||direct?Visibility.Collapsed:Visibility.Visible;
-   ioSourceChoice.SelectedIndex=board?ioBoardView.Profile.mode:direct?2:3;
+   ioSourceChoice.SelectedIndex=board?ioBoardView.Profile.mode:direct?2:0;
    RefreshIoSelectorLock();
    ioViewButton.Visibility=!links&&(board||project)?Visibility.Visible:Visibility.Collapsed;
    ioViewButton.Content=tab==allIoTab||board&&ioBoardCards?"表格视图":"卡片视图";
