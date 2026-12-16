@@ -20,7 +20,17 @@ public sealed class IoBoardView {
  Data rlSnapshot;
  DateTime rlReceived;
  // Reuse the existing backend only. A hidden page must never start a session.
+ int rlCurrentStep;
+ readonly Dictionary<string,int> rlBaseline=new Dictionary<string,int>();
+ internal void RokaeStep(int step){
+  if(rlCurrentStep==step)return;
+  rlCurrentStep=step;rlBaseline.Clear();
+  if(step>0&&online)foreach(var point in items)if(point.dev=="机器人"&&point.id!=null)rlBaseline[point.id]=point.changes;
+  if(ready&&drawn.Count>0)Paint();
+ }
+ internal Data RokaeLiveSample;
  internal string RokaeSignals(string host){
+  RokaeLiveSample=null;
   var d=rlSnapshot;
   if(!ready||!active||d==null||d.config==null||d.config.mode!=2||d.config.arm!=2)
    return "珞石 IO 未接入";
@@ -29,6 +39,7 @@ public sealed class IoBoardView {
      (DateTime.UtcNow-rlReceived).TotalMilliseconds>=500)Poll();
   if(!online||!d.ready||!String.IsNullOrEmpty(d.error)||d.rows==null||d.age<0||d.age+(DateTime.UtcNow-rlReceived).TotalMilliseconds>=3000)
    return "IO 等待有效采样";
+  RokaeLiveSample=d;
   var signals=d.rows.Where(r=>r.dev=="机器人"&&!r.reserved&&r.value==true)
    .OrderByDescending(r=>r.rank).Select(r=>String.IsNullOrWhiteSpace(r.name)?r.addr:r.name+" ("+r.addr+")").ToArray();
   if(!d.rows.Any(r=>r.dev=="机器人"&&!r.reserved&&r.value.HasValue))return "IO 暂无有效值";
@@ -276,7 +287,7 @@ string home{get{return Path.Combine(Environment.GetFolderPath(Environment.Specia
 const int per=20;
 public class Endpoint{public int port;public string token;}
 public class Config{public int mode,brand,arm,model;public string board,first,amount;public string plc,robot,port,slot,rack,di,@do,start,length;}
-public class Data{public bool ok,ready,active;public string error,device,key;public int rev,age,rpc,hub_port;public string hub;public bool?[] digital_out_bits;public Config config;public Item[] rows;}
+public class Data{public double[] axes_deg,rl_trace;public double? rl_elapsed;public bool ok,ready,active;public string error,device,key;public int rev,age,rpc,hub_port;public string hub;public bool?[] digital_out_bits;public Config config;public Item[] rows;}
 public class Item{public string id,dev,dir,addr,name;public int bit,point,changes,rank;public bool reserved;public bool? value;
 [ScriptIgnore]public string original;[ScriptIgnore]public int prior;}
 class View{public Item item;public TextBlock state,hits;public Border frame;}
@@ -369,6 +380,7 @@ async void Poll(){if(busy||polling||stopping)return;int version=seq;polling=true
  finally{polling=false;}}
 void Update(Data d,bool force){
 #if IO_EMBEDDED
+ if(rlSnapshot!=null&&(!d.ready||rlSnapshot.key!=d.key)){rlCurrentStep=0;rlBaseline.Clear();}
  rlSnapshot=d;rlReceived=DateTime.UtcNow;
 #endif
  bool switched=active!=d.active||online!=d.ready;
@@ -428,6 +440,15 @@ bool Match(Item r){
  v.hits.Text=r.changes.ToString();
 #if IO_EMBEDDED
  if(cards||Grouping)v.hits.Text="变化 "+r.changes;
+ int initial;
+ if(online&&rlCurrentStep>0&&r.dev=="机器人"&&r.id!=null&&rlBaseline.TryGetValue(r.id,out initial)){
+  bool bound=(r.name??"").Contains("["+rlCurrentStep+"]");
+  if(bound||r.changes>initial){
+   v.hits.Text=(bound?"关联 ":"变化 ")+r.changes;
+   v.frame.Background=B(GzcTheme.Dark?"#754A72BF":"#523885ED");
+   continue;
+  }
+ }
 #endif
 v.frame.Background=online&&rank>0&&r.rank==rank?B(GzcTheme.Dark?"#70207870":"#584FDCC4"):r.reserved?B(GzcTheme.Dark?"#614E3814":"#51FFE5A0"):Brushes.Transparent;}}
  void Render(){

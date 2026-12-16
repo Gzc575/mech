@@ -21,6 +21,8 @@ public partial class Tool {
  string RefreshRokaeRuntime(){
   string summary="",message="";
   bool alarm=false;
+  IoBoardView.Data feedback=null;
+  bool runningRl=false;
   if(controlAdapter=="rokae_xcore"&&controlConnected){
    var state=controlLatestState;
    bool fresh=state!=null&&(DateTime.UtcNow-controlLastSample).TotalSeconds<3;
@@ -34,9 +36,13 @@ public partial class Tool {
     summary="珞石 "+host+" · "+RokaeFlag(state,"running","运行中","已停止")+
      " · 伺服 "+RokaeFlag(state,"servo","ON","OFF")+" · 报警 "+RokaeFlag(state,"alarm","有","无");
     message=summary+"  |  "+(ioBoardView==null?"IO 未接入":ioBoardView.RokaeSignals(host));
+    feedback=ioBoardView==null?null:ioBoardView.RokaeLiveSample;
+    runningRl=Json.Bool(state,"running")&&!alarm;
    }
    if(!fresh)message=summary;
   }
+  string step=UpdateRokaeTrace(feedback,runningRl,summary);
+  if(step.Length>0)message+="  |  "+step;
   if(rlLastEvent!=summary){
    string change=summary.Length==0?"珞石控制器已断开":summary;
    rlLastEvent=summary;

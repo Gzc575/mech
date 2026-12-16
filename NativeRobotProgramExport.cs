@@ -42,6 +42,16 @@ public partial class Tool {
  void ShowRobotProgramExport(){ShowRobotProgramExport(false);}
  async void ShowRobotProgramExport(bool commissioning){
   if(stationCommissionWindow!=null){stationCommissionWindow.Activate();return;}
+  if(commissioning&&StandardTargetAdapter()=="rokae_xcore"){
+   var monitor=new StackPanel();
+   monitor.Children.Add(SLText("珞石 · Vision 单点回读",true));
+   monitor.Children.Add(SLText("拍照由 RL 程序触发。连接标准接口与同 IP 的珞石 IO，勾选取点结果回传。"));
+   monitor.Children.Add(RokaeRuntimeLine());monitor.Children.Add(RlVisionLine());
+   monitor.Children.Add(SLButton("查看步骤日志",ShowRlHistory));
+   stationCommissionWindow=SceneDialog("Vision 取点联调",monitor);
+   stationCommissionWindow.Closed+=(sender,e)=>stationCommissionWindow=null;
+   stationCommissionWindow.Show();return;
+  }
   string solution=E<TextBox>("Solution").Text.Trim();
   if(commissioning&&solution.Length==0){Message("请先新建联调方案。");return;}
   string source=solution.Length==0?PickFile("已保存的 Viz 工程 (*.viz;*.json)|*.viz;*.json"):solution;
@@ -67,6 +77,7 @@ public partial class Tool {
   try{foreach(var entry in Json.Read(File.ReadAllText(preferences)))savedProfiles[entry.Key]=entry.Value;}catch{}
   string preferenceKey=source+"|"+robotModel;
   var panel=new StackPanel();
+  panel.Children.Add(RlVisionLine());
   panel.Children.Add(SLText(Path.GetFileName(source)+" · 六轴关节定点",true));
   var vision=Json.Value(result,"vision_binding") as Dictionary<string,object>;
   bool autoCapture=vision!=null;

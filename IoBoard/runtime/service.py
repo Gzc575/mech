@@ -154,6 +154,7 @@ def rokae(c,stack):
         except queue.Empty:raise TimeoutError('珞石读取超时，请核对 IP、SDK 服务和点数')
         first=False
         if 'error' in frame:raise ValueError('珞石 · '+frame['error'])
+        scan.feedback={k:frame.get(k) for k in ('axes_deg','rl_trace')}
         bits=frame['bits']
         require(len(bits)==2 and all(len(a)==n and all(type(v)==bool for v in a) for a in bits),'珞石数据不完整')
         return [('机器人',kind,[f'B{b} · {kind}{i}' for i in range(s,s+n)],arr) for kind,arr in zip(('DI','DO'),bits)]
@@ -172,7 +173,9 @@ def source(c):
         if c['arm']==2:
             calls.append(rokae(c,stack));names.append('珞石 '+c['robot'])
         require(calls,'请至少选择一台设备')
-        while True:yield ' + '.join(names),[item for f in calls for item in f()],{}
+        while True:
+            parts=[item for f in calls for item in f()]
+            yield ' + '.join(names),parts,getattr(calls[-1],'feedback',{})
 
 lock=threading.RLock()
 token=secrets.token_urlsafe(32)
@@ -208,7 +211,7 @@ def capture(c,g):
     global last
     try:
         with contextlib.closing(source(c)) as stream:
-            ticks=0;key=None
+            ticks=0;key=None;prev=None;last_seq=None;transition=0
             while True:
                 with lock:
                     if generation!=g:return
@@ -235,6 +238,21 @@ def capture(c,g):
                                 row.update(value=v,rank=rank,changes=row['changes']+1)
                                 logging.info('%s %s=%d',key,row['id'],v)
                     last=time.monotonic()-config.get("_age",0)/1000
+                    state.update(axes_deg=config.get('axes_deg'),rl_trace=config.get('rl_trace'))
+                    trace=state['rl_trace']
+                    if not trace:
+                        prev=None;state["rl_elapsed"]=None
+                    elif trace[1]!=last_seq:
+                        seq,step,cycle=map(int,trace[1:4])
+                        elapsed=None
+                        if prev is not None and seq==last_seq%999999+1:
+                            elapsed=round(last-transition,2)
+                            logging.info('RL %s cycle=%d step=%d observed=%.2fs',key,prev[1],prev[0],elapsed)
+                        elif last_seq is not None:
+                            logging.warning('RL %s gap or reset %d -> %d',key,last_seq,seq)
+                        logging.info('RL %s seq=%d cycle=%d step=%d phase=%d vision=%d',key,seq,cycle,step,trace[15],trace[4])
+                        prev=(step,cycle);last_seq=seq;transition=last
+                        state['rl_elapsed']=elapsed
                 time.sleep(max(.05,.5-(last-begin)))
     except Exception as e:
         logging.warning("Read interrupted: %s",e)
@@ -257,7 +275,7 @@ def command(action,arg):
         close()
         current=arg['config']
         save(home/'last.json',current)
-        state.update(active=True,rows=[],device='',key='',rev=0)
+        state.update(active=True,rows=[],device='',key='',rev=0,axes_deg=None,rl_trace=None,rl_elapsed=None)
         threading.Thread(target=capture,args=(current,generation),daemon=True).start()
     elif action in ('disconnect','stop'):close()
     elif action=='save':

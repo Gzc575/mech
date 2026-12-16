@@ -26,7 +26,7 @@ public partial class Tool {
  // All destinations are existing robtarget variables in the user's RL project.
  // No motion, IO or socket settings are injected into a module.
  internal static string RokaeBlock(string[] f){
-  if(f.Length!=7)throw new ArgumentException("参数记录不完整。");
+  if(f.Length!=7&&f.Length!=8)throw new ArgumentException("参数记录不完整。");
   string dst=RlName(f[1]),body;
   if(f[0]=="vision"){
    int job;
@@ -48,6 +48,7 @@ public partial class Tool {
     body=dst+" = "+(f[0]=="work"?"Offs(":"RelTool(")+src+","+xyz+(f[0]=="work"?")":",0,0,0)");
    }else throw new ArgumentException("未知的珞石指令类型。");
   }
+  if(f.Length==8)body=TraceVision(body,f);
   return RlBegin+String.Join("|",f)+"\n"+body+"\n"+RlEnd;
  }
 
@@ -93,6 +94,11 @@ public partial class Tool {
   try{RokaeBlock(new[]{"work","pPick","pPick","","0","0","1"});}catch(ArgumentException){rejected++;}
   try{RlMm("NaN");}catch(ArgumentException){rejected++;}
   try{RlName("a\nEXIT");}catch(ArgumentException){rejected++;}
+  string feedback=RokaeBlock(new[]{"vision","pPick","1","1","","","","123456"});
+  if(!feedback.Contains("GZCTrace[13] = MM_P.rot.q4")||!feedback.Contains("// GZC-STEP 123456 2")||
+    feedback.IndexOf("GZCTrace[6] = 0",StringComparison.Ordinal)>feedback.IndexOf("MM_Start_Vis()",StringComparison.Ordinal)||
+    capture.Contains("GZCTrace")||RlPublish("123456",4).Contains("MM_P"))
+    throw new InvalidOperationException("珞石回传标记生成错误。");
   if(rejected!=4)throw new InvalidOperationException("RL 非法输入或手工修改保护失败。");
  }
 
@@ -134,6 +140,9 @@ public partial class Tool {
   }
   var send=new ComboBox{ItemsSource=new[]{"1 · 关节角与法兰位姿","0 · 不传位姿（固定相机）"},SelectedIndex=update&&initial[3]=="0"?1:0};
   rows[3].Children.Add(send);
+  var trace=new CheckBox{Content="回传取点结果（需专用 GZCTrace 寄存器）",IsChecked=initial!=null&&initial.Length==8,Margin=new Thickness(0,5,0,5)};
+  stack.Children.Add(trace);
+  string traceId=update&&initial.Length==8?initial[7]:NewRlStep(source);
   var preview=new TextBox{IsReadOnly=true,Height=218,FontFamily=new FontFamily("Consolas"),
    HorizontalScrollBarVisibility=ScrollBarVisibility.Auto,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
   stack.Children.Add(preview);
@@ -161,8 +170,11 @@ public partial class Tool {
    rows[4].Visibility=rows[5].Visibility=vision||plane?Visibility.Collapsed:Visibility.Visible;
    rows[6].Visibility=vision?Visibility.Collapsed:Visibility.Visible;
    try{
-    output=RokaeBlock(new[]{keys[m],boxes[1].Text.Trim(),boxes[2].Text.Trim(),vision?(send.SelectedIndex==0?"1":"0"):"",
-     vision||plane?"":boxes[4].Text.Trim(),vision||plane?"":boxes[5].Text.Trim(),vision?"":boxes[6].Text.Trim()});
+    trace.Visibility=vision?Visibility.Visible:Visibility.Collapsed;
+    var spec=new[]{keys[m],boxes[1].Text.Trim(),boxes[2].Text.Trim(),vision?(send.SelectedIndex==0?"1":"0"):"",
+     vision||plane?"":boxes[4].Text.Trim(),vision||plane?"":boxes[5].Text.Trim(),vision?"":boxes[6].Text.Trim()};
+    if(vision&&trace.IsChecked==true){Array.Resize(ref spec,8);spec[7]=traceId;}
+    output=RokaeBlock(spec);
     preview.Text=output;warning.Text="仅更新当前草稿，不下发。";apply.IsEnabled=true;
    }catch(ArgumentException ex){output=null;preview.Clear();warning.Text=ex.Message;apply.IsEnabled=false;}
   };
@@ -173,6 +185,7 @@ public partial class Tool {
   };
   if(!update)defaults();
   for(int i=1;i<=6;i++)boxes[i].TextChanged+=(s,e)=>render();
+  trace.Checked+=(s,e)=>render();trace.Unchecked+=(s,e)=>render();
   send.SelectionChanged+=(s,e)=>render();
   mode.SelectionChanged+=(s,e)=>{defaults();render();};
   render();dialog.ShowDialog();

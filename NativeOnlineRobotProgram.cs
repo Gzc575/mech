@@ -68,6 +68,32 @@ public partial class Tool {
   var alarmSnapshot=SLText("");
   executionStatus.TextWrapping=alarmSnapshot.TextWrapping=TextWrapping.Wrap;
   Dictionary<string,object> execution=null;
+  var rlMark=SLButton("插入步骤标记",()=>{
+   if(!rokae()||rokaeDraftPath.Length==0||pending||editor.IsReadOnly)return;
+   int line=editor.GetLineIndexFromCharacterIndex(editor.CaretIndex);
+   if(line<0||editor.SelectionLength!=0||editor.GetLineText(line).Trim().Length>0){
+    status.Text="请在目标指令前的空行插入标记。";return;
+   }
+   try{
+    int at,count;
+    if(ReadRokaeBlock(editor.Text,editor.CaretIndex,out at,out count)!=null)
+     throw new ArgumentException("请在自动生成段以外插入标记。");
+    string marker=RlPublish(NewRlStep(editor.Text),4);
+    editor.SelectedText=marker.Replace("\n",editor.Text.Contains("\r\n")?"\r\n":"\n");
+    status.Text="已插入步骤回传。请检查专用 GZCTrace 寄存器，另存副本。";
+   }catch(Exception ex){status.Text=ex.Message;}
+  });
+  var rlFollow=new CheckBox{Content="跟随回传步骤",VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(6)};
+  var rlHint=SLText("");
+  rlHint.TextWrapping=TextWrapping.Wrap;
+  var rlMirror=new TextBox{IsReadOnly=true,IsReadOnlyCaretVisible=true,IsInactiveSelectionHighlightEnabled=true,
+   FontFamily=editor.FontFamily,Height=210,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,
+   HorizontalScrollBarVisibility=ScrollBarVisibility.Auto,Visibility=Visibility.Collapsed};
+  var rlMonitor=new StackPanel();
+  rlMonitor.Children.Add(rlHint);rlMonitor.Children.Add(rlMirror);
+  rlFollow.Unchecked+=(s,e)=>{rlMirror.Visibility=Visibility.Collapsed;rlHint.Text="";};
+  rlMonitor.Loaded+=(s,e)=>rlMonitor.Tag=BindRokaeTrace(rlFollow,rlMirror,rlHint,editor,()=>rokaeDraftPath);
+  rlMonitor.Unloaded+=(s,e)=>rlMonitor.Tag=null;
   var rlInsert=SLButton("Vision 取点 / 相对点",()=>EditRokaeBlock(owner(),editor,status,
    ()=>rokae()&&rokaeDraftPath.Length>0&&!pending&&!editor.IsReadOnly));
   rlInsert.ToolTip="打开 RL 模块后，光标放在空行插入，放在已生成段内修改。";
@@ -84,8 +110,8 @@ public partial class Tool {
    foreach(var button in controls)button.IsEnabled=!pending;
    task.IsEnabled=module.IsEnabled=editor.IsEnabled=!pending;
    bool projectOnly=rokae(),localRokae=rokaeDraftPath.Length>0;
-   rlInsert.Visibility=projectOnly?Visibility.Visible:Visibility.Collapsed;
-   rlInsert.IsEnabled=projectOnly&&localRokae&&!pending&&!editor.IsReadOnly;
+   rlInsert.Visibility=rlMark.Visibility=rlFollow.Visibility=rlMonitor.Visibility=projectOnly?Visibility.Visible:Visibility.Collapsed;
+   rlInsert.IsEnabled=rlMark.IsEnabled=rlFollow.IsEnabled=projectOnly&&localRokae&&!pending&&!editor.IsReadOnly;
    if(projectOnly&&(!controlConnected||listedSession!=controlSession))active.Text="";
    if(list!=null){
     list.Content=projectOnly?"刷新工程列表":"刷新程序列表";
@@ -245,7 +271,7 @@ public partial class Tool {
     refresh();
    }catch(Exception ex){status.Text=ex.GetBaseException().Message;}
   });
-  target.Children.Add(openSource);target.Children.Add(rlInsert);panel.Children.Add(target);
+  target.Children.Add(openSource);target.Children.Add(rlInsert);target.Children.Add(rlMark);target.Children.Add(rlFollow);panel.Children.Add(target);panel.Children.Add(rlMonitor);
   var executionActions=new WrapPanel();
   Action<string> run=mode=>{
    var pointer=Json.Value(execution,"progpointer") as Dictionary<string,object>;

@@ -90,7 +90,7 @@ public partial class Tool {
       standardTeachingReady=true;
       PostTeachingAppearance();
       if(pendingTeachingExample.Length>0){OpenTeachingExample(pendingTeachingExample);pendingTeachingExample="";}
-      PostStandardTeaching(new{kind="controller-connection",connected=controlConnected});
+      PostStandardTeaching(new{kind="controller-connection",connected=controlConnected,rokae=StandardTargetAdapter()=="rokae_xcore",rlStatus=rlRuntimeText});
       if(standardTeachingSample!=null)core.PostWebMessageAsJson(Json.Write(standardTeachingSample));
       if(standardTeachingProgramState!=null)PostStandardTeaching(standardTeachingProgramState);
       PostStandardTeaching(new{kind="draft-target",target=standardTeachingDraftTarget});
@@ -108,6 +108,9 @@ public partial class Tool {
        standardTeachingPoseRequested=true;
        if(standardEstunHost.Content==null)OpenStandardProgramOrConnection();
        notice="等待埃斯顿 RCS2 回读。首次使用请在程序工作区连接控制器并读取。";
+      }else if(adapter=="rokae_xcore"){
+       ShowOfflineRobotTeaching();
+       notice="在模型与仿真窗口加载对应 URDF，勾选跟随珞石六轴。";
       }else if(!controlConnected)notice="请先在标准接口点「连接控制器」。";
       else if(adapter!=controlAdapter)notice="所选控制器类型与实际连接不同，请确认连接后再同步。";
       else if(adapter=="yaskawa_hses"||adapter=="abb_rws"||adapter=="ur_dashboard"||adapter=="denso_bcap"){

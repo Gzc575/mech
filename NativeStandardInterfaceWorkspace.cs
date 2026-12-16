@@ -75,6 +75,11 @@ public partial class Tool {
   programActions.Children.Add(programButtons);
   programActions.Children.Add(standardProgramStatus);
   program.Children.Add(programActions);
+  rlTools=new WrapPanel{Visibility=Visibility.Collapsed};
+  rlTools.Children.Add(SLButton("模型与仿真",ShowOfflineRobotTeaching));
+  rlTools.Children.Add(SLButton("查看步骤日志",ShowRlHistory));
+  program.Children.Add(rlTools);
+  program.Children.Add(RlVisionLine());
   AddStandardInterfaceCard(body,program);
   var workspace=new Grid();
   var model=BuildStandardTeachingView();
@@ -456,6 +461,7 @@ public partial class Tool {
   else if(CanConnectStandardSavedRobot(target))
    state="未连接 · "+Json.Str(stationRobotProfile,"host")+":"+Json.Num(stationRobotProfile,"port",DefaultRobotPort(target));
   bool rokae=target=="rokae_xcore";
+  if(rlTools!=null)rlTools.Visibility=rokae?Visibility.Visible:Visibility.Collapsed;
   standardConnectionSettings.Visibility=!estun&&(controlConnected||CanConnectStandardSavedRobot(target))?
    Visibility.Visible:Visibility.Collapsed;
   standardConnectionSettings.IsEnabled=!controlBusy;
