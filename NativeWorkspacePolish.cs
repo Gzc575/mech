@@ -9,6 +9,7 @@ namespace MechMindExportTool {public partial class Tool {
   {"NavCollisionModel","M8,3 H16 V8 H8 Z M9,8 L4,12 V18 L8,20 M15,8 L20,12 V18 L16,20 M9,13 H15 V20 H9 Z"},
   {"NavSceneLocator","M8,4 H4 V8 M16,4 H20 V8 M20,16 V20 H16 M8,20 H4 V16 M12,8 V16 M8,12 H16"},
   {"NavIo","M3,5 H21 V19 H3 Z M3,10 H21 M3,14.5 H21 M9,10 V19 M15,10 V19"},
+  {"NavProblemBoard","M3,4 H21 V19 H3 Z M6,15 L10,10 14,14 17,11 20,15 M15,7 H17"},
   {"NavExport","M3,7 V5 H10 L12,7 H21 V20 H3 Z M7,11 H16 M7,15 H14"}
  };
  void SetWorkspaceNavIcon(Button button,string label,string iconKey=null){
@@ -31,6 +32,7 @@ namespace MechMindExportTool {public partial class Tool {
   var side=(Panel)E<Button>("NavExport").Parent;var ids=new[]{"NavSetup","NavStationWorkspace","NavRobotPose","NavCollisionModel","NavSceneLocator","NavIo","NavExport"};var labels=new[]{"配置区","标准接口","机器人与 TCP","夹具模型","场景定位","IO 总表","方案与日志"};foreach(var id in ids)side.Children.Remove(E<Button>(id));for(int i=0;i<ids.Length;i++){if(i==1)side.Children.Add(new TextBlock { Text="操作区",FontSize=11,Foreground=GzcTheme.Brush("Foreground","#9DB1CB"),Margin=new Thickness(0,18,0,3) });var b=E<Button>(ids[i]);var text=b.Content as Panel;if(text!=null){var label=text.Children.OfType<TextBlock>().LastOrDefault();if(label!=null)label.Text=labels[i];}else b.Content=labels[i];b.Margin=new Thickness(-6,i==0?20:5,-6,0);System.Windows.Automation.AutomationProperties.SetName(b,labels[i]);side.Children.Add(b);}
   for(int i=0;i<ids.Length;i++)SetWorkspaceNavIcon(E<Button>(ids[i]),labels[i]);
   InitDebugWorkspace(side);
+  InitProblemBoard(side);
   Action updateSetupHeader=()=>{
    var visibility=setupPage.Visibility==Visibility.Visible?Visibility.Visible:Visibility.Collapsed;
    workspaceSchemeButton.Visibility=E<Button>("SettingsShortcut").Visibility=connectionHeader.Visibility=visibility;

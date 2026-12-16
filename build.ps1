@@ -1,4 +1,4 @@
-param(
+﻿param(
     [string]$CleanPackage,
     [string]$RuntimeArchive,
     [string]$Python = 'python'
@@ -16,6 +16,7 @@ $taskRefs += @('System.Runtime.WindowsRuntime.dll','System.Runtime.dll','System.
 $taskRefs += @('Windows.Foundation.winmd','Windows.Graphics.winmd','Windows.Storage.winmd') | ForEach-Object {'/reference:'+(Join-Path "$env:WINDIR/System32/WinMetadata" $_)}
 $taskSources=Get-ChildItem -LiteralPath $taskApp -Filter '*.cs' | Where-Object Name -NotIn @('EyeCapture.cs','VizNativeSelection.cs') | ForEach-Object FullName
 $taskSources += Join-Path $taskApp 'StlFaces/Thickness.cs'
+$taskRefs += "/resource:$taskApp/界面/问题画布.html,ProblemBoard.html"
 $taskRefs += 'worker.py','stl_face_thickness.py','face_source.py','ui.xaml' | ForEach-Object {"/resource:$taskApp/StlFaces/$_,$_"}
 & "$taskFx/csc.exe" /nologo /target:winexe /platform:x64 /codepage:65001 /main:MechMindExportTool.Tool /optimize+ "/out:$taskApp/MECH-GZC.exe" "/win32icon:$taskApp/app-icon.ico" $taskRefs $taskSources
 if($LASTEXITCODE -ne 0){throw 'Build failed'}
