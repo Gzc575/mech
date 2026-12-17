@@ -8,7 +8,22 @@ using System.Text.RegularExpressions;
 namespace MechMindExportTool {
 public partial class Tool {
  internal sealed class SimMove {
-  internal int line,first;
+  internal int line,first,speed;
+  // xCore project configuration, predefined joint speed percentages.
+  internal static readonly Dictionary<int,int> Rates=new Dictionary<int,int>{
+   {5,1},{10,3},{25,5},{30,5},{40,5},{50,8},{60,8},{80,8},{100,10}};
+  static readonly Regex Speed=new Regex(@"^\s*MoveAbsJ\s*\(\s*targetAxes\s*,\s*v([1-9][0-9]*)\s*,",RegexOptions.IgnoreCase);
+  internal string WithSpeed(string text,int value){
+   var lines=RlNorm(text).Split('\n');
+   var field=Speed.Match(lines[line]).Groups[1];
+   if(!field.Success||!Rates.ContainsKey(value))throw new Exception("请核对速度档位。");
+   lines[line]=lines[line].Remove(field.Index,field.Length).Insert(field.Index,value.ToString());
+   return String.Join("\r\n",lines);
+  }
+  internal double Seconds(double[] start,double limit){
+   if(!(limit>0)||double.IsInfinity(limit))throw new Exception("缺少 Viz 最大关节速度。");
+   return start.Select((v,j)=>Math.Abs(v-q[j])).Max()/(limit*Rates[speed]/100.0);
+  }
   internal double[] q;
   internal int[] indexes;
   internal static string Angle(double v){return (v*NbArm.D).ToString("0.########",CultureInfo.InvariantCulture);}
@@ -44,6 +59,8 @@ public partial class Tool {
     }
     if(item!=null&&Regex.IsMatch(s,@"^MoveAbsJ\s*\(\s*targetAxes\s*,\s*v\d+\s*,\s*fine\s*,\s*\w+\s*,\s*wobj0\s*\)\s*;$",RegexOptions.IgnoreCase)){
      if(item.indexes.Contains(-1)||!arm.Valid(item.q))throw new Exception("第 "+(i+1)+" 行目标缺轴或超限。");
+     if(!int.TryParse(Speed.Match(s).Groups[1].Value,out item.speed)||!Rates.ContainsKey(item.speed))
+      throw new Exception("第 "+(i+1)+" 行速度不在已核实的珞石关节档位中。");
      item.line=i;list.Add(item);item=null;continue;
     }
     throw new Exception("第 "+(i+1)+" 行不属于可预览的 MoveAbsJ 定点链，未跳过执行。");

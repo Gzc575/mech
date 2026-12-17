@@ -93,6 +93,7 @@ internal sealed class GzcWorkspaceSource
     public string Key,Title;
     public Func<FrameworkElement> Body;
     public Func<FrameworkElement> WorkspaceView;
+    public Func<string> Route;
     public Action Prepare;
     public Action<bool> Moved;
     public Action<GzcDebugWorkspace,Point?> OpenWhenNeeded;
@@ -237,6 +238,8 @@ internal sealed class GzcDebugWorkspace
 
     public void Add(string key,Point? position=null)
     {
+        GzcWorkspaceSource route;
+        if(sources.TryGetValue(key,out route)&&route.Route!=null)key=route.Route();
         var existing=panes.FirstOrDefault(item=>item.Source.Key==key);
         if(existing!=null)
         {
@@ -261,8 +264,8 @@ internal sealed class GzcDebugWorkspace
             if(source.OpenWhenNeeded!=null)source.OpenWhenNeeded(this,position);
             return;
         }
-        double width=Dimension(body.ActualWidth,source.Key=="teaching_scene"?720:480,290,1100);
-        double height=Dimension(body.ActualHeight,source.Key=="teaching_scene"?530:360,190,740);
+        double width=Dimension(body.ActualWidth,source.Key=="rokae_rl"?1080:source.Key=="teaching_scene"?720:480,290,1100);
+        double height=Dimension(body.ActualHeight,source.Key=="rokae_rl"?740:source.Key=="teaching_scene"?530:360,190,740);
         Size restored;
         if(pendingSizes.TryGetValue(key,out restored)){width=restored.Width;height=restored.Height;pendingSizes.Remove(key);}
         var origin=position??World(new Point(20+(panes.Count%9)*36,22+(panes.Count%9)*32));

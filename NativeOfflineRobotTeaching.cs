@@ -16,7 +16,12 @@ namespace MechMindExportTool {
 public partial class Tool {
  Window offlineTeachingWindow;
 
+ ScrollViewer rlWorkspaceView;
  void ShowOfflineRobotTeaching(){
+  if(WorkspaceHasPane("rokae_rl")){debugWorkspace.Window.Activate();debugWorkspace.Add("rokae_rl");return;}
+  CreateRobotTeaching(false);
+ }
+ void CreateRobotTeaching(bool dock){
   if(offlineTeachingWindow!=null){offlineTeachingWindow.Activate();return;}
   var body=new StackPanel();
   var controls=new WrapPanel();
@@ -322,11 +327,13 @@ public partial class Tool {
   }));
   string builtin=Path.Combine(home,"离线机器人模型","GP12","gp12.urdf");
   if(File.Exists(builtin))controls.Children.Insert(0,SLButton("内置 GP12",async ()=>await load(builtin)));
-  bool rlSim=StandardTargetAdapter()=="rokae_xcore";
+  bool rlSim=dock||StandardTargetAdapter()=="rokae_xcore";
   offlineTeachingWindow=SceneDialog("模型与仿真 · 离线示教",rlSim?BuildVizSimulation(body):body);
+  if(rlSim)rlWorkspaceView=(ScrollViewer)offlineTeachingWindow.Content;
   offlineTeachingWindow.Width=rlSim?1150:980;
   offlineTeachingWindow.Height=790;
-  offlineTeachingWindow.Closed+=(s,e)=>{playback.Stop();rlRenderAxes=null;offlineTeachingWindow=null;};
+  offlineTeachingWindow.Closed+=(s,e)=>{playback.Stop();rlRenderAxes=null;rlWorkspaceView=null;offlineTeachingWindow=null;};
+  if(dock)return;
   offlineTeachingWindow.Show();
   if(File.Exists(builtin)&&StandardTargetAdapter()=="yaskawa_hses")
    controls.Dispatcher.BeginInvoke(new Action(async ()=>await load(builtin)));

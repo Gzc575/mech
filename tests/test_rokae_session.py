@@ -16,7 +16,7 @@ class Offline(unittest.TestCase):
         self.power='on'
         self.auto='auto'
         self.calls=[]
-        self.sdk=Obj(Event=Obj(rlExecution=1),OperationState=Obj(idle='idle'),
+        self.sdk=Obj(Event=Obj(rlExecution=1),OperationState=Obj(idle='idle',rlProgram='rl'),
                      PowerState=Obj(on='on'),OperateMode=Obj(automatic='auto'),
                      MotionControlMode=Obj(NrtRLTask='rl'),CoordinateType=Obj(endInRef=0))
         self.robot=Session(self.api,self.sdk)
@@ -50,6 +50,22 @@ class Offline(unittest.TestCase):
         with self.assertRaises(ValueError): self.command('main',active='Other')
         with self.assertRaises(ValueError): self.command('run')
         self.assertNotIn(('runProject',()),self.calls)
+
+    def test_live_rate(self):
+        for invalid in [dict(rate=11),dict(rate=0),dict(rate=True),dict(active='Other'),dict(task='Changed')]:
+            self.mode='idle'
+            self.command('load')
+            self.command('run')
+            self.mode='rl'
+            self.command('rate',rate=4,loop=True)
+            self.assertEqual(self.calls[-1],('setProjectRunningOpt',(0.04,False)))
+            with self.assertRaises(ValueError): self.command('rate',**invalid)
+            with self.assertRaises(ValueError): self.command('rate',rate=3)
+        self.mode='idle'
+        self.command('run')
+        self.command('sample')
+        self.mode='rl'
+        with self.assertRaises(ValueError): self.command('rate',rate=3)
 
     def test_controls(self):
         self.command('load')

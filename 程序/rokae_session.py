@@ -18,6 +18,7 @@ class Session:
         self.robot, self.sdk = robot, sdk
         self.bound = None
         self.last = None
+        self.speed_run = None
         self.issue = ''
         try:
             self.call('setEventWatcher', sdk.Event.rlExecution, self.event)
@@ -44,6 +45,8 @@ class Session:
 
     def state(self):
         out = dict(issue=self.issue)
+        if self.speed_run and self.call('operationState') != self.sdk.OperationState.rlProgram:
+            self.speed_run = None
         last = self.last
         if last and time.monotonic()-last[0] < 2:
             out['pointer'] = last[1]
@@ -66,8 +69,24 @@ class Session:
         if op=='list':
             return dict(items=self.projects())
         if op=='pause':
+            self.speed_run = None
             self.call('pauseProject')
             return dict(message='已请求暂停，请核对控制器状态')
+        if op=='rate':
+            run, rate = self.speed_run, q.get('rate')
+            if (not run or q.get('confirm') is not True or self.bound != run[:2]
+                    or (q.get('project'),q.get('task')) != self.bound or q.get('active') != run[0]
+                    or type(rate) is not int or not 1<=rate<=run[2]
+                    or self.call('operateMode') != self.sdk.OperateMode.automatic
+                    or self.call('powerState') != self.sdk.PowerState.on
+                    or self.call('operationState') != self.sdk.OperationState.rlProgram):
+                self.speed_run = None
+                raise ValueError('请重新核对任务、运行状态和本次确认的倍率上限')
+            self.speed_run = None
+            self.call('setProjectRunningOpt',rate/100,run[3])
+            self.speed_run = run
+            return dict(message='已请求实机倍率 '+str(rate)+'%，以控制器为准')
+        self.speed_run = None
         if op not in ('load','main','run','module','package') or q.get('confirm') is not True:
             raise ValueError('未确认操作或暂不支持此指令')
         if self.call('operationState') != self.sdk.OperationState.idle:
@@ -100,7 +119,8 @@ class Session:
         if self.call('operationState') != self.sdk.OperationState.idle:
             raise ValueError('运行状态已变化')
         self.call('runProject')
-        return dict(message='已请求运行，请核对运行状态')
+        self.speed_run = (project,task,rate,loop)
+        return dict(message='已请求运行，请核对运行状态',ceiling=rate)
 
     def upload(self,q,project,task):
         path=Path(q['path'])
@@ -174,13 +194,14 @@ def dispatch(controller,q):
     if op=='pause':
         if not a.sdk: raise ValueError('SDK 未连接')
         return a.sdk.request(q)
-    if op not in ('open','list','load','main','run','module','package'):
+    if op not in ('open','list','load','main','run','rate','module','package'):
         raise ValueError('不支持此操作')
+    timeout=1 if op=='rate' else 8
     if op!='list':
-        if q.get('confirm') is not True or not abs(time.time()-float(q.get('at',0)))<=8:
+        if q.get('confirm') is not True or not abs(time.time()-float(q.get('at',0)))<=timeout:
             raise ValueError('操作确认已过期，请重试')
-        if a.flag('robot_running_state') or a.flag('fault_state'):
-            raise ValueError('运行中或有报警，请在示教器核对')
+        if bool(a.flag('robot_running_state')) != (op=='rate') or a.flag('fault_state'):
+            raise ValueError('运行状态不符或有报警，请在示教器核对')
     if op=='open':
         if a.sdk: raise ValueError('SDK 已连接')
         a.sdk=Bridge(a.address[0])
@@ -190,11 +211,11 @@ def dispatch(controller,q):
             a.close_sdk()
             raise
     if not a.sdk: raise ValueError('请先接入 SDK')
-    if op in ('main','run'):
+    if op in ('main','run','rate'):
         q['active']=a.current_project()
-        if op=='run' and not a.flag('motor_on_state'):
+        if op in ('run','rate') and not a.flag('motor_on_state'):
             raise ValueError('伺服未开启')
-    if op!='list' and not abs(time.time()-float(q['at']))<=8:
+    if op!='list' and not abs(time.time()-float(q['at']))<=timeout:
         raise ValueError('检查状态后确认超时，请重新核对')
     return a.sdk.request(q)
 

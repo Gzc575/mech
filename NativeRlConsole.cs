@@ -36,6 +36,7 @@ public partial class Tool {
   return output.ToString();
  }
 
+ Action<StackPanel> dockRl;
  Action<Dictionary<string,object>> BuildRlConsole(StackPanel panel,TextBox editor,Func<string> path,
   Func<string> saved,Action<string,string> replace,Func<bool> available,Action<object,string> send){
   var sourceTitle=SLText("");sourceTitle.TextWrapping=TextWrapping.Wrap;panel.Children.Add(sourceTitle);
@@ -45,16 +46,19 @@ public partial class Tool {
   var conn=new WrapPanel();panel.Children.Add(conn);
   var live=new WrapPanel();panel.Children.Add(live);
   var projects=new ComboBox{MinWidth=175,MaxWidth=320,Margin=new Thickness(4),ToolTip="柜内工程 / 任务"};
-  var speed=new ComboBox{MinWidth=68,Margin=new Thickness(4),ToolTip="运行速度"};
-  foreach(int v in new[]{1,5,10,20,30,50,75,100})speed.Items.Add(new ComboBoxItem{Content=v+"%",Tag=v});
-  speed.SelectedIndex=2;
+  var speed=new Slider{Minimum=1,Maximum=100,Value=10,Width=158,TickFrequency=1,IsSnapToTickEnabled=true,VerticalAlignment=VerticalAlignment.Center};
+  var percent=SLText("实机 10%");percent.Width=90;percent.VerticalAlignment=VerticalAlignment.Center;
+  int ceiling=0;bool queued=false,changingLimit=false;
+  DateTime requestedAt=DateTime.MinValue;
+  var device=new StackPanel();panel.Children.Add(device);
+  panel.Children.Remove(conn);panel.Children.Remove(live);device.Children.Add(conn);device.Children.Add(live);
   var loop=new CheckBox{Content="循环",VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(6)};
   var follow=new CheckBox{Content="跟随执行行",VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(6)};
   var sync=new CheckBox{Content="跟随文件",VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(6),
    ToolTip="仅跟随已打开的本机或共享 .mod 文件。编辑中保留草稿。"};
   var details=new TextBox{Height=135,IsReadOnly=true,IsInactiveSelectionHighlightEnabled=true,FontFamily=editor.FontFamily,
    HorizontalScrollBarVisibility=ScrollBarVisibility.Auto,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,Visibility=Visibility.Collapsed};
-  panel.Children.Add(info);panel.Children.Add(result);panel.Children.Add(details);
+  device.Children.Add(info);device.Children.Add(result);panel.Children.Add(details);
   string session="",file="",stamp="",lastPointer="",bound="",pendingKey="",pendingOp="";
   int next=-1;bool preview=false;DateTime lastCheck=DateTime.MinValue,lastStep=DateTime.MinValue;
   var stops=new HashSet<int>();
@@ -117,7 +121,7 @@ public partial class Tool {
     if(!available()||!connected()||session!=controlSession||outstanding){result.Text="请先连接珞石 xCore，等待新状态。";return;}
     string current=session,project=Json.Str(choice(),"project"),task=Json.Str(choice(),"task");
     string filePath="",sha="",identity=Json.Str(controlLatestState,"identity");
-    int rate=(int)((ComboBoxItem)speed.SelectedItem).Tag;
+    int rate=(int)speed.Value;
     bool repeat=loop.IsChecked==true;
     string warning="";
     if(op=="open")warning="SDK 初始化可能重置运动。请确认设备已停稳、现场允许接入。";
@@ -126,7 +130,7 @@ public partial class Tool {
     if(op=="main")warning="将程序指针复位到 Main。";
     if(op=="run"&&file.Length>0&&RlNorm(saved())!=RlNorm(editor.Text))throw new InvalidOperationException("当前草稿尚未保存，请先另存并核对柜内版本。");
     if(op=="run")warning="实体机器人将执行柜内程序，编辑区不会自动上传。\n"+
-      (repeat?"连续循环":"单次运行")+" · "+rate+"%。请确认程序、工具、路径、人员隔离和现场联锁。";
+      (repeat?"连续循环":"单次运行")+" · "+rate+"%（运行期间滑块实时调速上限）。请确认程序、工具、路径、人员隔离和现场联锁。";
     if(op=="module"||op=="package"){
      if(op=="module"){
       filePath=path();
@@ -142,6 +146,7 @@ public partial class Tool {
     if(warning.Length>0&&MessageBox.Show(identity+"\n"+(op=="open"||op=="package"?"":project+" / "+task+"\n")+warning,
      "确认现场操作",MessageBoxButton.OKCancel,MessageBoxImage.Warning,MessageBoxResult.Cancel)!=MessageBoxResult.OK)return;
     if(current!=controlSession||!connected()||!available())throw new Exception("连接已变化，请重新确认。");
+    if(op=="rate"&&(ceiling<rate||bound!=key()||!Json.Bool(controlLatestState,"running")||Json.Bool(controlLatestState,"alarm",true)))return;
     pendingOp=op;pendingKey=key();result.Text="";
     if(op=="load"||op=="module"||op=="package"||op=="close")bound="";
     send(new{action="program_online_rl",session=current,op=op,project=project,task=task,rate=rate,loop=repeat,
@@ -156,21 +161,34 @@ public partial class Tool {
   var upload=SLButton("上传模块",()=>request("module"));conn.Children.Add(upload);
   var package=SLButton("导入工程",()=>request("package"));conn.Children.Add(package);
   var main=SLButton("回 Main",()=>request("main"));live.Children.Add(main);
-  live.Children.Add(speed);live.Children.Add(loop);
+  live.Children.Add(percent);live.Children.Add(speed);live.Children.Add(loop);
   var run=SLButton("运行一次",()=>request("run"),true);live.Children.Add(run);
   var pause=SLButton("请求暂停",()=>request("pause"));live.Children.Add(pause);
   live.Children.Add(follow);
   follow.Checked+=(s,e)=>{preview=false;lastPointer="";};
   follow.Unchecked+=(s,e)=>details.Visibility=Visibility.Collapsed;
+  dockRl=host=>{
+   queued=false;
+   var dest=host??panel;
+   if(device.Parent==dest)return;
+   ((Panel)device.Parent).Children.Remove(device);dest.Children.Add(device);
+   upload.Visibility=package.Visibility=follow.Visibility=host==null?Visibility.Visible:Visibility.Collapsed;
+  };
+  speed.ValueChanged+=(s,e)=>{
+   percent.Text="实机 "+(int)speed.Value+"%";
+   if(changingLimit)return;
+   requestedAt=DateTime.UtcNow;
+   queued=ceiling>0&&speed.IsEnabled&&speed.IsVisible&&Json.Bool(controlLatestState,"running");
+  };
   var timer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(250)};
   Action tick=()=>{
-   if(!panel.IsVisible){preview=false;return;}
+   if(!panel.IsVisible&&!device.IsVisible){preview=false;return;}
    bool ready=connected(),sdk=online();
    string nowSession=controlConnected?controlSession:"";
    if(outstanding&&available()&&!controlBusy)outstanding=false;
    if(session!=nowSession){
     outstanding=false;session=nowSession;projects.Items.Clear();bound="";loop.IsChecked=follow.IsChecked=false;
-    speed.SelectedIndex=2;result.Text="";lastPointer="";
+    ceiling=0;queued=false;speed.Value=10;result.Text="";lastPointer="";
    }
    if(file!=path()){file=path();stamp="";sync.IsChecked=false;reset();}
    sourceTitle.Visibility=file.Length==0?Visibility.Collapsed:Visibility.Visible;
@@ -179,6 +197,7 @@ public partial class Tool {
    sync.IsEnabled=!file.StartsWith(Path.Combine(cacheFolder,"rl_modules")+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase);
    conn.Visibility=controlConnected?Visibility.Visible:Visibility.Collapsed;
    foreach(UIElement item in conn.Children)item.Visibility=sdk||item==connect?Visibility.Visible:Visibility.Collapsed;
+   if(device.Parent!=panel)upload.Visibility=package.Visibility=Visibility.Collapsed;
    conn.IsEnabled=ready&&available();
    live.Visibility=sdk?Visibility.Visible:Visibility.Collapsed;
    connect.Content=sdk?"断开 SDK":"接入 SDK";
@@ -188,7 +207,18 @@ public partial class Tool {
    main.IsEnabled=idle&&choice()!=null&&bound==key();
    run.Content=loop.IsChecked==true?"循环运行":"运行一次";
    run.IsEnabled=main.IsEnabled&&Json.Bool(controlLatestState,"servo");
+   bool running=ready&&sdk&&Json.Bool(controlLatestState,"running");
+   if(!ready||!sdk||Json.Bool(controlLatestState,"alarm",true)||choice()==null||key()!=bound){ceiling=0;queued=false;}
+   if(!running)queued=false;
+   if(idle&&ceiling>0&&!outstanding&&pendingOp!="run")ceiling=0;
+   changingLimit=true;speed.Maximum=running&&ceiling>0?ceiling:100;changingLimit=false;
+   if((DateTime.UtcNow-requestedAt).TotalSeconds>1||!speed.IsVisible)queued=false;
+   speed.IsEnabled=idle||(running&&ceiling>0&&Json.Bool(controlLatestState,"servo"));
+   loop.IsEnabled=idle;
+   projects.IsEnabled=!running;
+   if(queued&&speed.IsEnabled&&running&&available()&&!outstanding&&!controlBusy){queued=false;request("rate");}
    pause.IsEnabled=ready&&sdk&&available();
+   if(running&&ceiling>0&&pendingOp=="run")pendingOp="active";
    if(!sdk){follow.IsChecked=false;if(!controlConnected||Json.Bool(RlSample(),"disconnected"))bound="";}
    var sample=RlSample();
    var pointer=Json.Value(sample,"pointer") as Dictionary<string,object>;
@@ -245,14 +275,17 @@ public partial class Tool {
    play.Content=preview?"暂停预览":"逐行预览";
   };
   timer.Tick+=(s,e)=>tick();
+  device.IsVisibleChanged+=(s,e)=>{if(device.IsVisible){timer.Start();tick();}else if(!panel.IsVisible)timer.Stop();};
   panel.Loaded+=(s,e)=>{timer.Start();tick();};
-  panel.IsVisibleChanged+=(s,e)=>{if(!panel.IsVisible){preview=false;timer.Stop();}else{timer.Start();tick();}};
+  panel.IsVisibleChanged+=(s,e)=>{if(!panel.IsVisible){preview=false;if(!device.IsVisible)timer.Stop();}else{timer.Start();tick();}};
   panel.Unloaded+=(s,e)=>{timer.Stop();preview=false;};
   return data=>{
    outstanding=false;
    if(session!=controlSession)return;
    var response=Json.Value(data,"program") as Dictionary<string,object>;
-   if(response==null){result.Text=Json.Str(data,"message");bound="";return;}
+   if(response==null){ceiling=0;queued=false;result.Text=Json.Str(data,"message");bound="";return;}
+   if(pendingOp=="run"){ceiling=(int)Json.Num(response,"ceiling");queued=false;}
+   if(pendingOp=="pause"){ceiling=0;queued=false;}
    if(pendingOp=="load")bound=pendingKey;
    if(pendingOp=="close"||pendingOp=="open"||pendingOp=="list"){
     projects.Items.Clear();

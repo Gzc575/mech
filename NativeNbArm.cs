@@ -7,6 +7,7 @@ public partial class Tool {
  // ROKAE NB80-50/2.6. Geometry in metres, internal joint coordinates in radians.
  internal sealed class NbArm {
   internal double[] q,lo,hi;
+  internal double jointLimit;
   internal Matrix3D tcp,baseInverse;
   internal const double D=180.0/Math.PI;
   static readonly Vector3D X=new Vector3D(1,0,0),Y=new Vector3D(0,1,0),Z=new Vector3D(0,0,1);
@@ -31,6 +32,7 @@ public partial class Tool {
    var g=Json.Value(frame,"geometry") as Dictionary<string,object>;
    var c=Json.Value(frame,"config") as Dictionary<string,object>;
    if(Json.Str(c,"robot_type")!="ROKAE_NB80_50_26")throw new Exception("当前动态模型支持 ROKAE_NB80_50_26，请核对机型。");
+   jointLimit=Json.Num(c,"max_joint_vel");
    q=Numbers(Json.Value(g,"joint_positions"));lo=Numbers(Json.Value(c,"soft_limits_lower"));hi=Numbers(Json.Value(c,"soft_limits_upper"));
    if(lo.Length!=6||hi.Length!=6||!Valid(q))throw new Exception("当前六轴或软限位无效。");
    baseInverse=Inv(Pose(Json.Value(g,"robot_base_pose")));

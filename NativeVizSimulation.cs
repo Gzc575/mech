@@ -80,8 +80,11 @@ public partial class Tool {
   var points=new ComboBox{Width=92,Margin=new Thickness(4),ToolTip="Vision 结果序号"};
   var height=new TextBox{Text="100",Width=85,Padding=new Thickness(6,2,6,2),VerticalContentAlignment=VerticalAlignment.Center,Margin=new Thickness(4)};
   var down=new CheckBox{Content="吸具朝下",IsChecked=true,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(5)};
-  var rate=new ComboBox{Margin=new Thickness(4),Width=76};
-  foreach(var v in new[]{.25,.5,1,2,4})rate.Items.Add(new ComboBoxItem{Content=v+"×",Tag=v});rate.SelectedIndex=2;
+  var rate=new Slider{Minimum=.1,Maximum=8,Value=1,TickFrequency=.1,IsSnapToTickEnabled=true,Width=145,VerticalAlignment=VerticalAlignment.Center,ToolTip="仿真倍率 · 拖动即时生效"};
+  var rateText=SLText("仿真 1.0×");rateText.Width=88;rateText.VerticalAlignment=VerticalAlignment.Center;
+  var pointSpeed=new ComboBox{Width=118,Margin=new Thickness(4),ToolTip="选中运动的 RL 速度 · 关节百分比"};
+  foreach(var pair in SimMove.Rates)pointSpeed.Items.Add(new ComboBoxItem{Content="v"+pair.Key+"  ·  "+pair.Value+"%",Tag=pair.Key});
+  var sync=new CheckBox{Content="同步机器人",Margin=new Thickness(8),VerticalAlignment=VerticalAlignment.Center,ToolTip="只读跟随实机六轴，点击更新位姿才改写选中点"};
   var tick=new DispatcherTimer(DispatcherPriority.Render){Interval=TimeSpan.FromMilliseconds(20)};
   var clock=new Stopwatch();
   NbArm robot=null;
@@ -127,27 +130,39 @@ public partial class Tool {
    if(i<0)throw new Exception("请点选 MoveAbsJ 或对应的关节赋值行。");
    return i;
   };
-  double factor=1;
+  double factor=1,elapsed=0;
+  Action advance=()=>{elapsed+=clock.Elapsed.TotalSeconds*factor;clock.Reset();if(tick.IsEnabled)clock.Start();};
+  rate.ValueChanged+=(s,e)=>{advance();factor=rate.Value;rateText.Text="仿真 "+factor.ToString("0.0")+"×";};
+  Action showSpeed=()=>{
+   if(plan==null){pointSpeed.SelectedItem=null;return;}
+   int row=code.GetLineIndexFromCharacterIndex(code.CaretIndex);
+   var m=plan.Find(x=>row>=x.first&&row<=x.line);
+   pointSpeed.SelectedItem=m==null?null:pointSpeed.Items.Cast<ComboBoxItem>().First(x=>(int)x.Tag==m.speed);
+  };
+  code.SelectionChanged+=(s,e)=>showSpeed();
+  bool following=false;
+  Action detach=()=>{sync.IsChecked=false;following=false;};
+
   Action<int> begin=i=>{
    if(i<0||i>=plan.Count){stop();status.Text="已到末尾，点击复位从头开始。";return;}
    index=i;from=(double[])q.Clone();
-   duration=Math.Max(.4,from.Select((x,j)=>Math.Abs(x-plan[i].q[j])).Max()/1.25);
+   detach();duration=plan[i].Seconds(from,robot.jointLimit);
    select(i);code.IsReadOnly=true;
-   status.Text="运动 "+(i+1)+" / "+plan.Count+"   ·   RL 第 "+(plan[i].line+1)+" 行   ·   关节插值预览，未做碰撞检测";
-   factor=(double)((ComboBoxItem)rate.SelectedItem).Tag;clock.Restart();tick.Start();
+   status.Text="运动 "+(i+1)+" / "+plan.Count+"   ·   RL 第 "+(plan[i].line+1)+" 行   ·   v"+plan[i].speed+" · 关节匀速估算，未做碰撞检测";
+   elapsed=0;clock.Restart();tick.Start();
   };
   tick.Tick+=(s,e)=>{
    try{
     guard();
-    double t=Math.Min(1,clock.Elapsed.TotalSeconds*factor/duration);
-    double u=t*t*(3-2*t);draw(from.Select((x,j)=>x+(plan[index].q[j]-x)*u).ToArray());
+    advance();double t=duration<=0?1:Math.Min(1,elapsed/duration);
+    double u=t;draw(from.Select((x,j)=>x+(plan[index].q[j]-x)*u).ToArray());
     if(t>=1){cursor=index;if(continuous&&cursor+1<plan.Count)begin(cursor+1);else{stop();status.Text="已到运动 "+(cursor+1)+" / "+plan.Count+" · 第 "+(plan[cursor].line+1)+" 行";}}
    }catch(Exception ex){stop();status.Text=ex.Message;}
   };
-  code.TextChanged+=(s,e)=>{stop();activeLine=-1;marker.Visibility=Visibility.Collapsed;trail.Clear();plan=null;cursor=-1;dirty=code.Text!=baseline;};
-  Func<bool> discard=()=>!dirty||MessageBox.Show(offlineTeachingWindow,"替换当前未保存的仿真草稿？","保留修改",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)==MessageBoxResult.Yes;
+  code.TextChanged+=(s,e)=>{stop();activeLine=-1;marker.Visibility=Visibility.Collapsed;trail.Clear();plan=null;pointSpeed.SelectedItem=null;cursor=-1;dirty=code.Text!=baseline;};
+  Func<bool> discard=()=>!dirty||MessageBox.Show(Window.GetWindow(body),"替换当前未保存的仿真草稿？","保留修改",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)==MessageBoxResult.Yes;
   Action<string,string> fill=(text,name)=>{
-   file=name;code.Text=text;baseline=name.Length==0?"":code.Text;dirty=code.Text!=baseline;
+   detach();file=name;code.Text=text;baseline=name.Length==0?"":code.Text;dirty=code.Text!=baseline;
    code.CaretIndex=0;code.ScrollToHome();plan=null;cursor=-1;
   };
   Func<string,Action,Button> button=(title,action)=>SLButton(title,()=>{
@@ -188,7 +203,7 @@ public partial class Tool {
   Func<Task> connect=async ()=>{
    if(loading)return;loading=true;
    try{
-    stop();revision++;jobs.Items.Clear();info.Text="";activeLine=-1;marker.Visibility=Visibility.Collapsed;trail.Clear();robot=null;view.Content=null;label.Text="";
+    detach();stop();revision++;jobs.Items.Clear();info.Text="";activeLine=-1;marker.Visibility=Visibility.Collapsed;trail.Clear();robot=null;view.Content=null;label.Text="";
     status.Text="正在读取 Viz 机器人、末端和场景…";
     var owner=offlineTeachingWindow;
     liveRobotFollow.IsChecked=true;
@@ -218,10 +233,6 @@ public partial class Tool {
    finally{loading=false;}
   };
   head.Children.Add(SLButton("读取 Viz 场景",async ()=>await connect()));
-  head.Children.Add(SLButton("选 Vision 日志",async ()=>{
-   string log=PickFile("Mech-Vision 日志 (*.log)|*.log");
-   if(!String.IsNullOrEmpty(log))await readVision(log);
-  }));
   head.Children.Add(button("打开 RL",()=>{
    stop();if(!discard())return;
    string path=PickFile("珞石 RL 模块或工程 (*.mod;*.zip)|*.mod;*.zip");
@@ -231,22 +242,28 @@ public partial class Tool {
   head.Children.Add(button("另存程序",()=>{
    stop();if(String.IsNullOrWhiteSpace(code.Text))return;
    var picker=new Microsoft.Win32.SaveFileDialog{Filter="RL 模块 (*.mod)|*.mod",FileName=file.Length==0?"GZC_Vision_preview.mod":Path.GetFileNameWithoutExtension(file)+"_copy.mod",AddExtension=true};
-   if(picker.ShowDialog(offlineTeachingWindow)!=true)return;
+   if(picker.ShowDialog(Window.GetWindow(body))!=true)return;
    using(var stream=new FileStream(picker.FileName,FileMode.CreateNew,FileAccess.Write))using(var writer=new StreamWriter(stream,new UTF8Encoding(false)))writer.Write(code.Text);
    baseline=code.Text;dirty=false;file=picker.FileName;lastRlDraft=file;status.Text="已另存 "+file;
   }));
-  Func<Task<double[]>> livePose=async ()=>{
-   stop();guard();var before=liveSample;
-   for(int i=0;i<45&&before==liveSample;i++)await Task.Delay(70);
-   guard();if(liveSample==before)throw new Exception("未收到新的 Viz 帧，请重新读取。");
-   var fresh=new NbArm(liveFrame);
-   if(NbArm.Error(robot.tcp,fresh.tcp)>1e-6||NbArm.Error(robot.baseInverse,fresh.baseInverse)>1e-6)throw new Exception("工具或基座已变更，请重读场景。");
-   return fresh.q;
+  var followTimer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(150)};
+  string syncSession="";
+  Func<double[]> measured=()=>{
+   guard();
+   var sample=RlSample();
+   if(sample==null||Json.Bool(sample,"disconnected")||syncSession!=controlSession||controlLastSample>DateTime.UtcNow||
+      (DateTime.UtcNow-controlLastSample).TotalSeconds>1.5)throw new Exception("请接入珞石 SDK，等待有效六轴回读。");
+   var axes=Numbers(Json.Value(sample,"axes")).Select(v=>v/NbArm.D).ToArray();
+   if(axes.Length!=6||!robot.Valid(axes))throw new Exception("实机六轴缺失或超限。");
+   return axes;
   };
-  head.Children.Add(SLButton("更新实时位姿",async ()=>{
-   try{var now=await livePose();stop();homePose=now;draw(now);refreshPath();cursor=-1;activeLine=-1;marker.Visibility=Visibility.Collapsed;status.Text="已更新 Viz 当前姿态 · "+liveSample.ToLocalTime().ToString("HH:mm:ss.fff")+" · 程序未修改";}
-   catch(Exception ex){status.Text=ex.GetBaseException().Message;}
-  }));
+  Action follow=()=>{
+   try{draw(measured());following=true;status.Text="只读同步 · "+Json.Str(controlLatestState,"identity")+" · "+controlLastSample.ToLocalTime().ToString("HH:mm:ss.fff");}
+   catch(Exception ex){following=false;followTimer.Stop();status.Text=ex.Message+" 同步中断，禁止更新。";}
+  };
+  followTimer.Tick+=(s,e)=>follow();
+  sync.Checked+=(s,e)=>{stop();syncSession=controlSession;followTimer.Start();follow();};
+  sync.Unchecked+=(s,e)=>{followTimer.Stop();following=false;status.Text="当前模型 · 已停止跟随";};
   Action<int,double[],string> updatePoint=(i,now,origin)=>{
    var changed=plan[i].Update(code.Text,now,origin);
    SimMove.Parse(changed,robot);
@@ -254,13 +271,21 @@ public partial class Tool {
    parse();select(i);cursor=i;draw(now);
    status.Text=origin+" 已写入运动 "+(i+1)+" · Ctrl+Z 撤销，另存后生效。";
   };
-  head.Children.Add(SLButton("用 Viz 更新程序点",async ()=>{
-   try{
-    stop();parse();int i=chosen();string old=code.Text;
-    var now=await livePose();stop();
-    if(old!=code.Text||i!=chosen())throw new Exception("选择已变化，请重新点选。");
-    updatePoint(i,now,"Viz "+liveSample.ToLocalTime().ToString("HH:mm:ss.fff"));
-   }catch(Exception ex){status.Text=ex.GetBaseException().Message;}
+  head.Children.Add(button("更新位姿",()=>{
+   stop();parse();int i=chosen();
+   if(sync.IsChecked==true&&!following)throw new Exception("同步中断，请重新勾选同步机器人。");
+   updatePoint(i,sync.IsChecked==true?measured():q,sync.IsChecked==true?"Robot "+controlLastSample.ToLocalTime().ToString("HH:mm:ss.fff"):"Model");
+  }));
+  head.Children.Add(sync);
+  head.Children.Add(pointSpeed);
+  head.Children.Add(button("修改点速",()=>{
+   if(index>=0)throw new Exception("请先停止仿真或复位。");
+   parse();int i=chosen();var selected=pointSpeed.SelectedItem as ComboBoxItem;
+   if(selected==null)throw new Exception("请选择速度。");
+   string changed=plan[i].WithSpeed(code.Text,(int)selected.Tag);
+   int priorCursor=cursor;
+   code.BeginChange();try{code.SelectAll();code.SelectedText=changed;}finally{code.EndChange();}
+   parse();select(i);cursor=priorCursor;status.Text="运动 "+(i+1)+" · 已改为 "+selected.Content+" · 另存程序后保留";
   }));
   head.Children.Add(button("撤销",()=>{stop();if(code.CanUndo)code.Undo();}));
   feed.Children.Add(SLButton("刷新 Vision",async ()=>await readVision(null)));
@@ -283,27 +308,27 @@ public partial class Tool {
    }catch(Exception ex){status.Text=ex.GetBaseException().Message;}
   },true));
   feed.Children.Add(button("用 Vision 更新选中点",()=>{
-   stop();parse();int i=chosen();var p=selectedPoint();
+   detach();stop();parse();int i=chosen();var p=selectedPoint();
    if(p==null)throw new Exception("请先读取 Vision 输出。");
    var target=NbArm.Pose(p);
    if(down.IsChecked==true)target=NbArm.R(new Vector3D(1,0,0),Math.PI)*target;
    var updated=robot.Solve(target,plan[i].q);
    updatePoint(i,updated,"Vision job "+Json.Num(selectedJob(),"job")+" #"+(points.SelectedIndex+1)+" "+Json.Str(selectedJob(),"time"));
   }));
-  playback.Children.Add(button("上一步",()=>{stop();parse();if(cursor>0)begin(cursor-1);else{activeLine=-1;marker.Visibility=Visibility.Collapsed;draw(homePose);cursor=-1;status.Text="已回到起始姿态";}}));
+  playback.Children.Add(button("上一步",()=>{detach();stop();parse();if(cursor>0)begin(cursor-1);else{activeLine=-1;marker.Visibility=Visibility.Collapsed;draw(homePose);cursor=-1;status.Text="已回到起始姿态";}}));
   playback.Children.Add(button("下一步",()=>{stop();parse();begin(cursor+1);}));
   playback.Children.Add(button("连续运行",()=>{
    parse();continuous=true;
    if(index>=0&&!tick.IsEnabled){clock.Start();tick.Start();}else if(index<0)begin(cursor+1);
   }));
   playback.Children.Add(button("暂停",()=>{if(tick.IsEnabled){tick.Stop();clock.Stop();status.Text="已暂停 · 点击连续运行继续";}}));
-  playback.Children.Add(button("复位",()=>{stop();guard();cursor=-1;activeLine=-1;marker.Visibility=Visibility.Collapsed;draw(homePose);code.CaretIndex=0;code.ScrollToHome();status.Text="已复位";}));
-  playback.Children.Add(rate);playback.Children.Add(trace);
+  playback.Children.Add(button("复位",()=>{detach();stop();guard();cursor=-1;activeLine=-1;marker.Visibility=Visibility.Collapsed;draw(homePose);code.CaretIndex=0;code.ScrollToHome();status.Text="已复位";}));
+  playback.Children.Add(rateText);playback.Children.Add(rate);playback.Children.Add(trace);
   playback.Children.Add(button("预览选中行",()=>{stop();parse();begin(chosen());}));
   code.MouseDoubleClick+=(s,e)=>{try{stop();parse();begin(chosen());e.Handled=true;}catch(Exception ex){status.Text=ex.Message;}};
   bool prior=liveRobotFollow!=null&&liveRobotFollow.IsChecked==true;
   Action<bool> mode=program=>{
-   stop();nbPreviewVisible=program;
+   detach();stop();nbPreviewVisible=program;
    sim.Visibility=program?Visibility.Visible:Visibility.Collapsed;
    manual.Visibility=program?Visibility.Collapsed:Visibility.Visible;
    if(program&&!same())sim.Dispatcher.BeginInvoke(new Action(async ()=>await connect()),DispatcherPriority.Loaded);
@@ -311,10 +336,36 @@ public partial class Tool {
   };
   modes.Children.Add(button("RL 程序仿真",()=>mode(true)));
   modes.Children.Add(button("手动示教 / STL",()=>mode(false)));
+  var addToBoard=button("加入调试工作区",()=>OpenDebugWorkspace().Add("rokae_rl"));
+  modes.Children.Add(addToBoard);
+  Action sizeBoard=()=>{
+   bool inside=Window.GetWindow(body)!=offlineTeachingWindow;
+   addToBoard.Visibility=inside?Visibility.Collapsed:Visibility.Visible;
+   if(rlWorkspaceView!=null){
+    rlWorkspaceView.Padding=new Thickness(inside?10:22);
+    grid.Height=inside?Math.Max(230,Math.Min(650,rlWorkspaceView.ActualHeight-326)):415;
+   }
+  };
+  var real=new Expander{Header="实机运行   ·   仅执行柜内任务，仿真程序不会上传",Margin=new Thickness(6)};
+  var dock=new StackPanel();real.Content=dock;sim.Children.Insert(0,real);
+  dock.Children.Add(button("连接设置",()=>ShowStandardRobotConnection("rokae_xcore")));
+  sim.IsVisibleChanged+=(s,e)=>{if(!sim.IsVisible)real.IsExpanded=false;};
+  real.Expanded+=(s,e)=>{
+   stop();
+   if(StandardTargetAdapter()!="rokae_xcore"){real.IsExpanded=false;status.Text="请先在标准接口选择珞石 xCore。";return;}
+   if(standardOnlineHost.Content==null)ShowOnlineRobotProgram(standardOnlineHost,false);
+   if(dockRl!=null)dockRl(dock);
+  };
+  real.Collapsed+=(s,e)=>{if(dockRl!=null)dockRl(null);};
+  bool initialized=false;
   body.Loaded+=(s,e)=>{
-   var owner=Window.GetWindow(body);
+   sizeBoard();
+   if(initialized){if(sim.IsVisible&&!loading&&!same())mode(true);return;}
+   initialized=true;
+   rlWorkspaceView.SizeChanged+=(a,b)=>sizeBoard();
+   var owner=offlineTeachingWindow;
    owner.Closing+=(a,b)=>{if(!discard())b.Cancel=true;};
-   owner.Closed+=(a,b)=>{revision++;stop();nbPreviewVisible=false;if(!prior){liveRobotFollow.IsChecked=false;LiveUpdateViews();}};
+   owner.Closed+=(a,b)=>{real.IsExpanded=false;revision++;detach();stop();nbPreviewVisible=false;if(!prior){liveRobotFollow.IsChecked=false;LiveUpdateViews();}};
    if(lastRlDraft.Length>0&&File.Exists(lastRlDraft))try{fill(RlRead(lastRlDraft),lastRlDraft);}catch(Exception err){status.Text=err.Message;}
    mode(true);
   };

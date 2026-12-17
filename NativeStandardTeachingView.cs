@@ -45,6 +45,14 @@ public partial class Tool {
    PostStandardTeaching(new{kind="program-window-visibility",visible=true});
   });
   workspaceSources["teaching_program"].OpenWhenNeeded=RequestDebugProgram;
+  workspaceSources["teaching_program"].Route=()=>StandardTargetAdapter()=="rokae_xcore"?"rokae_rl":"teaching_program";
+  RegisterWorkspacePane("rokae_rl","机器人程序 · 珞石 RL",()=>rlWorkspaceView,prepare:()=>{
+   if(offlineTeachingWindow==null)CreateRobotTeaching(true);
+   else if(rlWorkspaceView==null)MessageBox.Show("请先关闭其他机型的示教窗口。");
+  },moved:inside=>{
+   if(offlineTeachingWindow==null||!window.IsVisible||standardTeachingClosed)return;
+   if(inside)offlineTeachingWindow.Hide();else offlineTeachingWindow.Show();
+  });
   return standardTeachingHost;
  }
 
