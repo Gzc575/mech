@@ -150,7 +150,7 @@ def expand_flow(graph, jobs):
                 if not available(service):
                     # Do not synthesize a pre-pick waypoint when the next queue is empty.
                     branch=dest(ref,1)
-                    trace.append(dict(id=ref['step'],name=ref['name'],kind='empty',
+                    trace.append(dict(id=ref['step'],guard_step=node['step'],name=ref['name'],kind='empty',
                                       detail=service+(' 已耗尽，走失败口' if branch else ' 已耗尽，等待下一批')))
                     pc=branch
                     continue

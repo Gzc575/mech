@@ -229,6 +229,7 @@ public partial class Tool {
   };
   Dictionary<string,object> batch=null;
   Action<bool> preview=null;
+  Action buildBoard=null;
   bool generated=false;
   Action prepare=()=>{
    if(dirty||!same()||sync.IsChecked==true||index>=0)return;
@@ -257,7 +258,9 @@ public partial class Tool {
    }
    prepare();
   };
+  bool ready=false,preferBoard=true;
   Func<string,Task> readVision=async picked=>{
+   ready=false;
    stop();
    if(generated&&!dirty){fill("","");generated=false;}
    int version=++revision;batch=null;jobs.Items.Clear();info.Text="读取本机 Mech-Vision 输出…";
@@ -284,7 +287,7 @@ public partial class Tool {
    }catch(Exception ex){if(version==revision){info.Text=ex.GetBaseException().Message;status.Text="未生成新流程 · 请核对已保存的 Viz 工程和 Vision 结果";}}
   };
   Func<Task> connect=async ()=>{
-   if(loading)return;loading=true;
+   if(loading)return;loading=true;ready=false;
    try{
     detach();stop();revision++;batch=null;jobs.Items.Clear();info.Text="";activeLine=-1;trail.Clear();robot=null;view.Content=null;label.Text="";
     status.Text="正在读取 Viz 机器人、末端和场景…";
@@ -392,6 +395,7 @@ public partial class Tool {
     if(!discard())return;
     fill(text,"");generated=true;baseline=code.Text;dirty=false;
     parse();draw(homePose);select(0);showSpeed();
+    if(buildBoard!=null)buildBoard();
     status.Text="Viz 全流程 · "+plan.Count+" 步 · "+plan.Count(x=>!x.Logic)+" 个运动 · Vision 抓取快照 · 仅离线，未检测碰撞";
    }catch(Exception ex){
     if(automatic&&generated&&!dirty){fill("","");generated=false;}
@@ -584,6 +588,40 @@ public partial class Tool {
    playback.IsEnabled=false;
   };
   real.Collapsed+=(s,e)=>{playback.IsEnabled=true;if(dockRl!=null)dockRl(null);};
+  int requestId=0;
+  var back=button("返回程序调试",()=>{
+   if(!sim.IsVisible)mode(true);
+   if(!same()||batch==null){status.Text="请先读取当前 Viz 和 Vision。";return;}
+   preferBoard=true;real.IsExpanded=false;detach();stop();
+   if(ready)SetBoard(true);else if(batch!=null)preview(false);
+  });
+  modes.Children.Insert(0,back);
+  back.Visibility=Visibility.Visible;
+  buildBoard=async ()=>{
+   int request=++requestId;
+   ready=false;
+   var snapshot=batch;var arm=robot;
+   var moves=plan;
+   try{
+    var result=await SceneToolProcess("rokae_cabinet.py",new{project=project,locks=new[]{2,2,2},down=down.IsChecked==true,
+     digest=Json.Str(snapshot,"digest")},false,ExportPython());
+    if(request!=requestId||batch!=snapshot||robot!=arm||!same()||!sim.IsVisible)return;
+    var payload=BoardData(project,layer,arm,snapshot,moves,result);
+    BoardPost(new{kind="rl-batch",payload=payload});
+   }catch(Exception error){if(request==requestId)status.Text="柜内程序页未加载 · "+error.GetBaseException().Message;}
+  };
+  boardEvent=op=>{
+   if(op=="ready"&&same()&&batch!=null){
+    ready=true;back.Visibility=Visibility.Visible;
+    if(preferBoard&&!real.IsExpanded&&index<0&&!following&&sim.IsVisible)SetBoard(true);
+   }else if(op=="failed"){
+    ready=false;SetBoard(false);status.Text="三维调试页加载失败，保留本地示教。";
+   }else if(op=="native"||op=="device"){
+    preferBoard=false;SetBoard(false);
+    if(op=="device")real.IsExpanded=true;
+   }
+  };
+  body.IsVisibleChanged+=(a,b)=>{if(!body.IsVisible&&boardActive)BoardPost(new{kind="rl-pause"});};
   bool initialized=false;
   body.Loaded+=(s,e)=>{
    sizeBoard();

@@ -1,0 +1,270 @@
+function installProgram(DATA,scene){
+const {T,track,draw,rad}=scene;
+const names=Object.fromEntries(DATA.nodes.map(x=>[x.id,x.name])),rates={5:1,10:3,25:5,30:5,40:5,50:8,60:8,80:8,100:10};
+const defs={GzcGrip:'夹具 DO',GzcGripped:'抓取到位 DI',GzcReleased:'释放到位 DI',GzcTool:'工具坐标系',GzcBase:'工件坐标系 · 基座',GzcCellReady:'运行许可 DI'};
+for(const ref of DATA.bindings){
+ const m=ref.match(/^Gzc(Notify|Ack|DO|DI)(\d+)$/);
+ if(m)defs[ref]=({Notify:'通知 DO',Ack:'应答 DI',DO:'输出 DO',DI:'输入 DI'})[m[1]]+' · '+m[2];
+}
+for(const k of Object.keys(defs))if(!DATA.bindings.includes(k))delete defs[k];
+for(const ref of new Set(DATA.source.match(/GzcRef\d+/g)))defs[ref]='构型参考点 · '+names[ref.slice(6)]+' / '+ref.slice(6);
+let cfg={locks:DATA.locks,ip:'',port:50000,timeout:10,wait:5,active:1,speed:{},map:{},extra:[],job:Object.fromEntries(DATA.jobs.map(x=>[x.job,x.job]))},edits=[],vars=null,modified=null;
+let lines=[],rows=[],steps=[],selected=0,fold=true,pos=-1,running=false,held=false,anim=null,continuous=false,historyList=[],outputs={},actual=-1;
+const fmt=i=>'L'+String(i+1).padStart(3,'0'),esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+const label=(t,field)=>'<label>'+t+'</label>'+field;
+function input(id,val,placeholder=''){return '<input id="'+id+'" value="'+esc(val)+'" placeholder="'+esc(placeholder)+'" autocomplete="off">'}
+function choice(id,a,v){return '<select id="'+id+'">'+Object.entries(a).map(([k,t])=>'<option value="'+k+'" '+(v==k?'selected':'')+'>'+esc(t)+'</option>').join('')+'</select>'}
+function log(t){let li=document.createElement('li');li.textContent=t;$('log').prepend(li);historyList.unshift(t);if($('log').children.length>20)$('log').lastChild.remove()}
+const ident=s=>/^[A-Za-z_][A-Za-z0-9_]{0,30}$/.test(s);
+function missing(){
+ let m=Object.keys(defs).filter(k=>!cfg.map[k]).map(k=>defs[k]);
+ if(!/^(\d{1,3}\.){3}\d{1,3}$/.test(cfg.ip)||cfg.ip.split('.').some(x=>+x>255||String(+x)!==x)||[0,127].includes(+cfg.ip.split('.')[0])||+cfg.ip.split('.')[0]>=224)m.unshift('Vision IPv4');
+ if(!vars)m.push('厂家 var.json');
+ return m;
+}
+function build(){
+ let blocked=missing(),a=[],id=0,lock=0,entryGuard=false;
+ const put=(...v)=>v.forEach(t=>a.push({id,t:'    '+t}));
+ const reject=t=>put('IF ('+t+')','    GOTO Failed;','ENDIF');
+ function verifyPath(){
+  for(let j=0;j<6;j++)reject('sol.robax['+(j+1)+']<'+(DATA.limits[0][j]/rad).toFixed(6)+' || sol.robax['+(j+1)+']>'+(DATA.limits[1][j]/rad).toFixed(6));
+  if(!cfg.locks.some(Boolean))return;
+  put('sampleIndex=0;','WHILE (sampleIndex<=32)');
+  for(const j of [2,3,5])put('    gq'+j+'=(axes.robax['+j+']+(sol.robax['+j+']-axes.robax['+j+'])*sampleIndex/32.0)*0.0174532925199433;');
+  const tests=['0.2-1.17*sin(gq2)+1.216*cos(gq3-gq2)+0.17*sin(gq3-gq2)','sin(gq3+1.4318939649)','sin(gq5)'];
+  cfg.locks.forEach((rule,j)=>{
+   if(!rule)return;
+   const b='branch'+j;
+   put('    IF (sampleIndex==0)','        '+b+'='+tests[j]+';','    ENDIF','    IF ('+(rule===1?'holding==true && ':'')+b+'*('+tests[j]+')<=0)','        GOTO Failed;','    ENDIF');
+  });
+  put('    sampleIndex=sampleIndex+1;','ENDWHILE');
+ }
+ for(let line of DATA.source.split('\n')){
+  let tag=line.match(/^\s*S(\d+):/);
+  if(tag)id=+tag[1];
+  if(/Failed:|Done:/.test(line))id=0;
+  if(line.startsWith('//')||/Conf[JL]\(On\)/.test(line))continue;
+  if(line.includes('REVIEW ONLY')){entryGuard=true;a.push({id:0,t:'    // '+(blocked.length?'配置不完整 · 入口锁定':'待柜内编译及现场验证')});continue}
+  if(entryGuard){
+   if(line.trim()!=='RETURN;')throw Error('柜内模板入口与版本不匹配');
+   entryGuard=false;
+   if(!blocked.length)continue;
+  }
+  if(DATA.bindings.includes('GzcGrip')&&line.includes('holding=false;')&&!id){
+   a.push({id,t:'    IF (GzcReleased!=true || GzcGripped==true)'},{id,t:'        RETURN;'},{id,t:'    ENDIF'});
+  }
+  if(line.includes('VAR int packets;'))put('VAR int sampleIndex;',...['gq2','gq3','gq5','branch0','branch1','branch2'].map(n=>'VAR double '+n+';'));
+  if(line.includes('sol=CalcJointT')){put(line.trim());verifyPath();continue}
+
+  if(DATA.bindings.includes('GzcGrip')&&line.includes('IF (GzcCellReady!=true)')&&id)reject('holding==true && (GzcGripped!=true || GzcReleased==true)');
+  if(line.includes('sin(')&&line.includes('axes.robax')){
+    lock=2;continue;
+  }
+  if(lock){lock--;continue}
+  if(tag)line+='  // '+String(names[id]).replace(/[\r\n\u2028\u2029]/g,' ');
+  line=line.replace('MM_Init_Socket("MM_Socket",10)','MM_Init_Socket("MM_Socket",'+cfg.timeout+')').replaceAll('GzcTimeout',cfg.wait)
+    .replace(/MM_(Start_Vis|Get_VisData)\((\d+)/g,(_,fn,j)=>'MM_'+fn+'('+cfg.job[j])
+    .replace(',v50,',',v'+(cfg.speed[id]||50)+',');
+  if(line.includes('MM_Status!=1102'))line=line.replace('MM_Status!=1102','MM_CMD!=101 || MM_Status!=1102');
+  const grip=line.includes('SetDO(GzcGrip,');
+  if(grip&&!cfg.active)line=line.replace(/true|false/,x=>x==='true'?'false':'true');
+  if(grip||line.includes('SetDO(GzcNotify')&&line.includes(',true)')||/^\s*Move/.test(line))a.push({id,t:'    IF (GzcCellReady!=true)'},{id,t:'        GOTO Failed;'},{id,t:'    ENDIF'});
+  if(grip){
+   let grab=line.includes(cfg.active?'true':'false');
+   a.push({id,t:'    IF ('+(grab?'GzcReleased!=true || GzcGripped==true':'GzcGripped!=true || GzcReleased==true')+')'},{id,t:'        GOTO Failed;'},{id,t:'    ENDIF'});
+  }
+  const key=/IF \(idx\d+>total\d+\)/.test(line)?'empty':grip?'grip':/^\s*Move/.test(line)?'move':line.includes('MM_Start_Vis(')?'look':line.includes('MM_Get_VisData(')?'read':line.includes('stepId=')?'logic':line.includes('MM_Init')?'ip':'';
+  a.push({id,t:line,key});
+  if(key==='logic'&&id)for(const ex of cfg.extra.filter(x=>x.id===id)){
+   reject('GzcCellReady!=true');a.push({id,key:'do',ex,t:'    SetDO('+ex.name+','+ex.value+');'});
+  }
+ }
+ for(const l of a)l.t=l.t.replace(/\bGzc\w+\b/g,x=>cfg.map[x]||x);
+ return a
+}
+const src=$('source');
+function render(keep=true){
+ lines=build();steps=[];const find=(id,key)=>lines.findIndex(l=>l.id===id&&l.key===key);
+ for(const [id,name,q,kind] of DATA.seq){
+  const grip=name==='GRAB'||name==='DROP';
+  if(!grip)lines.forEach((l,i)=>{if(l.id===id&&l.ex)steps.push({id,name:l.t.trim(),line:i,ex:l.ex})});
+  const key=grip?'grip':kind==='empty'?'empty':q?'move':kind==='visual_look'?'look':kind==='check_look'?'read':'logic';
+  let line=find(id,key);if(line<0)throw Error('步骤缺少映射 '+id);
+  steps.push({id,name,q:q?.map(x=>x*rad),line});
+ }
+ const frag=document.createDocumentFragment();
+ rows=lines.map(({id,t,key},i)=>{
+  if(fold&&(!id&&!['ip'].includes(key)&&!/^\s*(GLOBAL|ENDPROC|MM_Socket|\/\/)/.test(t)||key==='logic'&&lines.some(z=>z.id===id&&['move','read','look'].includes(z.key))))return null;
+  if(fold&&!(key||/^\s*(GLOBAL|ENDPROC|S\d+:|MM_Socket|WaitUntil|SetDO|Conf[JL]|RETURN;|\/\/)/.test(t)))return null;
+  const row=document.createElement('div');row.className='row';
+  let text=esc(t).replace(/^(\s*)(GLOBAL PROC|VAR|IF|WHILE|GOTO|RETURN|MoveAbsJ|MoveL|SetDO|WaitUntil|MM_\w+)/,'$1<span class="kw">$2</span>').replace(/(\/\/.*)$/,'<span class="arg">$1</span>');
+  row.innerHTML='<span class="gutter">'+(i+1)+'</span><button class="code">'+text+'</button>';row.onclick=()=>select(i);frag.append(row);return row;
+ });
+ src.replaceChildren(frag);$('line-count').textContent=lines.length+' 行 · '+steps.length+' 步';$('format').textContent='RL · '+(fold?'折叠辅助行':'完整正文');
+ $('fold').textContent=fold?'完整正文':'折叠辅助行';$('undo').disabled=!edits.length;
+ $('missing').textContent=missing().length?'柜内待配置 '+missing().length+' 项':'待柜内编译验证';
+ $('report').textContent=missing().length?'尚缺 '+missing().join('、'):'变量已填写。需核对模块版本、信号、参考构型及路径。';
+ if(!keep)reset();
+ selected=Math.max(0,Math.min(selected,lines.length-1));highlight();
+}
+function highlight(){
+ src.querySelectorAll('.located,.current').forEach(r=>r.classList.remove('current','located'));
+ rows[selected]?.classList.add('located');rows[actual]?.classList.add('current');
+ $('counter').textContent=actual<0?'—':fmt(actual);
+}
+function showLine(i){const r=rows[i];if(!r)return;let a=r.getBoundingClientRect(),b=src.getBoundingClientRect();if(a.top<b.top||a.bottom>b.bottom)src.scrollTop+=a.top-b.top-b.height*.32}
+function say(t){$('detail').textContent=t}
+function change(fn){if(running||anim||modified!==null){say('请先复位并结束正文编辑');return false}edits.push(structuredClone(cfg));fn();render(false);return true}
+function select(i){
+ selected=i;const l=lines[i],id=l.id;
+ highlight();$('motion-line').textContent=fmt(i);$('instruction-meaning').hidden=false;
+ const out=$('fields');out.innerHTML='';
+ let title=names[id]||'程序设置',help='根据已保存的 Viz 工程连线执行。';
+ if(l.key==='ip'||l.t.includes('MM_Socket')){
+  title='Vision 通信设置';help='机器人作为客户端连接梅卡通信组件。另存变量文件后，IP 和端口写入 MM_Socket。';
+  out.innerHTML=label('Vision 工控机地址',input('ip',cfg.ip,'待配置'))+'<div class="fields"><div>'+label('端口',input('port',cfg.port))+'</div><div>'+label('MTime',input('timeout',cfg.timeout))+'</div></div><button id="apply">更新指令</button>';
+  $('apply').onclick=()=>{let ip=$('ip').value.trim(),port=+$('port').value,timeout=+$('timeout').value;if(![port,timeout].every(x=>Number.isInteger(x)&&x>0&&x<=65535))return say('端口与超时应为有效正整数');if(change(()=>Object.assign(cfg,{ip,port,timeout})))log('已更新通信配置')};
+ }else if(lines.some(x=>x.id===id&&['look','read'].includes(x.key))){
+
+  const line=lines.find(x=>x.id===id&&/MM_(Start_Vis|Get_VisData)/.test(x.t));
+  const j=+Object.keys(cfg.job).find(k=>cfg.job[k]===Number(line.t.match(/\((\d+)/)[1]));
+  const job=DATA.jobs.find(x=>x.job===j);
+  title=line.key==='look'?'触发拍照':'获取视觉结果';help='柜内通过 '+(line.key==='look'?'MM_Start_Vis 触发':'MM_Get_VisData 读取')+' Mech-Vision 工程 '+cfg.job[j]+'。本页回放已读取的 '+job.poses.length+' 个抓取点。';
+  out.innerHTML=label('Vision 工程',choice('vision',{[j]:job.name},j))+label('登记编号',input('job',cfg.job[j]))+'<button id="apply">更新指令</button>';
+  $('apply').onclick=()=>{let n=+$('job').value;if(!Number.isInteger(n)||n<1||n>999||Object.keys(cfg.job).some(k=>+k!==j&&cfg.job[k]===n))return say('请核对左右工程编号');if(change(()=>cfg.job[j]=n))select(lines.findIndex(x=>x.id===id&&x.key===l.key))};
+ }else if(l.key==='grip'||l.t.includes('SetDO')||l.ex){
+  title='夹具与输出';help='夹具动作需等待实际 DI 反馈。未设置输出及反馈点位时不生成可执行模块。';
+  if(l.ex){out.innerHTML='<button id="remove">删除此 DO</button>';$('remove').onclick=()=>{if(change(()=>cfg.extra=cfg.extra.filter(x=>x!==l.ex)))select(selected)}}
+  else $('io').open=true;
+ }else if(lines.some(x=>x.id===id&&x.key==='move')){
+  help='Viz 步骤 '+id+' · 修改速度会作用于此节点的每次执行。构型由柜内示教参考点指定。';
+  out.innerHTML=label('运动速度',choice('speed',Object.fromEntries(Object.keys(rates).map(x=>[x,'v'+x+' · 关节 '+rates[x]+'%'])),cfg.speed[id]||50))+label('参考点 robtarget',input('ref',cfg.map['GzcRef'+id]||'','GzcRef'+id))+'<button id="apply">更新指令</button>';
+  $('apply').onclick=()=>{const sp=+$('speed').value,r=$('ref').value.trim();if(r&&!ident(r))return say('参考点名称无效');if(change(()=>{cfg.speed[id]=sp;cfg.map['GzcRef'+id]=r})){settings();log('步骤 '+id+' 已更新')}};
+ }
+ $('inspect-title').textContent=title;$('meaning-text').textContent=help;
+}
+function settings(){
+ $('rules').innerHTML=['不翻肩','不翻肘','不翻腕'].map((t,i)=>label(t,choice('lock'+i,['不限制','持有工件时','整个执行过程'],cfg.locks[i]))).join('')+'<p>运动前分 32 段检查关节插值构型。直线中间路径和碰撞仍需控制柜验证。</p>';
+ for(let i=0;i<3;i++)$('lock'+i).onchange=e=>{let v=+e.target.value;if(!change(()=>cfg.locks[i]=v))e.target.value=cfg.locks[i];else log('已更新关节约束')};
+ $('gripper').innerHTML=label('抓取有效电平',choice('polarity',['低电平','高电平'],cfg.active))+label('反馈超时 · 秒',input('wait',cfg.wait))+'<p>单路保持型夹具 · 两路到位反馈高有效</p>';
+ $('bind').innerHTML='<button id="endpoint">设置 Vision 通信</button>';
+ $('endpoint').onclick=()=>{let i=lines.findIndex(l=>l.key==='ip');select(i);showLine(i);$('inspector').scrollTop=0};
+ for(const [k,t] of Object.entries(defs)){
+  const box=/Grip|Released/.test(k)?$('gripper'):$('bind');
+  box.insertAdjacentHTML('beforeend',label(t,input(k,cfg.map[k]||'',k)));
+  $(k).onchange=e=>{let val=e.target.value.trim();if(val&&(!ident(val)||Object.keys(cfg.map).some(n=>n!==k&&cfg.map[n].toLowerCase()===val.toLowerCase())||cfg.extra.some(x=>x.name.toLowerCase()===val.toLowerCase()))){say('信号名无效或重复');e.target.value=cfg.map[k]||'';return}if(!change(()=>cfg.map[k]=val))e.target.value=cfg.map[k]||''};
+ }
+ $('wait').onchange=e=>{let n=+e.target.value;if(!Number.isInteger(n)||n<1||n>600||!change(()=>cfg.wait=n))e.target.value=cfg.wait};
+ $('polarity').onchange=e=>{let v=+e.target.value;if(!change(()=>cfg.active=v))e.target.value=cfg.active};
+}
+$('setup').onclick=()=>{$('cab').open=true;$('cab').scrollIntoView({block:'nearest'});$('inspector').scrollTop=$('cab').offsetTop-$('inspector').offsetTop};
+$('insert').onclick=()=>{
+ if(running||anim||modified!==null)return say('请复位后插入');
+ const id=lines[selected].id||DATA.seq[0][0];
+ $('inspector').scrollTop=0;$('inspect-title').textContent='插入指令';$('meaning-text').textContent='DO 在所选 Viz 节点入口执行，每次经过此节点都会执行。抓取和释放已随工程生成，可修改映射。';
+ $('fields').innerHTML=label('指令',choice('kind',['设置 DO','夹具控制','Vision 通信','关节约束'],0))+label('执行节点',choice('where',names,id))+label('柜内 DO 名称',input('pin','','例如 do8'))+label('输出值',choice('level',['0','1'],1))+'<button id="add">插入 DO</button>';
+ $('kind').onchange=e=>{const n=+e.target.value;if(!n)return;if(n===2){$('endpoint').click();return}select(selected);const el=$(n===1?'io':'locks');el.open=true;el.scrollIntoView({block:'nearest'})};
+ $('add').onclick=()=>{let name=$('pin').value.trim(),id=+$('where').value,value=!!+$('level').value;
+ if(!ident(name)||Object.values(cfg.map).some(x=>x.toLowerCase()===name.toLowerCase())||Object.keys(defs).some(x=>x.toLowerCase()===name.toLowerCase()))return say('请填写独立的 DO 信号名');
+ const ex={name,id,value};if(change(()=>cfg.extra.push(ex))){select(lines.findIndex(l=>l.ex===ex));showLine(selected);log('已插入 '+name)}};
+};
+window.pauseBoard=()=>{if(running)stop()};
+function reset(){
+ cancelAnimationFrame(frameId);
+ running=false;anim=null;continuous=false;pos=actual=-1;held=false;outputs={};scene.clear();track.geometry.dispose();track.geometry=new T.BufferGeometry();$('tag').textContent='Viz · NB80-50/2.6';draw(DATA.start);$('state').textContent='就绪';$('run').textContent='运行仿真';$('stop').disabled=true;$('step').disabled=false;
+ say('0 / '+steps.length+' 步 · Vision 批次回放');highlight()
+}
+function stop(){
+ cancelAnimationFrame(frameId);
+ running=continuous=false;$('state').textContent='已停止';$('stop').disabled=true;$('step').disabled=false;$('run').textContent='运行仿真';
+}
+function branch(q){let b=q[1],c=q[2],t=c-b;return [.2-1.17*Math.sin(b)+1.216*Math.cos(t)+.17*Math.sin(t),Math.sin(c+Math.atan2(1.216,.17)),Math.sin(q[4])]}
+function check(a,b){
+ const signs=branch(a);
+ for(let j=1;j<=32;j++){
+  const q=a.map((x,i)=>x+(b[i]-x)*j/32),f=branch(q);
+  for(let k=0;k<3;k++)if((cfg.locks[k]===2||cfg.locks[k]===1&&held)&&signs[k]*f[k]<=0)return '不翻'+'肩肘腕'[k]+'约束';
+  if(q.some((x,i)=>x<DATA.limits[0][i]-1e-7||x>DATA.limits[1][i]+1e-7))return '关节超限';
+ }
+}
+function advance(){
+ const x=steps[pos+1];
+ if(!x){stop();$('state').textContent='已完成';return}
+ actual=x.line;highlight();showLine(actual);
+ const err=x.q&&check(scene.getJoints(),x.q);
+ if(err){stop();say(fmt(actual)+' · '+err+'，已阻止运动');return}
+ const duration=x.q?Math.max(.12,Math.max(...x.q.map((a,i)=>Math.abs(scene.getJoints()[i]-a)))/(DATA.max*rates[cfg.speed[x.id]||50]*.01)):.21;
+ anim={x,a:scene.getJoints().slice(),duration,t:0};
+ $('state').textContent=continuous?'连续仿真':'单步仿真';
+ say((pos+2)+' / '+steps.length+' · '+x.name+' · '+(held?'已持件':'空夹具'));
+}
+let last=0,frameId=0;
+function tick(now){
+ if(!running)return;
+ const a=anim;if(!a)return;
+ a.t+=Math.min(.1,(now-last)/1000)*Number($('rate').value);last=now;
+ const u=Math.min(1,a.t/a.duration),x=a.x;
+ if(x.q)draw(a.a.map((v,i)=>v+(x.q[i]-v)*u),true);
+ if(u===1){
+  if(x.name==='GRAB'||x.name==='DROP'){held=x.name==='GRAB';outputs[cfg.map.GzcGrip||'夹具']=held?cfg.active:1-cfg.active}
+  if(x.ex)outputs[x.ex.name]=Number(x.ex.value);
+  pos++;anim=null;
+  $('tag').textContent=(held?'已持件':'空夹具')+'　'+Object.entries(outputs).map(([k,v])=>k+'='+v).join('  ');
+  log(fmt(actual)+' · '+x.name);
+  if(continuous&&pos+1<steps.length)advance();else{stop();$('state').textContent=pos+1===steps.length?'已完成':'已到位';say((pos+1)+' / '+steps.length+' · '+x.name+' · '+(held?'已持件':'空夹具'))}
+ }
+ if(running)frameId=requestAnimationFrame(tick)
+}
+function start(all){
+ if(modified!==null)return say('请先结束正文编辑');
+ if(running){stop();return}
+ if(pos===steps.length-1)reset();
+ continuous=all;running=true;$('stop').disabled=false;$('run').textContent='暂停';$('step').disabled=true;
+ if(!anim)advance();else $('state').textContent='恢复仿真';
+ last=performance.now();if(running)frameId=requestAnimationFrame(tick)
+}
+$('run').onclick=()=>start(true);$('step').onclick=()=>start(false);$('stop').onclick=stop;$('reset').onclick=()=>{reset();$('tag').textContent='Viz · NB80-50/2.6';src.scrollTop=0};
+$('rate').oninput=e=>$('factor').textContent=(+e.target.value).toFixed(1)+'×';
+$('fold').onclick=()=>{fold=!fold;render();showLine(actual>=0?actual:selected)};
+$('undo').onclick=()=>{if(!edits.length||running||anim||modified!==null)return;cfg=edits.pop();render(false);settings();select(selected);log('已撤回')};
+const text=()=>lines.map(l=>l.t).join('\n');
+$('copy-source').onclick=async()=>{try{await navigator.clipboard.writeText(text());log('已复制 RL 正文')}catch{say('请在编辑正文中复制')}};
+function edit(v){
+ $('source-edit-tools').hidden=$('source-text').hidden=!v;src.hidden=v;modified=v?text():null;
+ for(let k of ['insert','run','step','export','fold','edit-source'])$(k).disabled=v;
+ if(v){$('source-text').value=modified;$('source-edit-status').textContent='可修改运动速度。其他文本可另存审核稿。';$('source-text').focus()}
+}
+$('edit-source').onclick=()=>{if(!running&&!anim)edit(true);else say('请先复位')};
+$('cancel-source').onclick=()=>edit(false);
+$('apply-source').onclick=()=>{
+ const a=$('source-text').value.split('\n'),ss={};
+ if(a.length!==lines.length||a.some((t,i)=>{if(t===lines[i].t)return false;let m=t.match(/,v(\d+),/);if(!m||!rates[m[1]]||lines[i].key!=='move'||t.replace(m[0],',v,')!==lines[i].t.replace(/,v\d+,/,',v,'))return true;ss[lines[i].id]=+m[1]})){$('source-edit-status').textContent='无法仿真任意修改，可另存审核稿';return}
+ edit(false);change(()=>Object.assign(cfg.speed,ss));select(selected);
+};
+function save(name,body){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([body],{type:'text/plain;charset=utf-8'}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
+$('source-edit-tools').insertAdjacentHTML('beforeend','<button id="draft">另存审核稿</button>');$('draft').onclick=()=>save('GzcCell.rl.txt',$('source-text').value);
+$('varFile').onchange=async e=>{
+ vars=null;const f=e.target.files[0];
+ try{let v=JSON.parse((await f.text()).replace(/^\uFEFF/,''));let a=v.variables.filter(x=>x.name==='mechmind_socket'&&x.type==='socketconn');if(a.length!==1||a[0].value['[0][0][0]'][2]!=='MM_Socket')throw Error();
+ vars=v;log('已读取 MM_Socket 变量副本')}catch{say('变量文件未匹配 2.2.2 的 MM_Socket')}render()
+};
+function saveVars(){
+ if(!vars||missing().includes('Vision IPv4'))return say('请先导入变量副本，并配置 Vision IPv4');
+ const v=structuredClone(vars),a=v.variables.find(x=>x.name==='mechmind_socket').value['[0][0][0]'];a[0]=cfg.ip;a[1]=cfg.port;save('var.json',JSON.stringify(v,null,2));
+}
+$('saveVars').onclick=saveVars;
+$('export').onclick=()=>{
+ const m=missing();
+ if(m.length){$('setup').click();say('缺少 '+m.length+' 项，已导出入口锁定的审核稿');save('GzcCell.rl.txt',text());return}
+ save('GzcCell.mod',text());say('已导出待编译模块。请另存通信变量、核对厂家模块及柜内信号。未下发。')
+};
+$('real-mode').onclick=()=>tell('device');
+$('sim-mode').onclick=()=>{say('仿真使用 Vision 快照，未向设备写入')};
+document.querySelectorAll('.program-tabs button').forEach((b,i)=>b.onclick=()=>{
+ document.querySelectorAll('.program-tabs button').forEach(x=>x.setAttribute('aria-pressed',x===b));
+ $('program-sheet').hidden=i!==0;const r=$('results');r.hidden=i===0;
+ r.innerHTML=i===1?DATA.jobs.map(j=>'<h3>'+esc(j.name)+' · '+j.poses.length+' 点</h3>'+esc(j.time)+' · 基座 XYZ / mm'+j.poses.map((v,n)=>'<p>'+(n+1)+'　'+v.slice(0,3).map(a=>(a*1000).toFixed(2)).join('　')+'</p>').join('')).join(''):historyList.map(t=>'<p>'+esc(t)+'</p>').join('')
+});
+$('tab').textContent='GzcCell.mod';$('robot-link-state').textContent='本地仿真';$('full-sim').hidden=true;
+render(false);settings();select(Math.max(0,lines.findIndex(l=>l.key==='look')));log(DATA.project+' · 已读取 Viz 模型与流程');log('Vision 快照 · '+DATA.jobs.map(j=>j.name+' '+j.poses.length+' 点').join(' / '));
+}

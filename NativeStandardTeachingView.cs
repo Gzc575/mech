@@ -22,7 +22,8 @@ public partial class Tool {
    CreateRobotTeaching(true);
    programSurface.Children.Insert(0,rlWorkspaceView);
   }
-  var dest=rl?rlEditorHost:programSurface;
+  if(!rl&&boardActive)SetBoard(false);
+  var dest=rl&&!boardActive?rlEditorHost:programSurface;
   if(view.Parent!=dest){
    ((Panel)view.Parent).Children.Remove(view);
    dest.Children.Add(view);
@@ -276,7 +277,7 @@ public partial class Tool {
   };
   popup.Closed+=(s,e)=>{
    standardProgramWindow=null;
-   standardProgramView=null;programSurface=null;rlWorkspaceView=null;rlEditorHost=null;rlMessage=null;
+   boardActive=false;boardEvent=null;standardProgramView=null;programSurface=null;rlWorkspaceView=null;rlEditorHost=null;rlMessage=null;
    view.Dispose();
   };
   try{
@@ -293,6 +294,10 @@ public partial class Tool {
    core.WebMessageReceived+=(s,e)=>{
     if(e.Source!=StandardProgramUri)return;
     var payload=Json.Read(e.WebMessageAsJson);
+    if(Json.Str(payload,"stage")=="rl-panel"){
+     if(boardEvent!=null&&StandardTargetAdapter()=="rokae_xcore"&&view.IsVisible)boardEvent(Json.Str(payload,"op"));
+     return;
+    }
     if(Json.Str(payload,"stage")=="rl-editor"){
      if(rlMessage!=null&&StandardTargetAdapter()=="rokae_xcore"&&view.IsVisible)rlMessage(payload);
      return;
