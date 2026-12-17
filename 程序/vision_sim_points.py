@@ -26,6 +26,12 @@ def parse(log, projects):
         if start:
             job = start[1]
             results.pop(job,None)
+        if '[E]' in line:
+            for name in projects:
+                if '['+name+']' in line.replace('[ ','[').replace(' ]',']') or (job==name and ' ] ' not in line):
+                    results.pop(name,None)
+                    if job==name:
+                        job=None
         if '执行结束' in line:
             job=None
         if not job or job not in projects or paths.get(job)!=norm(projects[job][0]):
@@ -108,6 +114,9 @@ def flow_steps(graph, jobs, mode="strict", live=None):
         seen[state]=(length,captures)
         length+=1
         node=nodes[pc]
+        if live is not None:
+            live.step=pc
+            live.kind=node['motion']
         kind, d, service = node['motion'],node['parameters'],node['service']
         step=dict(id=pc,name=node['name'],kind=kind)
         port=0
@@ -184,7 +193,7 @@ def flow_steps(graph, jobs, mode="strict", live=None):
                     pc=branch
                     continue
                 i=index[service]
-                step.update(target=poses[service][i],vision=True,tcpResult=live is not None,detail=f'{service} #{i+1}')
+                step.update(target=poses[service][i],vision=True,tcpResult=getattr(live,'tcp',live is not None),detail=f'{service} #{i+1}')
                 if kind=='visual_move':
                     index[service]+=1
         else:

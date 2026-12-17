@@ -36,6 +36,11 @@ class VisionTest(unittest.TestCase):
     def test_no_reuse(self):
         with self.assertRaises(ValueError):
             self.read(self.start,self.job,self.output(self.pose),self.job)
+    def test_failed_output_not_snapshot(self):
+        error='[E] [ Left ] 输出_1: 输入长度不匹配'
+        for rows in ((self.output(self.pose),error),(error,self.output(self.pose))):
+            with self.assertRaises(ValueError):
+                self.read(self.start,self.job,*rows)
     def test_invalid(self):
         for p in [[1]*7,[1]*6,[float('nan'),1,2,1,0,0,0]]:
             with self.assertRaises(ValueError): self.read(self.start,self.job,self.output(p))

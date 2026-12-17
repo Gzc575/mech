@@ -95,6 +95,73 @@ class Vision:
         return poses
 
 
+def local_result(reply, name, request):
+    if not isinstance(reply,dict) or reply.get('vision_name')!=name:
+        raise ValueError('Vision 返回了其他工程或无效结果')
+    status=reply.get('exec_result',{})
+    if not isinstance(status,dict):
+        raise ValueError('Vision 执行状态无效')
+    code=status.get('error_code')
+    if code not in (None,'',0,'0') or status.get('details') or reply.get('error'):
+        raise ValueError(f"{name} · {code or '执行失败'} · {status.get('details') or reply.get('error') or 'Vision 未提供错误详情'}")
+    if reply.get('requestId')!=request:
+        raise ValueError(name+' · 结果与本次请求不匹配')
+    poses=reply.get('poses')
+    if not isinstance(poses,list) or len(poses)>5000 or any(
+            not isinstance(p,list) or len(p)!=7 or
+            not all(type(x) in (float,int) and math.isfinite(x) for x in p)
+            or abs(sum(x*x for x in p[3:])-1)>.001 for p in poses):
+        raise ValueError(name+' · Vision 缺少有效的位姿列表')
+    return poses
+
+
+class LocalVision:
+    tcp=False
+
+    def __init__(self,q):
+        import psutil
+        from unified_service.caller import HubCaller, ServiceCaller
+        from station_workpiece_runtime import StationTransport
+
+        class Provider(StationTransport):
+            def __init__(self,root):
+                self.root=root
+                self.psutil=psutil
+                self.hub=HubCaller(address='127.0.0.1:5308')
+                self.caller=ServiceCaller
+
+        self.root=Path(q['project']).resolve().parent
+        self.provider=Provider(self.root)
+        self.mapping={j['name']:int(q['job'][str(j['job'])]) for j in q['jobs']}
+        self.timeout=int(q['timeout'])
+        if not 1<=self.timeout<=65535 or len(set(self.mapping.values()))!=len(self.mapping):
+            raise ValueError('请核对 Vision 超时和工程登记号')
+        self.fresh={}
+        self.pending={}
+
+    def trigger(self,service):
+        import uuid
+        self.pending.pop(service,None)
+        solution=json.loads((self.root/'.msoln').read_text('utf-8-sig'))
+        names=[n for n,i in solution['vis_projects'].items() if i==self.mapping[service]]
+        if len(names)!=1 or Path(names[0]).name!=names[0]:
+            raise ValueError(service+' · 当前方案没有对应的 Vision 登记号')
+        name=names[0]
+        client=self.provider.vision_client(dict(project=name,directory=str(self.root/name)))
+        request=uuid.uuid4().hex
+        future=client.async_call('run',dict(wait_for='Finished',requestId=request))
+        try:
+            raw=future.result(self.timeout).msg
+        except Exception as exc:
+            future.cancel()
+            raise ValueError(name+' · Vision 未返回，检查虚拟图像确认弹窗或通信超时 · '+type(exc).__name__) from exc
+        poses=local_result(json.loads(raw),name,request)
+        self.fresh[service]=self.pending[service]=poses
+
+    def read(self,service):
+        return self.pending.pop(service)
+
+
 def apply_display(source,q,send,validate):
     source.guard()
     cfg=source.call('getRobotConfig')
@@ -135,12 +202,17 @@ def serve():
             graph=load_graph(q['project'])
             if q['digest']!=graph['digest']:
                 raise ValueError('Viz 已改变，请重新读取')
-            session=Vision(q)
+            session=Vision(q) if q['ip'] else LocalVision(q)
             flow=flow_steps(graph,[],'live',session)
         if hashlib.sha256(Path(graph['workflow']).read_bytes()).hexdigest()!=graph['digest']:
             raise ValueError('Viz 已改变，请重新读取')
         session.axes=q['axes']
-        step=next(flow,None)
+        try:
+            step=next(flow,None)
+        except Exception as exc:
+            print(json.dumps(dict(type='error',message=str(exc),step=getattr(session,'step',0),
+                                  motion=getattr(session,'kind',''))),flush=True)
+            return
         print(json.dumps(dict(type='result',flow=[step] if step else [],fresh=session.fresh)),flush=True)
         session.fresh.clear()
         if step is None:

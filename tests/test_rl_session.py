@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'程序'))
-from rl_session import Vision, tcp_pose, apply_display
+from rl_session import Vision, tcp_pose, apply_display, local_result
 from vision_sim_points import collect_flow, flow_steps
 from test_viz_flow import node
 
@@ -17,6 +17,37 @@ class Playback(unittest.TestCase):
             node(3,'visual_move',1,service='A'),
             node(4,'stop_execution')])
         self.jobs=[dict(name='A',poses=[[1],[2]])]
+
+    def test_local_error_not_empty(self):
+        row=dict(vision_name='A',requestId='new',poses=[],
+                 exec_result=dict(error_code='CV-EXXXX',details='输入长度不匹配'))
+        with self.assertRaisesRegex(ValueError,'输入长度不匹配'):
+            local_result(row,'A','new')
+        del row['exec_result']
+        self.assertEqual(local_result(row,'A','new'),[])
+        with self.assertRaises(ValueError):local_result(row,'A','old')
+        with self.assertRaises(ValueError):local_result(row,'B','new')
+        del row['poses']
+        with self.assertRaises(ValueError):local_result(row,'A','new')
+
+    def test_local_fresh_pose(self):
+        pose=[.1,.2,.3,1,0,0,0]
+        class Local:
+            tcp=False
+            def trigger(self,name):
+                self.capture=getattr(self,'capture',0)+1
+                if self.capture==2:raise ValueError('失败')
+            def read(self,name):
+                return local_result(dict(vision_name=name,requestId='one',poses=[pose]),name,'one')
+        local=Local()
+        flow=flow_steps(self.g,[],'live',local)
+        next(flow)
+        next(flow)
+        pick=next(flow)
+        self.assertEqual(pick['target'],pose)
+        self.assertFalse(pick['tcpResult'])
+        with self.assertRaisesRegex(ValueError,'失败'):next(flow)
+        self.assertEqual(local.step,1)
 
     def test_repeat(self):
         r=collect_flow(self.g,self.jobs,'strict')

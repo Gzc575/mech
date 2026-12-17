@@ -652,7 +652,8 @@ public partial class Tool {
      }
      string host=Json.Str(msg,"ip");
      int port=(int)Json.Num(msg,"port");
-     if(!session.Started&&MessageBox.Show(standardProgramWindow,"将连接 "+host+" · "+port+" 的梅卡标准接口并触发真实拍照。请确认是专用 Vision 服务且允许拍照。仅仿真运动。","实时 Vision",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)
+     string warning=String.IsNullOrEmpty(host)?"将运行本机当前方案的 Vision 工程，可能触发相机。若使用虚拟图像，请在 Vision 中确认。仅仿真运动。":"将连接 "+host+" · "+port+" 的梅卡标准接口并触发真实拍照。请确认是专用 Vision 服务且允许拍照。仅仿真运动。";
+     if(!session.Started&&MessageBox.Show(standardProgramWindow,warning,"实时 Vision",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)
       throw new Exception("未启动实时 Vision。");
      var options=Numbers(msg["locks"]);
      if(options.Length!=3||options.Any(x=>x<0||x>2||x!=(int)x))throw new Exception("关节约束参数无效。");
@@ -660,7 +661,11 @@ public partial class Tool {
       jobs=Json.Rows(batch["jobs"]).Select(j=>new{name=Json.Str(j,"name"),job=Json.Num(j,"job")}).ToArray()};
      session.Step(req,row=>{
       try{
-       if(Json.Str(row,"type")!="result")throw new Exception(Json.Str(row,"message"));
+       if(Json.Str(row,"type")!="result"){
+        session.Stop();
+        BoardPost(new{kind="rl-reply",token=token,error=Json.Str(row,"message"),step=Json.Num(row,"step"),motion=Json.Str(row,"motion")});
+        return;
+       }
        if(!same()||!boardActive)throw new Exception("场景已变化。");
        var nodes=Json.Rows(row["flow"]);
        var seq=new List<object>();

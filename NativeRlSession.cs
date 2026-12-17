@@ -30,7 +30,7 @@ public partial class Tool {
      if(process!=owner)return;
      var handler=pending;pending=null;process=null;
      if(handler!=null)handler(new Dictionary<string,object>{{"type","error"},{"message","Vision 会话已断开，请重新运行。"}});
-    },s=>{},tool.ExportPython());
+    },s=>{},tool.Python());
     process=owner;
    }
    pending=reply;

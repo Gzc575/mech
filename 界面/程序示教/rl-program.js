@@ -8,7 +8,7 @@ for(const ref of DATA.bindings){
 }
 for(const k of Object.keys(defs))if(!DATA.bindings.includes(k))delete defs[k];
 for(const ref of new Set(DATA.source.match(/GzcRef\d+/g)))defs[ref]='构型参考点 · '+names[ref.slice(6)]+' / '+ref.slice(6);
-let cfg={locks:DATA.locks,ip:'',port:50000,timeout:10,wait:5,active:1,speed:{},map:{},extra:[],job:Object.fromEntries(DATA.jobs.map(x=>[x.job,x.job]))},edits=[],vars=null,modified=null;
+let cfg={locks:DATA.locks,ip:'',port:50000,timeout:30,wait:5,active:1,speed:{},map:{},extra:[],job:Object.fromEntries(DATA.jobs.map(x=>[x.job,x.job]))},edits=[],vars=null,modified=null;
 let lines=[],rows=[],steps=[],selected=0,fold=true,pos=-1,running=false,held=false,anim=null,continuous=false,historyList=[],outputs={},actual=-1;
 if(state){
  cfg=state.cfg;vars=state.vars;fold=state.fold;
@@ -93,7 +93,8 @@ function build(){
  return rlModules(DATA,a,blocked,cfg)
 }
 const src=$('source');
-let mode='strict',repeat=-1,round=1,token=0,pending=false,liveCount=0,onlineRows=[],fresh={},failed=false;
+let mode=embedded?'strict':'live',repeat=-1,round=1,token=0,pending=false,liveCount=0,onlineRows=[],fresh={},failed=false;
+$('playMode').value=mode;
 const sequence=()=>mode==='live'?onlineRows:mode==='traverse'?DATA.traversal:DATA.seq;
 function mapSteps(){
  steps=[];repeat=-1;
@@ -154,15 +155,15 @@ function select(i){
  const out=$('fields');out.innerHTML='';
  let title=names[id]||'程序设置',help='根据已保存的 Viz 工程连线执行。';
  if(l.key==='ip'||l.t.includes('MM_Socket')){
-  title='Vision 通信设置';help='机器人作为客户端连接梅卡通信组件。另存变量文件后，IP 和端口写入 MM_Socket。';
-  out.innerHTML=label('Vision 工控机地址',input('ip',cfg.ip,'待配置'))+'<div class="fields"><div>'+label('端口',input('port',cfg.port))+'</div><div>'+label('MTime',input('timeout',cfg.timeout))+'</div></div><button id="apply">更新指令</button>';
+  title='Vision 通信设置';help='仿真留空使用本机 Vision，填写 IP 后使用标准接口。柜内需配置通信地址。另存变量文件后，IP 和端口写入 MM_Socket。';
+  out.innerHTML=label('Vision 工控机地址',input('ip',cfg.ip,'留空使用本机 Vision'))+'<div class="fields"><div>'+label('端口',input('port',cfg.port))+'</div><div>'+label('MTime',input('timeout',cfg.timeout))+'</div></div><button id="apply">更新指令</button>';
   $('apply').onclick=()=>{let ip=$('ip').value.trim(),port=+$('port').value,timeout=+$('timeout').value;if(![port,timeout].every(x=>Number.isInteger(x)&&x>0&&x<=65535))return say('端口与超时应为有效正整数');if(change(()=>Object.assign(cfg,{ip,port,timeout})))log('已更新通信配置')};
  }else if(!l.ex&&lines.some(x=>x.id===id&&['look','read'].includes(x.key))){
 
   const line=lines.find(x=>x.id===id&&['look','read'].includes(x.key));
   const j=line.job??+Object.keys(cfg.job).find(k=>cfg.job[k]===Number(line.t.match(/\((\d+)/)[1]));
   const job=DATA.jobs.find(x=>x.job===j);
-  title=line.key==='look'?'触发拍照':'获取视觉结果';help='柜内通过 '+(line.key==='look'?'MM_Start_Vis 触发':'MM_Get_VisData 读取')+' Mech-Vision 工程 '+cfg.job[j]+(mode==='live'?'。运行中按 101 / 102 获取新结果。':mode==='strict'?'。每次重拍从本轮第 1 点开始。':'。遍历本批 '+job.poses.length+' 点。');
+  title=line.key==='look'?'触发拍照':'获取视觉结果';help='柜内通过 '+(line.key==='look'?'MM_Start_Vis 触发':'MM_Get_VisData 读取')+' Mech-Vision 工程 '+cfg.job[j]+(mode==='live'?(cfg.ip?'。按 101 / 102 获取新结果。':'。仿真直接运行本机 Vision 工程。'):mode==='strict'?'。每次重拍从本轮第 1 点开始。':'。遍历本批 '+job.poses.length+' 点。');
   out.innerHTML=label('Vision 工程',choice('vision',{[j]:job.name},j))+label('登记编号',input('job',cfg.job[j]))+'<button id="apply">更新指令</button>';
   $('apply').onclick=()=>{let n=+$('job').value;if(!Number.isInteger(n)||n<1||n>999||Object.keys(cfg.job).some(k=>+k!==j&&cfg.job[k]===n))return say('请核对左右工程编号');if(change(()=>cfg.job[j]=n))select(lines.findIndex(x=>x.id===id&&x.key===l.key))};
  }else if(l.key==='grip'||(l.key!=='call'&&l.t.includes('SetDO'))||l.ex){
@@ -203,13 +204,14 @@ $('insert').onclick=()=>{
 };
 window.pauseBoard=()=>{if(running)stop();if(mode==='live')reset()};
 function reset(){
+ $('detail').style.color='';
  cancelAnimationFrame(frameId);
  if(!embedded)tell('stop-live');
  token++;pending=false;round=1;liveCount=0;failed=false;fresh={};
  if(mode==='live'){onlineRows=[];steps=[]}
  scene.setPlan(sequence());
  running=false;anim=null;continuous=false;pos=actual=-1;held=false;outputs={};scene.clear();$('tag').textContent='Viz · NB80-50/2.6';draw(DATA.start);$('state').textContent='就绪';$('run').textContent='运行仿真';$('stop').disabled=true;$('step').disabled=false;
- say(mode==='live'?'实时 Vision · 运行时将触发真实拍照':DATA.noSnapshot?'无匹配快照 · 请选择实时 Vision 或重新读取 Viz':mode==='traverse'?'遍历测试 · 逐点消耗快照':repeat>=0?'按 Viz 流程 · 重拍后从快照第 1 点开始，循环至暂停':'按 Viz 流程 · 离线快照');highlight()
+ say(mode==='live'?(cfg.ip?'实时 Vision · 标准接口 '+cfg.ip:'实时 Vision · 运行本机工程，虚拟图像请在 Vision 中确认'):DATA.noSnapshot?'无匹配快照 · 请选择实时 Vision 或重新读取 Viz':mode==='traverse'?'遍历测试 · 逐点消耗快照':repeat>=0?'按 Viz 流程 · 重拍后从快照第 1 点开始，循环至暂停':'按 Viz 流程 · 离线快照');highlight()
 }
 function stop(){
  cancelAnimationFrame(frameId);
@@ -249,16 +251,32 @@ function requestNext(){
  if(pending||failed)return;
  pending=true;liveCount+=steps.length;
  onlineRows=[];steps=[];pos=-1;actual=-1;
- $('state').textContent='等待实时步骤';
+ $('state').textContent='等待实时步骤';say('正在获取本轮结果，如有虚拟图像提示请在 Vision 中确认');
  tell('next',{token:++token,digest:DATA.digest,ip:cfg.ip,port:cfg.port,timeout:cfg.timeout,job:cfg.job,axes:scene.getJoints(),held,locks:cfg.locks});
 }
 window.boardReply=m=>{
  if(m.token!==token)return;
  pending=false;
- if(m.error){stop();failed=mode==='live';say(m.error);return}
+ if(m.error){
+  stop();failed=mode==='live';
+  const key=fold?'call':m.motion==='visual_look'?'look':m.motion==='check_look'?'read':'move';
+  if(m.step){
+   fresh={};
+   document.querySelector('.program-tabs button').click();
+   actual=lines.findIndex(l=>l.id===m.step&&l.key===key);
+   if(actual<0)actual=lines.findIndex(l=>l.id===m.step&&l.key==='call');
+   if(actual>=0){select(actual);showLine(actual)}
+  }
+  const reason=(m.step?'Viz '+m.step+' · ':'')+m.error;
+  $('detail').style.color=m.step?'#be2439':'';
+  $('state').textContent=m.step?'执行出错':'已停止';
+  say(reason);log(reason);return
+ }
  if(m.pose){say('已更新 Viz 显示姿态 · 六轴读回一致，未写工程');return}
  if(!m.seq?.length){stop();failed=true;$('state').textContent='已完成';say('实时流程结束，点击重新运行可从头开始');return}
  for(const [name,poses] of Object.entries(m.fresh||{}))fresh[name]={name,poses,time:new Date().toLocaleTimeString()};
+ const resultTab=document.querySelectorAll('.program-tabs button')[1];
+ if(resultTab.getAttribute('aria-pressed')==='true')resultTab.click();
  onlineRows=m.seq;
  try{mapSteps();scene.setPlan(onlineRows,scene.getJoints())}catch(e){stop();failed=true;say(e.message);tell('stop-live');return}
  if(running){advance();last=performance.now();if(running&&anim)frameId=requestAnimationFrame(tick)}
@@ -319,8 +337,8 @@ function start(all){
  if(DATA.noSnapshot&&mode!=='live')return say('没有匹配的快照，请选择实时 Vision 或重新读取 Viz');
  if(running){stop();return}
  if(pending)return say('等待应答，或点击复位取消');
- if(mode==='live'&&failed)return say('本轮已结束，请重新运行');
- if(mode==='live'&&!cfg.ip){$('endpoint').click();return say('请先设置 Vision 标准接口地址和端口')}
+ if(mode==='live'&&failed)return say('请点击重新运行 · '+(historyList[0]||'本轮已结束'));
+
  if(mode!=='live'&&repeat<0&&pos===steps.length-1)reset();
  continuous=all;running=true;$('stop').disabled=false;$('run').textContent='暂停';$('step').disabled=true;
  if(!anim)advance();else $('state').textContent='恢复仿真';
@@ -406,12 +424,12 @@ $('sim-mode').onclick=()=>{say(mode==='live'?'实时拍照，仅仿真运动':'�
 document.querySelectorAll('.program-tabs button').forEach((b,i)=>b.onclick=()=>{
  document.querySelectorAll('.program-tabs button').forEach(x=>x.setAttribute('aria-pressed',x===b));
  $('program-sheet').hidden=i!==0;const r=$('results');r.hidden=i===0;
- r.innerHTML=i===1?(mode==='live'?Object.values(fresh):DATA.jobs).map(j=>'<h3>'+esc(j.name)+' · '+j.poses.length+' 点</h3>'+esc(j.time)+(mode==='live'?' · 实时 TCP / mm':' · 快照 XYZ / mm')+j.poses.map((v,n)=>'<p>'+(n+1)+'　'+v.slice(0,3).map(a=>(a*1000).toFixed(2)).join('　')+'</p>').join('')).join(''):historyList.map(t=>'<p>'+esc(t)+'</p>').join('')
+ r.innerHTML=i===1?(mode==='live'?Object.values(fresh):DATA.jobs).map(j=>'<h3>'+esc(j.name)+' · '+j.poses.length+' 点</h3>'+esc(j.time)+(mode==='live'?(cfg.ip?' · 实时 TCP / mm':' · 本机实时 XYZ / mm'):' · 快照 XYZ / mm')+j.poses.map((v,n)=>'<p>'+(n+1)+'　'+v.slice(0,3).map(a=>(a*1000).toFixed(2)).join('　')+'</p>').join('')).join(''):historyList.map(t=>'<p>'+esc(t)+'</p>').join('')
 });
 $('tab').textContent='main.mod';$('robot-link-state').textContent='本地仿真';$('full-sim').hidden=true;
 render(false);settings();
 if(state&&state.rl!==text())throw Error('RL 正文校验失败');
 $('rate').dispatchEvent(new Event('input'));
 const firstLook=lines.find(l=>l.key==='look');
-select(state?.selected??Math.max(0,lines.findIndex(l=>l.key==='call'&&l.id===firstLook?.id)));log(DATA.project+' · 已读取 Viz 模型与流程');if(review)log(review);log('Vision 快照 · '+DATA.jobs.map(j=>j.name+' '+j.poses.length+' 点').join(' / '));
+select(state?.selected??Math.max(0,lines.findIndex(l=>l.key==='call'&&l.id===firstLook?.id)));log(DATA.project+' · 已读取 Viz 模型与流程');if(review)log(review);if(mode!=='live')log('Vision 快照 · '+DATA.jobs.map(j=>j.name+' '+j.poses.length+' 点').join(' / '));
 }
