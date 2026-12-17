@@ -299,6 +299,9 @@ def main():
    elif action=='state':result=dict(state=controller.poll(command.get('read_tcp') is True))
    elif action=='arm':result=dict(state=controller.arm(command.get('seconds',10)))
    elif action=='verify_override':result=controller.verify_override(command.get('session'))
+   elif action=='program_online_rl':
+    from rokae_session import dispatch
+    result=dict(program=dispatch(controller,command))
    elif action=='upload_program':
     from robot_program_upload import upload_program
     result=dict(upload=upload_program(controller,command))

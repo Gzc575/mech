@@ -83,7 +83,7 @@ public partial class Tool {
     status.Text="已插入步骤回传。请检查专用 GZCTrace 寄存器，另存副本。";
    }catch(Exception ex){status.Text=ex.Message;}
   });
-  var rlFollow=new CheckBox{Content="跟随回传步骤",VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(6)};
+  var rlFollow=new CheckBox{Content="跟随标记",VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(6)};
   var rlHint=SLText("");
   rlHint.TextWrapping=TextWrapping.Wrap;
   var rlMirror=new TextBox{IsReadOnly=true,IsReadOnlyCaretVisible=true,IsInactiveSelectionHighlightEnabled=true,
@@ -230,20 +230,22 @@ public partial class Tool {
    bool localRokae=rokae();
    if((!localRokae&&task.SelectedItem==null)||!canDiscard())return;
    bool rapid=deployment=="compile";
-   var picker=new Microsoft.Win32.OpenFileDialog{Filter=localRokae?"珞石 RL 模块 (*.mod)|*.mod":rapid?"RAPID 模块 (*.mod)|*.mod":"INFORM 作业 (*.JBI)|*.JBI",CheckFileExists=true};
+   var picker=new Microsoft.Win32.OpenFileDialog{Filter=localRokae?"珞石 RL 模块或工程 (*.mod;*.zip)|*.mod;*.zip":rapid?"RAPID 模块 (*.mod)|*.mod":"INFORM 作业 (*.JBI)|*.JBI",CheckFileExists=true};
    if(picker.ShowDialog(owner())!=true)return;
    try{
-    if(new FileInfo(picker.FileName).Length>1024*1024)throw new InvalidOperationException("源程序超过 1 MiB。");
-    string content=File.ReadAllText(picker.FileName,new UTF8Encoding(false,true));
+    string chosenPath=localRokae?RlModuleFile(picker.FileName):picker.FileName;
+    if(chosenPath==null)return;
+    if(new FileInfo(chosenPath).Length>1024*1024)throw new InvalidOperationException("源程序超过 1 MiB。");
+    string content=File.ReadAllText(chosenPath,new UTF8Encoding(false,true));
     if(localRokae){
-     rokaeDraftPath=Path.GetFullPath(picker.FileName);
+     rokaeDraftPath=Path.GetFullPath(chosenPath);
      loadedTask=readSession=revision="";
      loadedModule=Path.GetFileName(rokaeDraftPath);
      original=savedDraft=content;
      newDraft=true;
      editor.IsReadOnly=false;
      editor.Text=content;
-     status.Text=loadedModule+" · RL 草稿，光标放在函数内空行可插入 Vision 取点或相对点。";
+     status.Text=loadedModule+(chosenPath==picker.FileName?" · RL 草稿":" · ZIP 中的本机副本，另存后可跟随文件");
      refresh();
      return;
     }
@@ -271,6 +273,12 @@ public partial class Tool {
     refresh();
    }catch(Exception ex){status.Text=ex.GetBaseException().Message;}
   });
+  var rlConsole=new StackPanel();
+  rlMonitor.Children.Insert(0,rlConsole);
+  var acceptRl=BuildRlConsole(rlConsole,editor,()=>rokaeDraftPath,()=>savedDraft,(file,text)=>{
+   rokaeDraftPath=file;loadedModule=Path.GetFileName(file);loadedTask=readSession=revision="";
+   original=savedDraft=text;newDraft=true;editor.IsReadOnly=false;editor.Text=text;refresh();
+  },()=>rokae()&&!pending,send);
   target.Children.Add(openSource);target.Children.Add(rlInsert);target.Children.Add(rlMark);target.Children.Add(rlFollow);panel.Children.Add(target);panel.Children.Add(rlMonitor);
   var executionActions=new WrapPanel();
   Action<string> run=mode=>{
@@ -566,7 +574,7 @@ public partial class Tool {
     if(destination==null)return;
     try{
      string copy=SaveRokaeProgramCopy(rokaeDraftPath,destination,editor.Text);
-     savedDraft=editor.Text;
+     savedDraft=editor.Text;rokaeDraftPath=copy;loadedModule=Path.GetFileName(copy);
      status.Text="RL 草稿已保存 · "+copy;
     }catch(Exception error){status.Text=error.GetBaseException().Message;}
     return;
@@ -642,6 +650,9 @@ public partial class Tool {
    }catch(Exception error){executionStatus.Text=error.Message;}
   };
   onlineProgramEvent=data=>{
+   if(Json.Str(data,"action")=="program_online_rl"){
+    pending=false;acceptRl(data);status.Text="";refresh();return;
+   }
    string action=Json.Str(data,"action");
    if(action=="program_online_pose"){
     var sample=Json.Value(data,"program") as Dictionary<string,object>;
@@ -770,7 +781,7 @@ public partial class Tool {
     var projects=((IEnumerable)Json.Value(result,"tasks")).Cast<object>().Select(Convert.ToString).ToArray();
     active.Text=(current.Length>0?"当前 RL 工程 · "+current:"当前没有加载 RL 工程")+
       (projects.Length>0?"\n柜内工程 · "+String.Join("、",projects):"");
-    if(rokaeDraftPath.Length==0)status.Text="工程列表已读取 · 打开 RobotAssist 导出的 RL 模块开始编辑";
+    if(rokaeDraftPath.Length==0)status.Text="工程列表已读取 · 打开 RobotAssist 导出的 .mod 或 .zip 开始编辑";
     refresh();
     return;
    }
@@ -898,7 +909,7 @@ public partial class Tool {
    onlineProgramWindow.Closed+=(s,e)=>{executionTimer.Stop();onlineProgramEvent=null;onlineProgramWindow=null;};
    onlineProgramWindow.Show();
   }
-  if(rokae()&&!controlConnected)status.Text="打开 RobotAssist 导出的 RL 模块开始编辑。";
+  if(rokae()&&!controlConnected)status.Text="打开 RobotAssist 导出的 .mod 或 .zip 开始编辑。";
   refresh();
   executionTimer.Start();
   if(controlConnected)list.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));

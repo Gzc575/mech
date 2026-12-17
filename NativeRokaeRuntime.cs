@@ -37,6 +37,8 @@ public partial class Tool {
      " · 伺服 "+RokaeFlag(state,"servo","ON","OFF")+" · 报警 "+RokaeFlag(state,"alarm","有","无");
     message=summary+"  |  "+(ioBoardView==null?"IO 未接入":ioBoardView.RokaeSignals(host));
     feedback=ioBoardView==null?null:ioBoardView.RokaeLiveSample;
+    var pointer=Json.Value(RlSample(),"pointer") as Dictionary<string,object>;
+    if(pointer!=null)message+="  |  "+Json.Str(pointer,"task")+" · "+Json.Str(pointer,"file")+" 第 "+Json.Num(pointer,"line")+" 行";
     runningRl=Json.Bool(state,"running")&&!alarm;
    }
    if(!fresh)message=summary;

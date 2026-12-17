@@ -17,6 +17,7 @@ class RokaeXCore:
             raise ValueError('珞石终止符须为 CR、LF 或 CRLF。')
         self.address = address
         self.terminator = self.TERMINATORS[terminator]
+        self.sdk = None
         self.pending = b''
         self.capabilities = {
             key: dict(supported=False, reason='珞石 xCore 当前连接只读。')
@@ -80,10 +81,23 @@ class RokaeXCore:
                     source='珞石 xCore · 只读工程列表')
 
     def state(self):
-        return dict(identity='ROKAE xCore @%s:%s' % self.address, brand=self.brand,
+        info=None
+        if self.sdk:
+            try:
+                info=self.sdk.request(dict(op='sample'))
+            except Exception as exc:
+                self.close_sdk()
+                info=dict(disconnected=True,issue=str(exc))
+        return dict(rl_sdk=info, identity='ROKAE xCore @%s:%s' % self.address, brand=self.brand,
                     controller='xCore 外部通信', running=self.flag('robot_running_state'),
                     servo=self.flag('motor_on_state'), alarm=self.flag('fault_state'),
-                    mode='只读', remote=None)
+                    mode='RL SDK' if self.sdk else '只读', remote=None)
+
+    def close_sdk(self):
+        sdk,self.sdk=self.sdk,None
+        if sdk:
+            sdk.close()
 
     def close(self):
+        self.close_sdk()
         self.socket.close()

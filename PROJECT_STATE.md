@@ -1,6 +1,16 @@
-# MECH-GZC 开发交接 · 2026-12-16
+# MECH-GZC 开发交接 · 2026-12-17
 
-**当前状态**　桌面目标版 v3.81.0.82，分支 `codex/station-select-connect`。保留 v3.81.0.78 问题画布。IO 总表已内嵌，工程 IO 保留原方案与 Viz 功能。
+**当前状态**　桌面目标版 v3.81.0.86，分支 `codex/viz-rokae-rl`。包含 .85 的 Viz 场景与 RL 草稿生成，以及 .86 的珞石工作区。操作说明见 [珞石工作区](docs/rokae-86.md)。
+
+## v3.81.0.86 珞石工作区
+
+- 标准接口 → 珞石 xCore → RL 程序。TCP 连接仍为只读。显式接入 SDK 可能重置运动，工程导入、加载、回 Main 和运行会影响真实控制器。单步仅在本地查看文本，跟随文件只读磁盘文件。控制器侧单步和源码回读尚未接入。
+- 桌面更新需同步主程序、程序/robot_control.py、程序/rokae_xcore.py、程序/rokae_session.py 和程序/viz_rokae_rl.py。SDK 子进程使用 IO总表/runtime/rokae 中的 Python 和 SDK。
+- 离线检查包含 tests/test_rokae_session.py、tests/test_rokae_linked.py、tests/test_rokae_direct.py、tests/test_viz_rokae_rl.py 及两组在线程序回归。WPF 隔离窗口已验证文件冲突保护、ZIP 读取、执行行和断开清除。实机及混合 DPI 未测。
+
+## v3.81.0.85 读取 Viz 与生成 RL
+
+- 复用当前 Viz 只读场景及已保存流程。纯六轴关节链可生成运动草稿。视觉分支交由 Viz 规划，草稿只取单包路径。实际工程场景加载已验，未做 RobotAssist 编译与真实机器人运行。
 
 ## 接手先看
 

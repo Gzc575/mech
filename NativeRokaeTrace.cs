@@ -102,6 +102,9 @@ public partial class Tool {
   if(summary!=rlLastSummary){RecordRl(summary.Length>0?summary:"珞石连接已断开");rlLastSummary=summary;}
   var t=d==null?null:d.rl_trace;
   rlAxes=d==null?null:d.axes_deg;
+  var sdk=RlSample();
+  var axes=Numbers(Json.Value(sdk,"axes"));
+  if(axes.Length==6)rlAxes=axes;
   if(rlRenderAxes!=null)rlRenderAxes(rlAxes);
   if(t!=null&&(t.Length!=16||t.Any(x=>Double.IsNaN(x)||Double.IsInfinity(x))||
      t[1]<1||t[1]>999999||t[2]<1||t[2]>999999||t[15]<1||t[15]>4||t[15]!=Math.Floor(t[15])))t=null;
