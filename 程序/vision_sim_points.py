@@ -67,12 +67,17 @@ def main(viz,log):
 
 
 
-def expand_flow(graph, jobs):
-    """Expand a finite offline run by following only the selected Viz ports."""
+def flow_steps(graph, jobs, mode="strict", live=None):
+    """Shared transition interpreter. A snapshot cycle is represented by a back edge."""
     nodes = {n['step']:n for n in graph['points']}
     poses = {j['name']:j['poses'] for j in jobs}
     index = dict.fromkeys(poses, 0)
-    counters, seen, trace = {}, set(), []
+    counters, seen, pending = {}, {}, set()
+    captures=0
+    previous=None
+    length=0
+    if mode not in ('strict','traverse','live'):
+        raise ValueError('未知仿真模式')
     def dest(node, port):
         targets = node['ports'].get(str(port), [])
         if len(targets)>1:
@@ -82,14 +87,26 @@ def expand_flow(graph, jobs):
     def available(service):
         if service not in poses:
             raise ValueError('缺少 Vision 输出，不能视作无料：'+str(service))
+        if live is not None:
+            if service in pending:
+                poses[service]=live.read(service)
+                pending.remove(service)
+            if poses[service] is None:
+                raise ValueError('未触发本轮拍照，不能复用旧点')
         return index[service]<len(poses[service])
 
     pc=graph['entry']
     while pc is not None:
-        state=(pc,tuple(index.items()),tuple(sorted(counters.items())))
-        if state in seen or len(trace)>=1200:
-            raise ValueError(f'步骤 {pc} 循环无进展或超过 1200 步，未截断生成')
-        seen.add(state)
+        state=(pc,tuple(index.items()),tuple(sorted(counters.items())),previous)
+        if state in seen:
+            start,old=seen[state]
+            if mode=='strict' and captures>old and previous is not None:
+                return start
+            raise ValueError(f'步骤 {pc} 循环无进展')
+        if len(seen)>=1200:
+            raise ValueError('单段流程超过 1200 步，未截断生成')
+        seen[state]=(length,captures)
+        length+=1
         node=nodes[pc]
         kind, d, service = node['motion'],node['parameters'],node['service']
         step=dict(id=pc,name=node['name'],kind=kind)
@@ -98,8 +115,18 @@ def expand_flow(graph, jobs):
             port=d.get('outPortWhenSkip',0)
             step.update(kind='skip',detail='跳过')
         elif kind=='visual_look':
-            available(service)
-            step['detail']=f'{service} · Vision 快照 {len(poses[service])} 点'
+            if mode!='traverse':
+                index[service]=0
+                captures+=1
+            if live is not None:
+                live.trigger(service)
+                seen.clear()
+                pending.add(service)
+                poses[service]=None
+                step['detail']=f'{service} · 已触发本轮拍照'
+            else:
+                available(service)
+                step['detail']=f'{service} · Vision 快照 {len(poses[service])} 点'
         elif kind=='check_look':
             if d.get('checkCustomKey') or d.get('labels'):
                 raise ValueError('检查条件含自定义字段，无法判断')
@@ -127,7 +154,7 @@ def expand_flow(graph, jobs):
             step['detail']='离线通知 '+d['message']
         elif kind=='stop_execution':
             step['detail']=d.get('exitReason','停止')
-            trace.append(step)
+            yield step
             break
         elif kind in ('move','relative_move','visual_move'):
             if d.get('useGlobalVariable') or d.get('approachEnabled') or d.get('departureEnabled') or any(d.get(k) for k in ('xOffset','yOffset','zOffset')):
@@ -152,20 +179,35 @@ def expand_flow(graph, jobs):
                 if not available(service):
                     # Do not synthesize a pre-pick waypoint when the next queue is empty.
                     branch=dest(ref,1)
-                    trace.append(dict(id=ref['step'],guard_step=node['step'],name=ref['name'],kind='empty',
-                                      detail=service+(' 已耗尽，走失败口' if branch else ' 已耗尽，等待下一批')))
+                    yield dict(id=ref['step'],guard_step=node['step'],name=ref['name'],kind='empty',
+                                      detail=service+(' 已耗尽，走失败口' if branch else ' 已耗尽，等待下一批'))
                     pc=branch
                     continue
                 i=index[service]
-                step.update(target=poses[service][i],vision=True,detail=f'{service} #{i+1}')
+                step.update(target=poses[service][i],vision=True,tcpResult=live is not None,detail=f'{service} #{i+1}')
                 if kind=='visual_move':
                     index[service]+=1
         else:
             raise ValueError(f'未支持的 Viz 步骤 {pc} {kind}')
         pc=dest(node,port)
         step['port']=port
-        trace.append(step)
-    return trace
+        if kind in ('move','relative_move','visual_move') and not node['skipped']:
+            previous=(pc,tuple(step.get('target',())))
+        yield step
+
+
+def collect_flow(graph,jobs,mode):
+    it=flow_steps(graph,jobs,mode)
+    rows=[]
+    while True:
+        try:
+            rows.append(next(it))
+        except StopIteration as stop:
+            return dict(flow=rows,repeat=stop.value if stop.value is not None else -1)
+
+
+def expand_flow(graph,jobs):
+    return collect_flow(graph,jobs,'strict')['flow']
 
 
 def load_graph(viz):
@@ -203,9 +245,26 @@ def load_graph(viz):
 
 def workflow(viz,log):
     graph=load_graph(viz)
-    result=main(viz,log)
+    try:
+        result=main(viz,log)
+    except (FileNotFoundError,ValueError) as exc:
+        if not isinstance(exc,FileNotFoundError) and '没有匹配本方案' not in str(exc):
+            raise
+        result=dict(type='result',jobs=[])
+    solution=json.loads((Path(graph['workflow']).parent.parent/'.msoln').read_text('utf-8-sig'))
+    required={n['service'] for n in graph['points'] if n['motion']=='visual_look'}
+    if required.difference(j['name'] for j in result['jobs']):
+        if solution['viz_project']!=Path(graph['workflow']).parent.name:
+            raise ValueError('方案与 Viz 工程不匹配')
+        jobs=[dict(name=name,job=solution['vis_projects'][name],poses=[],time='无离线快照') for name in sorted(required)]
+        return dict(type='result',jobs=jobs,flow=[],repeat=-1,noSnapshot=True,
+                    constraints=graph['constraints'],digest=graph['digest'])
     result['constraints']=graph['constraints']
-    result.update(flow=expand_flow(graph,result['jobs']),digest=graph['digest'],reachable=len(graph['points']))
+    result.update(collect_flow(graph,result['jobs'],'strict'),digest=graph['digest'],reachable=len(graph['points']))
+    try:
+        result['traverse']=collect_flow(graph,result['jobs'],'traverse')
+    except ValueError as exc:
+        result['traverseError']=str(exc)
     return result
 
 

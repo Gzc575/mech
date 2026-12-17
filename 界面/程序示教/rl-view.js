@@ -49,11 +49,14 @@ function segment(l,a,b){
  const n=Math.max(1,Math.ceil(Math.max(...b.map((v,i)=>Math.abs(v-a[i])))/(.035)));
  for(let j=1;j<=n;j++)append(l,forward(b.map((v,i)=>a[i]+(v-a[i])*j/n)));
 }
-let previous=DATA.start;
+function setPlan(seq,start=DATA.start){
+empty(planned);let previous=start;
 append(planned,forward(previous));
-for(const step of DATA.seq)if(step[2]){
+for(const step of seq)if(step[2]){
  const next=step[2].map(x=>x*rad);segment(planned,previous,next);previous=next;
 }
+}
+setPlan(DATA.seq);
 function paintPaths(){
  const w=canvas.width,h=canvas.height;
  if(overlay.width!==w||overlay.height!==h){overlay.width=w;overlay.height=h;invalidate()}
@@ -98,6 +101,7 @@ function draw(q,record=false){
  if(record){
   if(!walked.points.length)append(walked,forward(joints));
   segment(walked,joints,q);
+  if(walked.points.length>50000){walked.points.splice(0,5000);walked.path=null}
  }
  joints=q.slice();forward(q,true);
  $('readout').textContent='TCP mm　'+tcp.toArray().map(v=>(1000*v).toFixed(1)).join('　')+'\nJ °　'+q.map(v=>(v/rad).toFixed(1)).join('  ');
@@ -134,5 +138,5 @@ $('fit').onclick=fitPaths;
 $('trail').onclick=()=>{$('paths').hidden=!$('paths').hidden;$('trail').setAttribute('aria-pressed',!$('paths').hidden);paintPaths()};
 $('stage-status').textContent='Viz · '+DATA.project;
 $('stage').title='左键旋转 · 滚轮缩放 · 右键平移';orbit();draw(joints);
-return {view:()=>({az,el,dist,fitted,target:target.toArray()}),draw,rad,getJoints:()=>joints,clear:()=>{empty(walked);empty(measured)}};
+return {setPlan:(seq,start)=>{setPlan(seq,start);if(fitted&&!start)fitPaths();else paint()},view:()=>({az,el,dist,fitted,target:target.toArray()}),draw,rad,getJoints:()=>joints,clear:()=>{empty(walked);empty(measured)}};
 }

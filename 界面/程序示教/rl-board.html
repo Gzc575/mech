@@ -234,12 +234,12 @@ body.teach-popup main{max-width:none;padding:12px}
 <main data-enter>
   <div class="mast">
     <div><h1>机器人程序</h1><p class="sub" id="controller">珞石 NB80-50/2.6 · xCore</p></div>
-    <div class="actions"><button id="full-sim">在仿真页打开</button><button id="step">单步仿真</button><button id="run" class="primary">运行仿真</button><button id="stop" class="stop" disabled>停止</button></div>
+    <div class="actions"><button id="full-sim">在仿真页打开</button><select id="playMode" aria-label="视觉取点模式" style="padding:7px 10px;border-radius:16px;width:auto"><option value="strict">按 Viz 流程</option><option value="live">实时 Vision</option><option value="traverse">遍历测试</option></select><button id="step">单步仿真</button><button id="run" class="primary">运行仿真</button><button id="restart">重新运行</button><button id="stop" class="stop" disabled>停止</button></div>
   </div>
   <div class="robot-tools">
     <span class="robot-link-state" id="robot-link-state" aria-live="polite">控制柜未连接</span>
     <div class="robot-modes" aria-label="运行模式"><button id="sim-mode" aria-pressed="true">仿真</button><button id="real-mode" aria-pressed="false">实机</button></div>
-    <button id="desktop-read">示教工具</button><button id="desktop-draft" hidden>同步草稿</button><button id="robot-arm" hidden disabled>解锁执行</button><button id="robot-deploy" hidden disabled>上传并核验</button><button id="robot-stop" hidden disabled>停止实机程序</button><button id="robot-step" disabled hidden>实机单步</button><button id="robot-run" disabled hidden>运行机器人</button><span id="desktop-notice" class="robot-link-state" role="status"></span>
+    <button id="reloadViz">重新读取 Viz</button><button id="applyViz" title="仅更新 Viz 显示姿态，不写工程文件">更新到 Viz</button><button id="desktop-read">示教工具</button><button id="desktop-draft" hidden>同步草稿</button><button id="robot-arm" hidden disabled>解锁执行</button><button id="robot-deploy" hidden disabled>上传并核验</button><button id="robot-stop" hidden disabled>停止实机程序</button><button id="robot-step" disabled hidden>实机单步</button><button id="robot-run" disabled hidden>运行机器人</button><span id="desktop-notice" class="robot-link-state" role="status"></span>
   <button id="setup">柜内配置</button><button id="save-project" title="保存模型、程序、点位、通信配置与已导入的变量副本，供另一台电脑离线打开">保存工程</button><button id="export" title="生成包含任务、点位和变量的 2.2.2 工程 ZIP">导出 RL 工程</button><span id="missing"></span></div>
   <div class="app">
 
@@ -395,11 +395,12 @@ const widths=()=>['program','inspector'].map(id=>$(id).getBoundingClientRect().w
  };
 });
 
-const tell=op=>parent.postMessage({stage:'rl-panel',op},location.origin);
+const tell=(op,fields={})=>{if(!embedded)parent.postMessage({stage:'rl-panel',op,...fields},location.origin)};
 $('desktop-read').onclick=()=>tell('native');
 let loaded=false;
 window.addEventListener('message',e=>{
  if(embedded||e.source!==parent||e.origin!==location.origin)return;
+ if(e.data.kind==='rl-reply'){window.boardReply?.(e.data);return}
  if(e.data.kind==='pause'){window.pauseBoard?.();window.boardAxes?.(null);return}
  if(e.data.kind==='rl-axes'){window.boardAxes?.(e.data.axes,e.data.newSession);return}
  if(e.data.kind!=='rl-data'||loaded)return;
@@ -417,7 +418,8 @@ if(embedded){
   const {data,state}=JSON.parse(embedded);
   document.title=data.project+' · MECH-GZC 离线工程';
   $('controller').textContent='珞石 NB80-50/2.6 · 离线工程　/　'+data.project;
-  for(const id of ['real-mode','desktop-read','measured'])$(id).style.display='none';
+  for(const id of ['real-mode','desktop-read','measured','reloadViz','applyViz'])$(id).style.display='none';
+  $('playMode').querySelector('[value=live]').disabled=true;
   installProgram(data,createScene(data,data.mesh,state.view),state);
  }catch(error){
   $('controller').textContent='工程无法打开，请检查文件完整性和浏览器 WebGL 支持。';

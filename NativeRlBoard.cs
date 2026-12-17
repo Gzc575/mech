@@ -8,7 +8,7 @@ using System.Windows.Media.Media3D;
 namespace MechMindExportTool {
 public partial class Tool {
  bool boardActive;
- Action<string> boardEvent;
+ Action<Dictionary<string,object>> boardEvent;
 
  void BoardPost(object message){
   if(standardProgramView!=null&&standardProgramView.CoreWebView2!=null)
@@ -31,12 +31,11 @@ public partial class Tool {
   BoardPost(new{kind="rl-visibility",show=show});
  }
 
- static object BoardData(string project,GzcVizLiveLayer layer,NbArm arm,Dictionary<string,object> batch,
-  List<SimMove> moves,Dictionary<string,object> result){
-  if(Json.Str(result,"digest")!=Json.Str(batch,"digest"))throw new Exception("Viz 版本不一致。");
+ static List<object> BoardSequence(Dictionary<string,object> batch,List<SimMove> moves,out int repeat){
   var seq=new List<object>();
-  int k=0;
+  int k=0,n=0;repeat=-1;
   foreach(var node in Json.Rows(batch["flow"])){
+   if(n++==(int)Json.Num(batch,"repeat",-1))repeat=seq.Count;
    string kind=Json.Str(node,"kind");
    int id=(int)Json.Num(node,node.ContainsKey("guard_step")?"guard_step":"id");
    string label=(Json.Str(node,"name")+" "+Json.Str(node,"detail")).Trim();
@@ -52,6 +51,24 @@ public partial class Tool {
    }
   }
   if(k!=moves.Count)throw new Exception("流程与仿真程序不一致。");
+  return seq;
+ }
+
+ static object BoardData(string project,GzcVizLiveLayer layer,NbArm arm,Dictionary<string,object> batch,
+  List<SimMove> moves,Dictionary<string,object> result,bool down){
+  if(Json.Str(result,"digest")!=Json.Str(batch,"digest"))throw new Exception("Viz 版本不一致。");
+  int repeat;
+  var seq=BoardSequence(batch,moves,out repeat);
+  List<object> traversal=null;
+  string traversalError=Json.Str(batch,"traverseError");
+  if(batch.ContainsKey("traverse")){
+   try{
+    var data=(Dictionary<string,object>)batch["traverse"];
+    data["digest"]=batch["digest"];int ignored;
+    var all=SimMove.Parse(CompileVizFlow(arm,arm.q,data,down),arm);
+    traversal=BoardSequence(data,all,out ignored);
+   }catch(Exception e){traversalError=e.GetBaseException().Message;}
+  }
   string mesh;
   using(var buffer=new MemoryStream())
   using(var writer=new BinaryWriter(buffer)){
@@ -73,7 +90,7 @@ public partial class Tool {
    mesh=Convert.ToBase64String(buffer.GetBuffer(),0,(int)buffer.Length);
   }
   var t=arm.tcp;
-  return new{project=Path.GetFileName(project),seq=seq,start=arm.q,limits=new[]{arm.lo,arm.hi},max=arm.jointLimit,
+  return new{project=Path.GetFileName(project),seq=seq,noSnapshot=Json.Bool(batch,"noSnapshot"),repeat=repeat,traversal=traversal,traversalError=traversalError,start=arm.q,limits=new[]{arm.lo,arm.hi},max=arm.jointLimit,
    vendor=Json.Value(result,"vendor"),digest=result["digest"],jobs=batch["jobs"],locks=arm.locks,source=result["source"],nodes=result["steps"],bindings=result["bindings"],
    tcp=new[]{t.M11,t.M12,t.M13,0,t.M21,t.M22,t.M23,0,t.M31,t.M32,t.M33,0,t.OffsetX,t.OffsetY,t.OffsetZ,1},mesh=mesh};
  }

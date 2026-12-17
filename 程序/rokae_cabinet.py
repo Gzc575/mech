@@ -152,7 +152,7 @@ def compile_flow(graph,jobs,down=True):
                 code+=fail('holding==true')+test(f'idx{j}>total{j}',goto(edge(ref,1)))
                 code+=transfer(f'buf{j}[idx{j}]','raw',True)
                 code+=write('grip',[0,0,0,0,1,0,0] if down else [0,0,0,1,0,0,0])
-                code+=['tcp=PoseMult(raw,grip);']
+                code+=['tcp=raw;']  # 102 already returns the tool target. Keep grip for object-relative placement.
                 if kind=='relative_move':code+=['tcp.z=tcp.z+'+num(d['pose'][2]*1000)+';']
             bindings.add(f'GzcRef{i}')
             code+=transfer('tgt','tcp')+[f'tgt.conf=GzcRef{i}.conf;','axes=CJointT();','sol=CalcJointT(tgt,GzcTool,GzcBase);']

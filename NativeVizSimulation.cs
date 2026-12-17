@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
@@ -21,7 +21,9 @@ public partial class Tool {
   var modes=new WrapPanel();body.Children.Add(modes);
   var sim=new StackPanel();body.Children.Add(sim);body.Children.Add(manual);
   var head=new WrapPanel();var feed=new WrapPanel();var playback=new WrapPanel();
-  sim.Children.Add(head);sim.Children.Add(feed);
+  sim.Children.Add(head);
+  var moreVision=new Expander{Header="Vision 快照与草稿工具",Content=feed,Margin=new Thickness(5)};
+  sim.Children.Add(moreVision);
   var info=SLText("");info.TextWrapping=TextWrapping.Wrap;sim.Children.Add(info);
   var grid=new Grid{Height=415,Margin=new Thickness(0,6,0,6)};
   grid.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(55,GridUnitType.Star)});
@@ -29,7 +31,7 @@ public partial class Tool {
   var inspector=new SimInspector(this);
   var connection=new VisionConnection(this);
   inspector.panel.Children.Add(connection.pane);
-  head.Children.Add(SLButton("Vision 通信",connection.Open));
+  feed.Children.Add(SLButton("Vision 通信",connection.Open));
   grid.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(267)});
   var properties=new ScrollViewer{Content=inspector.panel,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
   Grid.SetColumn(properties,2);grid.Children.Add(properties);
@@ -269,10 +271,7 @@ public partial class Tool {
     string log=picked;
     if(String.IsNullOrEmpty(log)){
     var processes=Process.GetProcessesByName("mmind_vision");
-    if(processes.Length!=1)throw new Exception("请仅打开一个对应的 Mech-Vision 实例。");
-    string folder=Path.Combine(Path.GetDirectoryName(processes[0].MainModule.FileName),"logs");
-    log=Path.Combine(folder,DateTime.Now.ToString("yyyy-MM-dd")+".log");
-    if(!File.Exists(log))throw new Exception("今天还没有 Vision 输出日志。");
+    log=processes.Length==1?Path.Combine(Path.GetDirectoryName(processes[0].MainModule.FileName),"logs",DateTime.Now.ToString("yyyy-MM-dd")+".log"):"-";
     }
     var result=await SceneProcess(ExportPython(),"-I -B -X utf8 "+Quote(Path.Combine(home,"程序","vision_sim_points.py"))+" "+Quote(project)+" "+Quote(log));
     if(revision!=version||!same())return;
@@ -390,13 +389,17 @@ public partial class Tool {
    try{
     stop();guard();
     if(batch==null)throw new Exception("请先刷新 Vision 并确认 Viz 工程。");
+    if(Json.Bool(batch,"noSnapshot")){
+     status.Text="缺少离线快照。可在程序调试页选择实时 Vision。";
+     if(buildBoard!=null)buildBoard();return;
+    }
     var text=configured(CompileVizFlow(robot,homePose,batch,down.IsChecked==true,inspector.Channel,inspector.Active));
     SimMove.Parse(text,robot);
     if(!discard())return;
     fill(text,"");generated=true;baseline=code.Text;dirty=false;
     parse();draw(homePose);select(0);showSpeed();
     if(buildBoard!=null)buildBoard();
-    status.Text="Viz 全流程 · "+plan.Count+" 步 · "+plan.Count(x=>!x.Logic)+" 个运动 · Vision 抓取快照 · 仅离线，未检测碰撞";
+    status.Text="Viz 流程预览 · "+plan.Count+" 步 · "+plan.Count(x=>!x.Logic)+" 个运动 · Vision 抓取快照 · 仅离线，未检测碰撞";
    }catch(Exception ex){
     if(automatic&&generated&&!dirty){fill("","");generated=false;}
     status.Text=ex.GetBaseException().Message;
@@ -512,7 +515,7 @@ public partial class Tool {
    grid.MinWidth=600;
    stage.Visibility=show?Visibility.Visible:Visibility.Collapsed;
    grid.ColumnDefinitions[1].Width=show?new GridLength(45,GridUnitType.Star):new GridLength(0);
-   grid.Height=Math.Max(325,rlWorkspaceView.ActualHeight-modes.ActualHeight-head.ActualHeight-feed.ActualHeight-info.ActualHeight-playback.ActualHeight-status.ActualHeight-95);
+   grid.Height=Math.Max(325,rlWorkspaceView.ActualHeight-modes.ActualHeight-head.ActualHeight-moreVision.ActualHeight-info.ActualHeight-playback.ActualHeight-status.ActualHeight-95);
   };
   sceneToggle.Checked+=(a,b)=>{sizeBoard();fit();};sceneToggle.Unchecked+=(a,b)=>sizeBoard();
   // Only local editing operations cross this bridge. Cabinet commands stay native.
@@ -597,27 +600,93 @@ public partial class Tool {
   });
   modes.Children.Insert(0,back);
   back.Visibility=Visibility.Visible;
+  var session=new BoardSession(this);
+  double[] vizBaseline=null;
+  bool applying=false;
   buildBoard=async ()=>{
+   session.Stop();
    int request=++requestId;
    ready=false;
    var snapshot=batch;var arm=robot;
-   var moves=plan;
+   var moves=Json.Bool(snapshot,"noSnapshot")?new List<SimMove>():plan;
    try{
     var result=await SceneToolProcess("rokae_cabinet.py",new{project=project,suite=Suite,locks=new[]{2,2,2},down=down.IsChecked==true,
      digest=Json.Str(snapshot,"digest")},false,ExportPython());
     if(request!=requestId||batch!=snapshot||robot!=arm||!same()||!sim.IsVisible)return;
-    var payload=BoardData(project,layer,arm,snapshot,moves,result);
+    var payload=BoardData(project,layer,arm,snapshot,moves,result,down.IsChecked==true);
+    vizBaseline=(double[])arm.q.Clone();
     BoardPost(new{kind="rl-batch",payload=payload});
    }catch(Exception error){if(request==requestId)status.Text="柜内程序页未加载 · "+error.GetBaseException().Message;}
   };
-  boardEvent=op=>{
+  boardEvent=async msg=>{
+   string op=Json.Str(msg,"op");
+   if(op=="stop-live"){session.Stop();return;}
+   if(op=="reload"||op=="pose"||op=="next"){
+    if(!boardActive)return;
+    double token=Json.Num(msg,"token");
+    Action<string> fail=reason=>BoardPost(new{kind="rl-reply",token=token,error=reason});
+    try{
+     if(op=="reload"){
+      if(applying||loading)throw new Exception("请等待上次操作完成。");
+      session.Stop();preferBoard=true;SetBoard(false);
+      LiveStop();await connect();return;
+     }
+     if(!ready||batch==null||!same()||Json.Str(msg,"digest")!=Json.Str(batch,"digest"))
+      throw new Exception("Viz 已变化，请重新读取。");
+     var axes=Numbers(Json.Value(msg,"axes"));
+     if(!robot.Valid(axes))throw new Exception("显示关节超限。");
+     if(op=="pose"){
+      if(applying)throw new Exception("正在同步显示。");
+      applying=true;
+      try{
+       var cfg=(Dictionary<string,object>)liveFrame["config"];
+       var geo=(Dictionary<string,object>)liveFrame["geometry"];
+       int generation=liveEpoch;
+       var res=await SceneToolProcess("rl_session.py",new{project=project,pid=liveSourcePid,servicePort=liveServicePort,
+        axes=axes,before=vizBaseline,tcp=cfg["tcp_in_flange"],tool=cfg["current_tool_index"],basePose=geo["robot_base_pose"]});
+       if(generation!=liveEpoch)throw new Exception("Viz 已切换，请重新读取。");
+       vizBaseline=Numbers(res["axes"]);
+       BoardPost(new{kind="rl-reply",token=token,pose=true});
+      }finally{applying=false;}
+      return;
+     }
+     string host=Json.Str(msg,"ip");
+     int port=(int)Json.Num(msg,"port");
+     if(!session.Started&&MessageBox.Show(standardProgramWindow,"将连接 "+host+" · "+port+" 的梅卡标准接口并触发真实拍照。请确认是专用 Vision 服务且允许拍照。仅仿真运动。","实时 Vision",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)
+      throw new Exception("未启动实时 Vision。");
+     var options=Numbers(msg["locks"]);
+     if(options.Length!=3||options.Any(x=>x<0||x>2||x!=(int)x))throw new Exception("关节约束参数无效。");
+     var req=new{project=project,digest=batch["digest"],axes=axes,ip=host,port=port,timeout=Json.Num(msg,"timeout"),job=msg["job"],
+      jobs=Json.Rows(batch["jobs"]).Select(j=>new{name=Json.Str(j,"name"),job=Json.Num(j,"job")}).ToArray()};
+     session.Step(req,row=>{
+      try{
+       if(Json.Str(row,"type")!="result")throw new Exception(Json.Str(row,"message"));
+       if(!same()||!boardActive)throw new Exception("场景已变化。");
+       var nodes=Json.Rows(row["flow"]);
+       var seq=new List<object>();
+       if(nodes.Count>0){
+        row["digest"]=batch["digest"];
+        int ignored;
+        var old=robot.locks;
+        try{
+         robot.locks=options.Select(x=>(int)x).ToArray();
+         var text=CompileVizFlow(robot,axes,row,down.IsChecked==true,-1,1,Json.Bool(msg,"held"));
+         seq=BoardSequence(row,SimMove.Parse(text,robot),out ignored);
+        }finally{robot.locks=old;}
+       }
+       BoardPost(new{kind="rl-reply",token=token,seq=seq,fresh=row["fresh"]});
+      }catch(Exception ex){session.Stop();fail(ex.GetBaseException().Message);}
+     });
+    }catch(Exception ex){if(op=="next")session.Stop();fail(ex.GetBaseException().Message);}
+    return;
+   }
    if(op=="ready"&&same()&&batch!=null){
     ready=true;back.Visibility=Visibility.Visible;
     if(preferBoard&&!real.IsExpanded&&index<0&&!following&&sim.IsVisible)SetBoard(true);
    }else if(op=="failed"){
     ready=false;SetBoard(false);status.Text="三维调试页加载失败，保留本地示教。";
    }else if(op=="native"||op=="device"){
-    preferBoard=false;SetBoard(false);
+    session.Stop();preferBoard=false;SetBoard(false);
     if(op=="device")real.IsExpanded=true;
    }
   };
@@ -659,8 +728,8 @@ public partial class Tool {
    initialized=true;
    rlWorkspaceView.SizeChanged+=(a,b)=>sizeBoard();
    var owner=standardProgramWindow;
-   head.SizeChanged+=(a,b)=>sizeBoard();feed.SizeChanged+=(a,b)=>sizeBoard();
-   owner.Closed+=(a,b)=>{real.IsExpanded=false;revision++;detach();stop();nbPreviewVisible=false;if(!prior){liveRobotFollow.IsChecked=false;LiveUpdateViews();}};
+   head.SizeChanged+=(a,b)=>sizeBoard();moreVision.SizeChanged+=(a,b)=>sizeBoard();
+   owner.Closed+=(a,b)=>{session.Stop();real.IsExpanded=false;revision++;detach();stop();nbPreviewVisible=false;if(!prior){liveRobotFollow.IsChecked=false;LiveUpdateViews();}};
    if(lastRlDraft.Length>0&&File.Exists(lastRlDraft))try{loadProgram(lastRlDraft);}catch(Exception err){status.Text=err.Message;}
    mode(true);
   };

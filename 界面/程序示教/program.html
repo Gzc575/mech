@@ -2008,14 +2008,14 @@ if(desktopProgramHost){
    board.src='./rl-board.html';document.body.append(board);
   }
   if(!board)return;
-  if(m.kind==='rl-axes')board.contentWindow.postMessage(m,location.origin);
+  if(m.kind==='rl-axes'||m.kind==='rl-reply')board.contentWindow.postMessage(m,location.origin);
   if(m.kind==='rl-visibility')board.style.display=m.show?'block':'none';
   if(m.kind==='rl-pause'||(m.kind==='rl-visibility'&&!m.show))board.contentWindow.postMessage({kind:'pause'},location.origin);
  });
  window.addEventListener('message',e=>{
   if(!board||e.source!==board.contentWindow||e.origin!==location.origin||e.data?.stage!=='rl-panel')return;
   if(e.data.op==='load')board.contentWindow.postMessage({kind:'rl-data',payload:packet},location.origin);
-  else if(['ready','native','device','failed'].includes(e.data.op))desktopProgramHost.postMessage({stage:'rl-panel',op:e.data.op});
+  else if(['ready','native','device','failed','next','stop-live','reload','pose'].includes(e.data.op))desktopProgramHost.postMessage(e.data);
  });
 }
 </script></html>

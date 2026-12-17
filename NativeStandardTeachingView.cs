@@ -295,7 +295,11 @@ public partial class Tool {
     if(e.Source!=StandardProgramUri)return;
     var payload=Json.Read(e.WebMessageAsJson);
     if(Json.Str(payload,"stage")=="rl-panel"){
-     if(boardEvent!=null&&StandardTargetAdapter()=="rokae_xcore"&&view.IsVisible)boardEvent(Json.Str(payload,"op"));
+     // Let WebView2 finish its callback before showing the Vision confirmation dialog.
+     var handler=boardEvent;
+     if(handler!=null)view.Dispatcher.BeginInvoke(new Action(()=>{
+      if(handler==boardEvent&&StandardTargetAdapter()=="rokae_xcore"&&view.IsVisible)handler(payload);
+     }));
      return;
     }
     if(Json.Str(payload,"stage")=="rl-editor"){

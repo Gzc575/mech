@@ -6,12 +6,12 @@ using System.Windows.Media.Media3D;
 
 namespace MechMindExportTool {
 public partial class Tool {
- internal static string CompileVizFlow(NbArm arm,double[] start,Dictionary<string,object> batch,bool down,int outputPort=-1,int activeBit=1){
+ internal static string CompileVizFlow(NbArm arm,double[] start,Dictionary<string,object> batch,bool down,int outputPort=-1,int activeBit=1,bool held=false){
   var output=new StringBuilder("GLOBAL PROC GZC_VizFlow()\r\n    VAR jointtarget targetAxes;\r\n    VAR int flowStep;\r\n    // GZC OFFLINE PREVIEW ONLY\r\n    RETURN;\r\n");
   output.AppendLine("    // Viz "+Json.Str(batch,"digest")+" | Vision snapshot | OFFLINE ONLY");
   var seed=start;
   Matrix3D previous=arm.Frames(seed)[8],grip=Matrix3D.Identity;
-  bool held=false;
+  if(held&&down)grip=NbArm.R(new Vector3D(1,0,0),Math.PI);
   foreach(var node in Json.Rows(batch["flow"])){
    string kind=Json.Str(node,"kind");
    string id=Json.Num(node,"id").ToString("0");
@@ -26,10 +26,10 @@ public partial class Tool {
     Matrix3D target;
     if(Json.Bool(node,"vision")){
      var raw=NbArm.Pose(node["target"]);
-     target=down?NbArm.R(new Vector3D(1,0,0),Math.PI)*raw:raw;
+     target=down&&!Json.Bool(node,"tcpResult")?NbArm.R(new Vector3D(1,0,0),Math.PI)*raw:raw;
      target.OffsetZ+=Json.Num(node,"z");
      if(kind=="visual_move"){
-      grip=target*NbArm.Inv(raw);
+      grip=down?NbArm.R(new Vector3D(1,0,0),Math.PI):Matrix3D.Identity;
       held=true;
      }
     }else if(kind=="relative_move"){

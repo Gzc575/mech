@@ -20,7 +20,7 @@ const fmt=i=>(lines[i]?.file==='main.mod'?'':(lines[i]?.file||'').replace('.mod'
 const label=(t,field)=>'<label>'+t+'</label>'+field;
 function input(id,val,placeholder=''){return '<input id="'+id+'" value="'+esc(val)+'" placeholder="'+esc(placeholder)+'" autocomplete="off">'}
 function choice(id,a,v){return '<select id="'+id+'">'+Object.entries(a).map(([k,t])=>'<option value="'+k+'" '+(v==k?'selected':'')+'>'+esc(t)+'</option>').join('')+'</select>'}
-function log(t){let li=document.createElement('li');li.textContent=t;$('log').prepend(li);historyList.unshift(t);if($('log').children.length>20)$('log').lastChild.remove()}
+function log(t){let li=document.createElement('li');li.textContent=t;$('log').prepend(li);historyList.unshift(t);if(historyList.length>500)historyList.pop();if($('log').children.length>20)$('log').lastChild.remove()}
 const ident=s=>/^[A-Za-z_][A-Za-z0-9_]{0,30}$/.test(s);
 const review=DATA.source.match(/\/\/ GZC_OFFLINE_ONLY (.+)/)?.[1];
 function missing(){
@@ -93,27 +93,38 @@ function build(){
  return rlModules(DATA,a,blocked,cfg)
 }
 const src=$('source');
-function render(keep=true){
- lines=build();steps=[];
+let mode='strict',repeat=-1,round=1,token=0,pending=false,liveCount=0,onlineRows=[],fresh={},failed=false;
+const sequence=()=>mode==='live'?onlineRows:mode==='traverse'?DATA.traversal:DATA.seq;
+function mapSteps(){
+ steps=[];repeat=-1;
  const find=(id,key)=>lines.findIndex(l=>l.id===id&&l.key===key);
  const locate=(id,i)=>fold?find(id,'call'):i;
- for(const [id,name,q,kind] of DATA.seq){
+ let number=0;
+ for(const [id,name,q,kind] of sequence()){
+  if(mode==='strict'&&number===DATA.repeat)repeat=steps.length;
+  number++;
   const grip=name==='GRAB'||name==='DROP';
   if(!grip)lines.forEach((l,i)=>{if(l.id===id&&l.ex)steps.push({id,name:l.t.trim(),line:locate(id,i),ex:l.ex})});
   const key=grip?'grip':kind==='empty'?'empty':q?'move':kind==='visual_look'?'look':kind==='check_look'?'read':'logic';
   let line=find(id,key);if(line<0)throw Error('步骤缺少映射 '+id);
   steps.push({id,name,q:q?.map(x=>x*rad),line:locate(id,line)});
  }
+}
+function render(keep=true){
+ lines=build();
+ if(!keep)onlineRows=[];
+ mapSteps();
+ const find=(id,key)=>lines.findIndex(l=>l.id===id&&l.key===key);
  const frag=document.createDocumentFragment();
  rows=lines.map(({id,t,key},i)=>{
   if(fold&&lines[i].file!=='main.mod')return null;
   const row=document.createElement('div');row.className='row';
   let text=esc(t).replace(/^(\s*)(GLOBAL PROC|VAR|IF|WHILE|GOTO|RETURN|MoveAbsJ|MoveL|SetDO|WaitUntil|MM_\w+)/,'$1<span class="kw">$2</span>').replace(/(\/\/.*)$/,'<span class="arg">$1</span>');
   row.title=lines[i].file+' · '+fmt(i);
-  row.innerHTML='<span class="gutter">'+lines[i].no+'</span><button class="code">'+text+'</button>';row.onclick=()=>select(i);frag.append(row);return row;
+  row.innerHTML='<span class="gutter">'+lines[i].no+'</span><button class="code">'+text+'</button>';row.onclick=()=>select(i);row.ondblclick=()=>seek(i);frag.append(row);return row;
  });
  src.replaceChildren(frag);
- $('line-count').textContent=(fold?lines.filter(l=>l.file==='main.mod').length:lines.length)+' 行 · '+steps.length+' 步';$('format').textContent='RL · '+(fold?'主程序':'全部生成模块');
+ $('line-count').textContent=(fold?lines.filter(l=>l.file==='main.mod').length:lines.length)+' 行 · '+(mode==='live'?'实时取点':repeat>=0?'循环回放':steps.length+' 步');$('format').textContent='RL · '+(fold?'主程序':'全部生成模块');
  $('fold').textContent=fold?'完整正文':'主程序';$('undo').disabled=!edits.length;
  $('missing').textContent=missing().length?'柜内待配置 '+missing().length+' 项':'待柜内编译验证';
  if(review){
@@ -135,7 +146,7 @@ function highlight(){
 }
 function showLine(i){const r=rows[i];if(!r)return;let a=r.getBoundingClientRect(),b=src.getBoundingClientRect();if(a.top<b.top||a.bottom>b.bottom)src.scrollTop+=a.top-b.top-b.height*.32}
 function say(t){$('detail').textContent=t}
-function change(fn){if(running||anim||modified!==null){say('请先复位并结束正文编辑');return false}edits.push(structuredClone(cfg));fn();render(false);return true}
+function change(fn){if(running||pending||anim||modified!==null){say('请先复位并结束正文编辑');return false}edits.push(structuredClone(cfg));fn();render(false);return true}
 function select(i){
  selected=i;const l=lines[i],id=l.id;
  $('tab').textContent=l.file;
@@ -151,7 +162,7 @@ function select(i){
   const line=lines.find(x=>x.id===id&&['look','read'].includes(x.key));
   const j=line.job??+Object.keys(cfg.job).find(k=>cfg.job[k]===Number(line.t.match(/\((\d+)/)[1]));
   const job=DATA.jobs.find(x=>x.job===j);
-  title=line.key==='look'?'触发拍照':'获取视觉结果';help='柜内通过 '+(line.key==='look'?'MM_Start_Vis 触发':'MM_Get_VisData 读取')+' Mech-Vision 工程 '+cfg.job[j]+'。本页回放已读取的 '+job.poses.length+' 个抓取点。';
+  title=line.key==='look'?'触发拍照':'获取视觉结果';help='柜内通过 '+(line.key==='look'?'MM_Start_Vis 触发':'MM_Get_VisData 读取')+' Mech-Vision 工程 '+cfg.job[j]+(mode==='live'?'。运行中按 101 / 102 获取新结果。':mode==='strict'?'。每次重拍从本轮第 1 点开始。':'。遍历本批 '+job.poses.length+' 点。');
   out.innerHTML=label('Vision 工程',choice('vision',{[j]:job.name},j))+label('登记编号',input('job',cfg.job[j]))+'<button id="apply">更新指令</button>';
   $('apply').onclick=()=>{let n=+$('job').value;if(!Number.isInteger(n)||n<1||n>999||Object.keys(cfg.job).some(k=>+k!==j&&cfg.job[k]===n))return say('请核对左右工程编号');if(change(()=>cfg.job[j]=n))select(lines.findIndex(x=>x.id===id&&x.key===l.key))};
  }else if(l.key==='grip'||(l.key!=='call'&&l.t.includes('SetDO'))||l.ex){
@@ -181,7 +192,7 @@ function settings(){
 }
 $('setup').onclick=()=>{$('cab').open=true;$('cab').scrollIntoView({block:'nearest'});$('inspector').scrollTop=$('cab').offsetTop-$('inspector').offsetTop};
 $('insert').onclick=()=>{
- if(running||anim||modified!==null)return say('请复位后插入');
+ if(running||pending||anim||modified!==null)return say('请复位后插入');
  const id=lines[selected].id||DATA.seq[0][0];
  $('inspector').scrollTop=0;$('inspect-title').textContent='插入指令';$('meaning-text').textContent='DO 在所选 Viz 节点入口执行，每次经过此节点都会执行。抓取和释放已随工程生成，可修改映射。';
  $('fields').innerHTML=label('指令',choice('kind',['设置 DO','夹具控制','Vision 通信','关节约束'],0))+label('执行节点',choice('where',names,id))+label('柜内 DO 名称',input('pin','','例如 do8'))+label('输出值',choice('level',['0','1'],1))+'<button id="add">插入 DO</button>';
@@ -190,11 +201,15 @@ $('insert').onclick=()=>{
  if(!ident(name)||Object.values(cfg.map).some(x=>x.toLowerCase()===name.toLowerCase())||Object.keys(defs).some(x=>x.toLowerCase()===name.toLowerCase()))return say('请填写独立的 DO 信号名');
  const ex={name,id,value};if(change(()=>cfg.extra.push(ex))){fold=false;render();select(lines.findIndex(l=>l.ex===ex));showLine(selected);log('已插入 '+name)}};
 };
-window.pauseBoard=()=>{if(running)stop()};
+window.pauseBoard=()=>{if(running)stop();if(mode==='live')reset()};
 function reset(){
  cancelAnimationFrame(frameId);
+ if(!embedded)tell('stop-live');
+ token++;pending=false;round=1;liveCount=0;failed=false;fresh={};
+ if(mode==='live'){onlineRows=[];steps=[]}
+ scene.setPlan(sequence());
  running=false;anim=null;continuous=false;pos=actual=-1;held=false;outputs={};scene.clear();$('tag').textContent='Viz · NB80-50/2.6';draw(DATA.start);$('state').textContent='就绪';$('run').textContent='运行仿真';$('stop').disabled=true;$('step').disabled=false;
- say('0 / '+steps.length+' 步 · Vision 批次回放');highlight()
+ say(mode==='live'?'实时 Vision · 运行时将触发真实拍照':DATA.noSnapshot?'无匹配快照 · 请选择实时 Vision 或重新读取 Viz':mode==='traverse'?'遍历测试 · 逐点消耗快照':repeat>=0?'按 Viz 流程 · 重拍后从快照第 1 点开始，循环至暂停':'按 Viz 流程 · 离线快照');highlight()
 }
 function stop(){
  cancelAnimationFrame(frameId);
@@ -209,7 +224,69 @@ function check(a,b){
   if(q.some((x,i)=>x<DATA.limits[0][i]-1e-7||x>DATA.limits[1][i]+1e-7))return '关节超限';
  }
 }
+function progress(){
+ return mode==='live'?'实时 · '+(liveCount+pos+1)+' 步':repeat>=0?'第 '+round+' 轮':(pos+1)+' / '+steps.length;
+}
+function reflect(x){
+ if(x.name==='GRAB'||x.name==='DROP'){held=x.name==='GRAB';outputs[cfg.map.GzcGrip||'夹具']=held?cfg.active:1-cfg.active}
+ if(x.ex)outputs[x.ex.name]=Number(x.ex.value);
+}
+function seek(i){
+ if(modified!==null||pending)return;
+ stop();
+ const row=lines[i],id=row.id;
+ if(mode==='live'){say('实时模式只定位源码，不跳过拍照和前置动作');showLine(i);return}
+ let at=steps.findIndex(x=>x.line===i);
+ if(at<0&&id)at=steps.findIndex(x=>x.id===id);
+ if(at<0){say('当前分支未经过此行，可切换到遍历测试');showLine(i);return}
+ reset();let q=DATA.start;
+ for(let j=0;j<=at;j++){const x=steps[j];reflect(x);if(x.q)q=x.q}
+ pos=at;actual=steps[at].line;draw(q);highlight();showLine(actual);
+ $('state').textContent='已定位';$('tag').textContent=held?'已持件':'空夹具';
+ say('定位至 '+fmt(actual)+' · '+steps[at].name+' · 运行从下一步继续');
+}
+function requestNext(){
+ if(pending||failed)return;
+ pending=true;liveCount+=steps.length;
+ onlineRows=[];steps=[];pos=-1;actual=-1;
+ $('state').textContent='等待实时步骤';
+ tell('next',{token:++token,digest:DATA.digest,ip:cfg.ip,port:cfg.port,timeout:cfg.timeout,job:cfg.job,axes:scene.getJoints(),held,locks:cfg.locks});
+}
+window.boardReply=m=>{
+ if(m.token!==token)return;
+ pending=false;
+ if(m.error){stop();failed=mode==='live';say(m.error);return}
+ if(m.pose){say('已更新 Viz 显示姿态 · 六轴读回一致，未写工程');return}
+ if(!m.seq?.length){stop();failed=true;$('state').textContent='已完成';say('实时流程结束，点击重新运行可从头开始');return}
+ for(const [name,poses] of Object.entries(m.fresh||{}))fresh[name]={name,poses,time:new Date().toLocaleTimeString()};
+ onlineRows=m.seq;
+ try{mapSteps();scene.setPlan(onlineRows,scene.getJoints())}catch(e){stop();failed=true;say(e.message);tell('stop-live');return}
+ if(running){advance();last=performance.now();if(running&&anim)frameId=requestAnimationFrame(tick)}
+};
+$('playMode').onchange=e=>{
+ const next=e.target.value;
+ if(modified!==null||pending){e.target.value=mode;return say('请先结束编辑或复位')}
+ if(DATA.noSnapshot&&next!=='live'){e.target.value=mode;return say('没有匹配的离线快照')}
+ if(next==='traverse'&&!DATA.traversal?.length){e.target.value=mode;return say(DATA.traversalError||'无遍历快照')}
+ mode=next;render(false);select(selected);
+ document.querySelector('.program-tabs button').click();
+};
+$('restart').onclick=()=>{if(modified===null){reset();start(true)}};
+$('applyViz').onclick=()=>{
+ if(pending||modified!==null)return;
+ if(running)stop();
+ pending=true;say('正在更新 Viz 显示姿态…');
+ tell('pose',{token:++token,digest:DATA.digest,axes:scene.getJoints()})
+};
+$('reloadViz').onclick=()=>{
+ if((modified!==null||edits.length||vars)&&!confirm('重新读取会替换本页的编辑和仿真进度，继续？'))return;
+ stop();tell('stop-live');tell('reload')
+};
 function advance(){
+ if(pos+1>=steps.length){
+  if(mode==='live'){requestNext();return}
+  if(repeat>=0){pos=repeat-1;round++}
+ }
  const x=steps[pos+1];
  if(!x){stop();$('state').textContent='已完成';return}
  actual=x.line;highlight();showLine(actual);
@@ -218,7 +295,7 @@ function advance(){
  const duration=x.q?Math.max(.12,Math.max(...x.q.map((a,i)=>Math.abs(scene.getJoints()[i]-a)))/(DATA.max*rates[cfg.speed[x.id]||50]*.01)):.21;
  anim={x,a:scene.getJoints().slice(),duration,t:0};
  $('state').textContent=continuous?'连续仿真':'单步仿真';
- say((pos+2)+' / '+steps.length+' · '+x.name+' · '+(held?'已持件':'空夹具'));
+ say((mode==='live'?'实时 · '+(liveCount+pos+2)+' 步':repeat>=0?'第 '+round+' 轮':(pos+2)+' / '+steps.length)+' · '+x.name+' · '+(held?'已持件':'空夹具'));
 }
 let last=0,frameId=0;
 function tick(now){
@@ -228,22 +305,26 @@ function tick(now){
  const u=Math.min(1,a.t/a.duration),x=a.x;
  if(x.q)draw(a.a.map((v,i)=>v+(x.q[i]-v)*u),true);
  if(u===1){
-  if(x.name==='GRAB'||x.name==='DROP'){held=x.name==='GRAB';outputs[cfg.map.GzcGrip||'夹具']=held?cfg.active:1-cfg.active}
-  if(x.ex)outputs[x.ex.name]=Number(x.ex.value);
+  reflect(x);
   pos++;anim=null;
   $('tag').textContent=(held?'已持件':'空夹具')+'　'+Object.entries(outputs).map(([k,v])=>k+'='+v).join('  ');
   log(fmt(actual)+' · '+x.name);
-  if(continuous&&pos+1<steps.length)advance();else{stop();$('state').textContent=pos+1===steps.length?'已完成':'已到位';say((pos+1)+' / '+steps.length+' · '+x.name+' · '+(held?'已持件':'空夹具'))}
+  const more=pos+1<steps.length||repeat>=0||mode==='live';
+  if(continuous&&more)advance();else{stop();$('state').textContent=more?'已到位':'已完成';say(progress()+' · '+x.name+' · '+(held?'已持件':'空夹具'))}
  }
- if(running)frameId=requestAnimationFrame(tick)
+ if(running&&anim)frameId=requestAnimationFrame(tick)
 }
 function start(all){
  if(modified!==null)return say('请先结束正文编辑');
+ if(DATA.noSnapshot&&mode!=='live')return say('没有匹配的快照，请选择实时 Vision 或重新读取 Viz');
  if(running){stop();return}
- if(pos===steps.length-1)reset();
+ if(pending)return say('等待应答，或点击复位取消');
+ if(mode==='live'&&failed)return say('本轮已结束，请重新运行');
+ if(mode==='live'&&!cfg.ip){$('endpoint').click();return say('请先设置 Vision 标准接口地址和端口')}
+ if(mode!=='live'&&repeat<0&&pos===steps.length-1)reset();
  continuous=all;running=true;$('stop').disabled=false;$('run').textContent='暂停';$('step').disabled=true;
  if(!anim)advance();else $('state').textContent='恢复仿真';
- last=performance.now();if(running)frameId=requestAnimationFrame(tick)
+ last=performance.now();if(running&&anim)frameId=requestAnimationFrame(tick)
 }
 $('run').onclick=()=>start(true);$('step').onclick=()=>start(false);$('stop').onclick=stop;$('reset').onclick=()=>{reset();$('tag').textContent='Viz · NB80-50/2.6';src.scrollTop=0};
 $('rate').oninput=e=>$('factor').textContent=(+e.target.value).toFixed(1)+'×';
@@ -318,12 +399,14 @@ $('export').onclick=()=>{
   say(locked?'已请求导出审核工程 · 入口锁定，详见 GZC/review.txt':'已请求导出 RL 工程 · 待柜内编译验证，未下发');
  }catch(error){say('未导出 · '+error.message)}
 };
-$('real-mode').onclick=()=>tell('device');
-$('sim-mode').onclick=()=>{say('仿真使用 Vision 快照，未向设备写入')};
+function leaveBoard(op){stop();if(mode==='live')reset();tell(op)}
+$('real-mode').onclick=()=>leaveBoard('device');
+$('desktop-read').onclick=()=>leaveBoard('native');
+$('sim-mode').onclick=()=>{say(mode==='live'?'实时拍照，仅仿真运动':'仿真使用 Vision 快照，未向设备写入')};
 document.querySelectorAll('.program-tabs button').forEach((b,i)=>b.onclick=()=>{
  document.querySelectorAll('.program-tabs button').forEach(x=>x.setAttribute('aria-pressed',x===b));
  $('program-sheet').hidden=i!==0;const r=$('results');r.hidden=i===0;
- r.innerHTML=i===1?DATA.jobs.map(j=>'<h3>'+esc(j.name)+' · '+j.poses.length+' 点</h3>'+esc(j.time)+' · 基座 XYZ / mm'+j.poses.map((v,n)=>'<p>'+(n+1)+'　'+v.slice(0,3).map(a=>(a*1000).toFixed(2)).join('　')+'</p>').join('')).join(''):historyList.map(t=>'<p>'+esc(t)+'</p>').join('')
+ r.innerHTML=i===1?(mode==='live'?Object.values(fresh):DATA.jobs).map(j=>'<h3>'+esc(j.name)+' · '+j.poses.length+' 点</h3>'+esc(j.time)+(mode==='live'?' · 实时 TCP / mm':' · 快照 XYZ / mm')+j.poses.map((v,n)=>'<p>'+(n+1)+'　'+v.slice(0,3).map(a=>(a*1000).toFixed(2)).join('　')+'</p>').join('')).join(''):historyList.map(t=>'<p>'+esc(t)+'</p>').join('')
 });
 $('tab').textContent='main.mod';$('robot-link-state').textContent='本地仿真';$('full-sim').hidden=true;
 render(false);settings();
