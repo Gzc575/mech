@@ -30,6 +30,35 @@ class Playback(unittest.TestCase):
         del row['poses']
         with self.assertRaises(ValueError):local_result(row,'A','new')
 
+    def test_success_without_output(self):
+        row=dict(vision_name='A',requestId='new',job_id=24,noCloudInRoi=False,
+                 exec_result=dict(error_code='CV-E0000',details=''))
+        self.assertEqual(local_result(row,'A','new'),[])
+        for other in (dict(moves=[1]),dict(requestId='old'),dict(job_id=None),
+                      dict(exec_result=dict(error_code='CV-EXXXX'))):
+            with self.assertRaises(ValueError):local_result({**row,**other},'A','new')
+        row['poses']=[[0,0,0,1,0,0,0]]
+        self.assertEqual(local_result(row,'A','new'),row['poses'])
+
+    def test_left_to_right(self):
+        graph=dict(entry=22,points=[
+            node(22,'visual_look',53,service='L'),node(53,'visual_look',14,service='R'),
+            node(14,'check_look',27,29,service='L'),node(27,'visual_move',8,service='L'),
+            node(8,'visual_look',14,service='L'),node(29,'check_look',77,31,service='R'),
+            node(77,'visual_move',38,service='R'),node(38,'visual_look',29,service='R'),
+            node(31,'stop_execution')])
+        class Cameras:
+            captures=[]
+            batches={'L':iter([[[1],[9]],[[2],[9]],[]]),'R':iter([[[3],[9]],[[4],[9]],[]])}
+            def trigger(self,name):self.captures.append(name)
+            def read(self,name):return next(self.batches[name])
+        camera=Cameras()
+        rows=list(flow_steps(graph,[],'live',camera))
+        self.assertEqual(camera.captures,list('LRLLRR'))
+        self.assertEqual([(r['id'],r['target']) for r in rows if 'target' in r],
+                         [(27,[1]),(27,[2]),(77,[3]),(77,[4])])
+        self.assertEqual(rows[-1]['id'],31)
+
     def test_local_fresh_pose(self):
         pose=[.1,.2,.3,1,0,0,0]
         class Local:

@@ -102,10 +102,16 @@ def local_result(reply, name, request):
     if not isinstance(status,dict):
         raise ValueError('Vision 执行状态无效')
     code=status.get('error_code')
-    if code not in (None,'',0,'0') or status.get('details') or reply.get('error'):
+    if code not in (None,'',0,'0','CV-E0000') or status.get('details') or reply.get('error'):
         raise ValueError(f"{name} · {code or '执行失败'} · {status.get('details') or reply.get('error') or 'Vision 未提供错误详情'}")
     if reply.get('requestId')!=request:
         raise ValueError(name+' · 结果与本次请求不匹配')
+    # 2.2.2 may finish a branch with no ProcedureOut. Accept only a
+    # correlated completed job, never an incomplete packet or moves-only job.
+    if ('poses' not in reply and code=='CV-E0000' and type(reply.get('job_id')) is int
+            and type(reply.get('noCloudInRoi')) is bool and 'moves' not in reply
+            and set(reply)<=set(('vision_name','exec_result','job_id','requestId','stepInfo','noCloudInRoi'))):
+        return []
     poses=reply.get('poses')
     if not isinstance(poses,list) or len(poses)>5000 or any(
             not isinstance(p,list) or len(p)!=7 or
@@ -155,7 +161,9 @@ class LocalVision:
         except Exception as exc:
             future.cancel()
             raise ValueError(name+' · Vision 未返回，检查虚拟图像确认弹窗或通信超时 · '+type(exc).__name__) from exc
-        poses=local_result(json.loads(raw),name,request)
+        reply=json.loads(raw)
+        poses=local_result(reply,name,request)
+        self.capture=f"{name} · 任务 {reply.get('job_id','—')} · {len(poses)} 点"
         self.fresh[service]=self.pending[service]=poses
 
     def read(self,service):
@@ -209,6 +217,8 @@ def serve():
         session.axes=q['axes']
         try:
             step=next(flow,None)
+            if step and step['kind']=='visual_look' and isinstance(session,LocalVision):
+                step['detail']=session.capture
         except Exception as exc:
             print(json.dumps(dict(type='error',message=str(exc),step=getattr(session,'step',0),
                                   motion=getattr(session,'kind',''))),flush=True)
