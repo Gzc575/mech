@@ -9,6 +9,9 @@ namespace MechMindExportTool {
 public partial class Tool {
  internal sealed class SimMove {
   internal int line,first,speed;
+  internal string description="";
+  internal bool Logic{get{return speed==0;}}
+  internal bool Linear{get{return description.EndsWith(" [L]");}}
   // xCore project configuration, predefined joint speed percentages.
   internal static readonly Dictionary<int,int> Rates=new Dictionary<int,int>{
    {5,1},{10,3},{25,5},{30,5},{40,5},{50,8},{60,8},{80,8},{100,10}};
@@ -21,6 +24,7 @@ public partial class Tool {
    return String.Join("\r\n",lines);
   }
   internal double Seconds(double[] start,double limit){
+   if(Logic)return .45;
    if(!(limit>0)||double.IsInfinity(limit))throw new Exception("缺少 Viz 最大关节速度。");
    return start.Select((v,j)=>Math.Abs(v-q[j])).Max()/(limit*Rates[speed]/100.0);
   }
@@ -52,6 +56,11 @@ public partial class Tool {
     if(s=="")continue;
     if(!proc&&Regex.IsMatch(s,@"^GLOBAL\s+PROC\s+\w+\(\)$",RegexOptions.IgnoreCase)){proc=true;continue;}
     if(!proc||ended)throw new Exception("第 "+(i+1)+" 行不属于单一运动过程。");
+    if(s=="VAR int flowStep;")continue;
+    if(item==null&&Regex.IsMatch(s,@"^flowStep=\d+;$")){
+     list.Add(new SimMove{first=i,line=i,q=list.Count==0?arm.q:list.Last().q,description=lines[i].TrimStart().Substring(s.Length).TrimStart(' ','/').Trim()});
+     continue;
+    }
     if(s=="ENDPROC"){ended=true;continue;}
     if(Regex.IsMatch(s,@"^VAR\s+jointtarget\s+targetAxes\s*;$",RegexOptions.IgnoreCase))continue;
     if(s=="RETURN;"&&i>0&&lines[i-1].Trim()=="// GZC OFFLINE PREVIEW ONLY"&&item==null&&list.Count==0)continue;
@@ -68,6 +77,9 @@ public partial class Tool {
      if(item.indexes.Contains(-1)||!arm.Valid(item.q))throw new Exception("第 "+(i+1)+" 行目标缺轴或超限。");
      if(!int.TryParse(Speed.Match(s).Groups[1].Value,out item.speed)||!Rates.ContainsKey(item.speed))
       throw new Exception("第 "+(i+1)+" 行速度不在已核实的珞石关节档位中。");
+     if(item.first>0&&lines[item.first-1].TrimStart().StartsWith("// Viz ")){
+      item.description=lines[item.first-1].Trim().Substring(3);
+     }
      item.line=i;list.Add(item);item=null;continue;
     }
     throw new Exception("第 "+(i+1)+" 行不属于可预览的 MoveAbsJ 定点链，未跳过执行。");

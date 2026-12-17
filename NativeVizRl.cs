@@ -65,7 +65,12 @@ public partial class Tool {
   Func<bool> current=()=>local||(liveConnected&&liveEpoch==epoch&&project==liveProject&&!liveLoading&&!livePointsOnly);
   var save=SLButton("生成 RL 草稿",async ()=>{
    if(busy||digest.Length==0||!current()){note.Text="请重新读取当前工程。";return;}
-   if(visual){ShowOfflineRobotTeaching();return;}
+   if(visual){
+    if(local&&(!liveConnected||!String.Equals(Path.GetDirectoryName(workflow).Replace('/','\\').TrimEnd('\\','/'),liveProject.Replace('/','\\').TrimEnd('\\'),StringComparison.OrdinalIgnoreCase))){
+     note.Text="请先在 Viz 打开所选工程，再读取当前场景。";return;
+    }
+    ShowOfflineRobotTeaching();return;
+   }
    if(!visual&&!System.Text.RegularExpressions.Regex.IsMatch(tool.Text.Trim(),"^[A-Za-z][A-Za-z0-9_]{0,30}$")){
     note.Text="请填写有效的工具变量名。";return;
    }
@@ -94,7 +99,7 @@ public partial class Tool {
     var info=await SceneProcess(ExportPython(),command(path));
     if(id!=generation||!current())return;
     workflow=Json.Str(info,"workflow");visual=Json.Bool(info,"visual");
-    save.Content=visual?"打开 Vision 取点仿真":"生成 RL 草稿";
+    save.Content=visual?"打开全流程 RL 仿真":"生成 RL 草稿";
     foreach(var row in Json.Rows(Json.Value(info,"points"))){
      var ports=Json.Value(row,"ports") as System.Collections.Generic.Dictionary<string,object>;
      var pathLabel=ports==null?"":String.Join("    ",ports.OrderBy(x=>x.Key).Select(x=>"出口 "+x.Key+" → "+Json.Write(x.Value).Trim('[',']')));
@@ -105,7 +110,7 @@ public partial class Tool {
     state.Text=Json.Str(info,"robot")+"  ·  "+rows.Items.Count+" 个步骤  ·  "+workflow;
     detail.Text=visual?"已保存的流程由 Viz 规划，按出口查看分支。视觉服务  "+Json.Str(info,"service"):
      "按连线生成关节移动，采用 v50、fine、wobj0。请核对工具、构型、速度及路径。";
-    note.Text=visual?"此处仅核对 Viz 流程。抓取点请在模型与仿真页读取同一方案的 Vision 输出。":
+    note.Text=visual?"请在 Viz 打开同一工程。按已保存连线展开一轮，抓取点来自 Vision。":
      "草稿包含运动指令，请在 RobotAssist 核验。";
     fixedPanel.Visibility=visual?Visibility.Collapsed:Visibility.Visible;
     digest=Json.Str(info,"digest");save.IsEnabled=digest.Length==64;

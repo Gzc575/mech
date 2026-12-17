@@ -50,6 +50,11 @@ public partial class Tool {
   public void Trace(NbArm arm,double[] origin,List<SimMove> list){
    path.Clear();path.Add(arm.Frames(origin)[8].Transform(new Point3D()));
    foreach(var move in list){
+    if(move.Logic)continue;
+    if(move.Linear){
+     path.Add(arm.Frames(move.q)[8].Transform(new Point3D()));
+     origin=move.q;continue;
+    }
     for(int i=1;i<=32;i++){
      var q=new double[6];for(int j=0;j<6;j++)q[j]=origin[j]+(move.q[j]-origin[j])*i/32;
      path.Add(arm.Frames(q)[8].Transform(new Point3D()));

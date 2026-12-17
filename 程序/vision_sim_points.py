@@ -36,7 +36,7 @@ def parse(log, projects):
         if 'poses' not in values:
             continue
         poses=values['poses']
-        if not isinstance(poses,list) or not poses or len(poses)>5000:
+        if not isinstance(poses,list) or len(poses)>5000:
             continue
         if any(not isinstance(p,list) or len(p)!=7 or not all(type(v) in (int,float) and math.isfinite(v) for v in p)
                or abs(sum(v*v for v in p[3:])-1)>0.001 for p in poses):
@@ -66,9 +66,126 @@ def main(viz,log):
     return dict(type='result',jobs=sorted(rows,key=lambda row:row['job']))
 
 
+
+def expand_flow(graph, jobs):
+    """Expand a finite offline run by following only the selected Viz ports."""
+    nodes = {n['step']:n for n in graph['points']}
+    poses = {j['name']:j['poses'] for j in jobs}
+    index = dict.fromkeys(poses, 0)
+    counters, seen, trace = {}, set(), []
+    def dest(node, port):
+        targets = node['ports'].get(str(port), [])
+        if len(targets)>1:
+            raise ValueError(f"步骤 {node['step']} 有并行连线，无法按串行 RL 展开")
+        return targets[0] if targets else None
+
+    def available(service):
+        if service not in poses:
+            raise ValueError('缺少 Vision 输出，不能视作无料：'+str(service))
+        return index[service]<len(poses[service])
+
+    pc=graph['entry']
+    while pc is not None:
+        state=(pc,tuple(index.items()),tuple(sorted(counters.items())))
+        if state in seen or len(trace)>=1200:
+            raise ValueError(f'步骤 {pc} 循环无进展或超过 1200 步，未截断生成')
+        seen.add(state)
+        node=nodes[pc]
+        kind, d, service = node['motion'],node['parameters'],node['service']
+        step=dict(id=pc,name=node['name'],kind=kind)
+        port=0
+        if node['skipped']:
+            port=d.get('outPortWhenSkip',0)
+            step.update(kind='skip',detail='跳过')
+        elif kind=='visual_look':
+            available(service)
+            step['detail']=f'{service} · Vision 快照 {len(poses[service])} 点'
+        elif kind=='check_look':
+            if d.get('checkCustomKey') or d.get('labels'):
+                raise ValueError('检查条件含自定义字段，无法判断')
+            port=int(not available(service))
+            step['detail']=service+(' 无料' if port else ' 有料')
+        elif kind=='counter':
+            count=counters[pc]=counters.get(pc,0)+1
+            port=int(count>d['count'])
+            step['detail']=f'计数 {count} / {d["count"]+1}'
+        elif kind=='reset_task':
+            for key in node['reset']:
+                counters.pop(key,None)
+            step['detail']='重置 '+','.join(map(str,node['reset']))
+        elif kind=='notify':
+            step['detail']='离线通知 '+d['message']
+        elif kind=='stop_execution':
+            step['detail']=d.get('exitReason','停止')
+            trace.append(step)
+            break
+        elif kind in ('move','relative_move','visual_move'):
+            if d.get('useGlobalVariable') or d.get('approachEnabled') or d.get('departureEnabled') or any(d.get(k) for k in ('xOffset','yOffset','zOffset')):
+                raise ValueError(f'步骤 {pc} 含未支持的附加位移')
+            step.update(motion=node['motion_type'],place=d.get('pick_place',0))
+            if kind=='move':
+                if node['kind'] not in (1,2):
+                    raise ValueError(f'步骤 {pc} 目标类型未支持')
+                step.update(target=node['target'],objectTarget=node['kind']==2)
+            elif kind=='relative_move' and d['relative_to']==2:
+                if d['relativeMoveTFType'] not in (1,3) or d.get('isEnableRotation') or d['pose'][:2]!=[0,0]:
+                    raise ValueError(f'步骤 {pc} 仅支持基坐标 Z 偏移或指定高度')
+                step.update(z=d['pose'][2],absolute=d['relativeMoveTFType']==3)
+            else:
+                ref=node
+                if kind=='relative_move':
+                    ref=nodes.get(dest(node,0))
+                    if not ref or ref['motion']!='visual_move' or d['relative_to']!=3 or d['relativeMoveTFType']!=1 or d.get('isEnableRotation') or d['pose'][:2]!=[0,0]:
+                        raise ValueError(f'步骤 {pc} 无法确定相对参考点')
+                    step['z']=d['pose'][2]
+                service=ref['service']
+                if not available(service):
+                    # Do not synthesize a pre-pick waypoint when the next queue is empty.
+                    branch=dest(ref,1)
+                    trace.append(dict(id=ref['step'],name=ref['name'],kind='empty',
+                                      detail=service+(' 已耗尽，走失败口' if branch else ' 已耗尽，等待下一批')))
+                    pc=branch
+                    continue
+                i=index[service]
+                step.update(target=poses[service][i],vision=True,detail=f'{service} #{i+1}')
+                if kind=='visual_move':
+                    index[service]+=1
+        else:
+            raise ValueError(f'未支持的 Viz 步骤 {pc} {kind}')
+        pc=dest(node,port)
+        step['port']=port
+        trace.append(step)
+    return trace
+
+
+def workflow(viz, log):
+    sys.path.insert(0,str(Path(__file__).resolve().parent))
+    from viz_rokae_rl import inspect, Document
+    result=main(viz,log)
+    root=Path(viz)
+    graph=inspect(root)
+    if not graph['visual'] or graph['robot']!='ROKAE_NB80_50_26':
+        raise ValueError('当前全流程预览需要 NB80-50/2.6 视觉工程')
+    doc=Document(Path(graph['workflow']))
+    import hashlib
+    if hashlib.sha256(doc.raw).hexdigest()!=graph['digest']:
+        raise ValueError('工程已变更，请重新读取')
+    mission=doc.obj['mission']
+    ids={n['guid']:n['taskID'] for n in mission['tasks']}
+    starts=[ids[e['dest_guid']] for e in mission['transitions'] if e['source_guid']==mission['entry']['guid']]
+    if len(starts)!=1:
+        raise ValueError('入口必须恰有一条连线')
+    graph['entry']=starts[0]
+    for n in graph['points']:
+        if n['motion']=='reset_task':
+            n['reset']=[ids[t['guid']] for t in n['parameters']['taskList']]
+    result.update(flow=expand_flow(graph,result['jobs']),digest=graph['digest'],reachable=len(graph['points']))
+    return result
+
+
 if __name__=='__main__':
     try:
-        print(json.dumps(main(*sys.argv[1:])))
+        print(json.dumps(workflow(*sys.argv[1:])))
     except Exception as e:
         print(json.dumps(dict(type='error',message=str(e))))
         sys.exit(1)

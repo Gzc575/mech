@@ -78,7 +78,6 @@ public partial class Tool {
   var trace=new CheckBox{Content="显示轨迹",VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(5),IsChecked=true};
   var jobs=new ComboBox{MinWidth=175,MaxWidth=240,Margin=new Thickness(4),ToolTip="Vision 工程"};
   var points=new ComboBox{Width=92,Margin=new Thickness(4),ToolTip="Vision 结果序号"};
-  var height=new TextBox{Text="100",Width=85,Padding=new Thickness(6,2,6,2),VerticalContentAlignment=VerticalAlignment.Center,Margin=new Thickness(4)};
   var down=new CheckBox{Content="吸具朝下",IsChecked=true,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(5)};
   var rate=new Slider{Minimum=.1,Maximum=8,Value=1,TickFrequency=.1,IsSnapToTickEnabled=true,Width=145,VerticalAlignment=VerticalAlignment.Center,ToolTip="仿真倍率 · 拖动即时生效"};
   var rateText=SLText("仿真 1.0×");rateText.Width=88;rateText.VerticalAlignment=VerticalAlignment.Center;
@@ -124,10 +123,15 @@ public partial class Tool {
     code.ScrollToLine(Math.Max(0,row-6));code.ScrollToHorizontalOffset(0);code.Dispatcher.BeginInvoke(highlight,DispatcherPriority.Loaded);
    }
   };
-  Func<int> chosen=()=>{
+  Func<int> stepAtCaret=()=>{
    int row=code.GetLineIndexFromCharacterIndex(code.CaretIndex);
    int i=plan.FindIndex(x=>row>=x.first&&row<=x.line);
-   if(i<0)throw new Exception("请点选 MoveAbsJ 或对应的关节赋值行。");
+   if(i<0)throw new Exception("请点选流程指令或运动行。");
+   return i;
+  };
+  Func<int> chosen=()=>{
+   int i=stepAtCaret();
+   if(plan[i].Logic)throw new Exception("逻辑步骤没有运动点位，请点选运动行。");
    return i;
   };
   double factor=1,elapsed=0;
@@ -137,26 +141,42 @@ public partial class Tool {
    if(plan==null){pointSpeed.SelectedItem=null;return;}
    int row=code.GetLineIndexFromCharacterIndex(code.CaretIndex);
    var m=plan.Find(x=>row>=x.first&&row<=x.line);
-   pointSpeed.SelectedItem=m==null?null:pointSpeed.Items.Cast<ComboBoxItem>().First(x=>(int)x.Tag==m.speed);
+   pointSpeed.SelectedItem=m==null||m.Logic?null:pointSpeed.Items.Cast<ComboBoxItem>().First(x=>(int)x.Tag==m.speed);
   };
   code.SelectionChanged+=(s,e)=>showSpeed();
   bool following=false;
   Action detach=()=>{sync.IsChecked=false;following=false;};
 
+  Matrix3D lineStart=Matrix3D.Identity,lineEnd=Matrix3D.Identity;
+  bool linear=false;
   Action<int> begin=i=>{
    if(i<0||i>=plan.Count){stop();status.Text="已到末尾，点击复位从头开始。";return;}
    index=i;from=(double[])q.Clone();
    detach();duration=plan[i].Seconds(from,robot.jointLimit);
+   linear=false;
+   if(plan[i].Linear){
+    lineStart=robot.Frames(from)[8];lineEnd=robot.Frames(plan[i].q)[8];
+    var orientation=lineStart;
+    orientation.OffsetX=lineEnd.OffsetX;orientation.OffsetY=lineEnd.OffsetY;orientation.OffsetZ=lineEnd.OffsetZ;
+    linear=NbArm.Error(orientation,lineEnd)<1e-6;
+   }
    select(i);code.IsReadOnly=true;
-   status.Text="运动 "+(i+1)+" / "+plan.Count+"   ·   RL 第 "+(plan[i].line+1)+" 行   ·   v"+plan[i].speed+" · 关节匀速估算，未做碰撞检测";
+   status.Text="步骤 "+(i+1)+" / "+plan.Count+" · RL 第 "+(plan[i].line+1)+" 行 · "+plan[i].description+
+    (plan[i].Logic?"":" · v"+plan[i].speed+(linear?" · 直线":" · 关节"))+" · 离线";
    elapsed=0;clock.Restart();tick.Start();
   };
   tick.Tick+=(s,e)=>{
    try{
     guard();
     advance();double t=duration<=0?1:Math.Min(1,elapsed/duration);
-    double u=t;draw(from.Select((x,j)=>x+(plan[index].q[j]-x)*u).ToArray());
-    if(t>=1){cursor=index;if(continuous&&cursor+1<plan.Count)begin(cursor+1);else{stop();status.Text="已到运动 "+(cursor+1)+" / "+plan.Count+" · 第 "+(plan[cursor].line+1)+" 行";}}
+    if(linear&&t<1){
+     var pose=lineStart;
+     pose.OffsetX+=(lineEnd.OffsetX-lineStart.OffsetX)*t;
+     pose.OffsetY+=(lineEnd.OffsetY-lineStart.OffsetY)*t;
+     pose.OffsetZ+=(lineEnd.OffsetZ-lineStart.OffsetZ)*t;
+     draw(robot.Solve(pose,q));
+    }else if(!plan[index].Logic||!continuous)draw(from.Select((x,j)=>x+(plan[index].q[j]-x)*t).ToArray());
+    if(t>=1){cursor=index;if(continuous&&cursor+1<plan.Count)begin(cursor+1);else{stop();status.Text="步骤 "+(cursor+1)+" / "+plan.Count+" · 第 "+(plan[cursor].line+1)+" 行 · "+plan[cursor].description;}}
    }catch(Exception ex){stop();status.Text=ex.Message;}
   };
   code.TextChanged+=(s,e)=>{stop();activeLine=-1;marker.Visibility=Visibility.Collapsed;trail.Clear();plan=null;pointSpeed.SelectedItem=null;cursor=-1;dirty=code.Text!=baseline;};
@@ -179,30 +199,30 @@ public partial class Tool {
    points.Items.Clear();var job=selectedJob();if(job==null)return;
    foreach(var value in (System.Collections.IEnumerable)job["poses"])
     points.Items.Add(new ComboBoxItem{Content="点 "+(points.Items.Count+1),Tag=Numbers(value)});
-   points.SelectedIndex=0;
+   if(points.Items.Count>0)points.SelectedIndex=0;else info.Text="Vision 暂无抓取点";
   };
+  Dictionary<string,object> batch=null;
   Action<bool> preview=null;
-  bool generated=false,template=false;
+  bool generated=false;
   Action prepare=()=>{
    if(dirty||!same()||sync.IsChecked==true||index>=0)return;
    if(!generated&&code.Text.Length!=0){
     parse();select(0);showSpeed();return;
    }
-   if(selectedPoint()!=null)preview(true);
+   if(batch!=null)preview(true);
    else status.Text="等待 Vision 抓取点 · 刷新 Vision 或打开定点 RL";
   };
-  points.SelectionChanged+=(s,e)=>{
-   showPoint();
-   if(selectedPoint()!=null&&(generated||code.Text.Length==0)&&!dirty&&index<0&&sync.IsChecked!=true)prepare();
-  };
+  points.SelectionChanged+=(s,e)=>showPoint();
   Action<string> loadProgram=path=>{
    var text=RlRead(path);
-   template=SimMove.VisionTemplate(text);generated=false;
+   bool template=SimMove.VisionTemplate(text);generated=false;
    if(template)fill("","");else fill(text,path);
    prepare();
   };
   Func<string,Task> readVision=async picked=>{
-   int version=++revision;jobs.Items.Clear();info.Text="读取本机 Mech-Vision 输出…";
+   stop();
+   if(generated&&!dirty){fill("","");generated=false;}
+   int version=++revision;batch=null;jobs.Items.Clear();info.Text="读取本机 Mech-Vision 输出…";
    try{
     guard();
     string log=picked;
@@ -216,13 +236,16 @@ public partial class Tool {
     var result=await SceneProcess(ExportPython(),"-I -B -X utf8 "+Quote(Path.Combine(home,"程序","vision_sim_points.py"))+" "+Quote(project)+" "+Quote(log));
     if(revision!=version||!same())return;
     foreach(var job in Json.Rows(result["jobs"]))jobs.Items.Add(new ComboBoxItem{Content=Json.Num(job,"job")+" · "+Json.Str(job,"name"),Tag=job});
+    batch=result;
     jobs.SelectedIndex=0;
-   }catch(Exception ex){if(version==revision)info.Text=ex.GetBaseException().Message;}
+    if((generated||code.Text.Length==0)&&!dirty&&index<0&&sync.IsChecked!=true)prepare();
+    else info.Text+=" · 已保留当前程序，点生成全流程可替换";
+   }catch(Exception ex){if(version==revision){info.Text=ex.GetBaseException().Message;status.Text="未生成新流程 · 请核对已保存的 Viz 工程和 Vision 结果";}}
   };
   Func<Task> connect=async ()=>{
    if(loading)return;loading=true;
    try{
-    detach();stop();revision++;jobs.Items.Clear();info.Text="";activeLine=-1;marker.Visibility=Visibility.Collapsed;trail.Clear();robot=null;view.Content=null;label.Text="";
+    detach();stop();revision++;batch=null;jobs.Items.Clear();info.Text="";activeLine=-1;marker.Visibility=Visibility.Collapsed;trail.Clear();robot=null;view.Content=null;label.Text="";
     status.Text="正在读取 Viz 机器人、末端和场景…";
     var owner=offlineTeachingWindow;
     liveRobotFollow.IsChecked=true;
@@ -257,14 +280,14 @@ public partial class Tool {
    stop();if(!discard())return;
    string path=PickFile("珞石 RL 模块或工程 (*.mod;*.zip)|*.mod;*.zip");
    if(String.IsNullOrEmpty(path))return;path=RlModuleFile(path);if(path==null)return;
-   loadProgram(path);if(!template&&plan!=null)status.Text="已加载 "+plan.Count+" 个关节运动 · "+Path.GetFileName(path);
+   loadProgram(path);if(!generated&&plan!=null)status.Text="已加载 "+plan.Count+" 个关节运动 · "+Path.GetFileName(path);
   }));
   head.Children.Add(button("另存程序",()=>{
    stop();if(String.IsNullOrWhiteSpace(code.Text))return;
-   var picker=new Microsoft.Win32.SaveFileDialog{Filter="RL 模块 (*.mod)|*.mod",FileName=file.Length==0?"GZC_Vision_preview.mod":Path.GetFileNameWithoutExtension(file)+"_copy.mod",AddExtension=true};
+   var picker=new Microsoft.Win32.SaveFileDialog{Filter="RL 模块 (*.mod)|*.mod",FileName=file.Length==0?"GZC_VizFlow.mod":Path.GetFileNameWithoutExtension(file)+"_copy.mod",AddExtension=true};
    if(picker.ShowDialog(Window.GetWindow(body))!=true)return;
    using(var stream=new FileStream(picker.FileName,FileMode.CreateNew,FileAccess.Write))using(var writer=new StreamWriter(stream,new UTF8Encoding(false)))writer.Write(code.Text);
-   generated=false;template=false;baseline=code.Text;dirty=false;file=picker.FileName;lastRlDraft=file;status.Text="已另存 "+file;
+   generated=false;baseline=code.Text;dirty=false;file=picker.FileName;lastRlDraft=file;status.Text="已另存 "+file;
   }));
   var followTimer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(150)};
   string syncSession="";
@@ -309,29 +332,26 @@ public partial class Tool {
   }));
   head.Children.Add(button("撤销",()=>{stop();if(code.CanUndo)code.Undo();}));
   feed.Children.Add(SLButton("刷新 Vision",async ()=>await readVision(null)));
-  feed.Children.Add(jobs);feed.Children.Add(points);feed.Children.Add(down);var liftLabel=SLText("抬高 mm");liftLabel.VerticalAlignment=VerticalAlignment.Center;feed.Children.Add(liftLabel);feed.Children.Add(height);
+  feed.Children.Add(down);
+  down.ToolTip="生成流程时按当前设置转换 Vision 姿态，位置沿用 Vision 输出。";
+  down.Click+=(s,e)=>{if(generated&&!dirty&&index<0&&sync.IsChecked!=true&&batch!=null)preview(true);};
   preview=automatic=>{
    try{
-    stop();guard();var p=selectedPoint();if(p==null)throw new Exception("请先读取 Vision 记录。");
-    double z;if(!Double.TryParse(height.Text,out z)||!(z>0&&z<=500))throw new Exception("请填写 0 到 500 mm 之间的抬高量。");
-    var target=NbArm.Pose(p);
-    if(down.IsChecked==true)target=NbArm.R(new Vector3D(1,0,0),Math.PI)*target;
-    var above=target;above.OffsetZ+=z/1000;
-    var pre=robot.Solve(above,homePose);var pick=robot.Solve(target,pre);
-    string tag="Vision job "+Json.Num(selectedJob(),"job")+" #"+(points.SelectedIndex+1)+" "+Json.Str(selectedJob(),"time");
-    var text=new StringBuilder("GLOBAL PROC GZC_Preview()\r\n    VAR jointtarget targetAxes;\r\n    // GZC OFFLINE PREVIEW ONLY\r\n    RETURN;\r\n");
-    SimMove.Append(text,pre,tag+" approach");SimMove.Append(text,pick,tag+" pick");SimMove.Append(text,pre,tag+" retract");
-    text.AppendLine("ENDPROC");
+    stop();guard();
+    if(batch==null)throw new Exception("请先刷新 Vision 并确认 Viz 工程。");
+    var text=CompileVizFlow(robot,homePose,batch,down.IsChecked==true);
+    SimMove.Parse(text,robot);
     if(!discard())return;
-    fill(text.ToString(),"");generated=true;baseline=code.Text;dirty=false;
+    fill(text,"");generated=true;baseline=code.Text;dirty=false;
     parse();draw(homePose);select(0);showSpeed();
-    status.Text=(template?"Viz 通信模板保留在原文件 · ":"")+"Vision 离线预览 · 接近 → 抓取 → 抬起 · 可直接单步或连续运行";
+    status.Text="Viz 全流程 · "+plan.Count+" 步 · "+plan.Count(x=>!x.Logic)+" 个运动 · Vision 抓取快照 · 仅离线，未检测碰撞";
    }catch(Exception ex){
     if(automatic&&generated&&!dirty){fill("","");generated=false;}
     status.Text=ex.GetBaseException().Message;
    }
   };
-  feed.Children.Add(SLButton("生成取点预览",()=>preview(false),true));
+  feed.Children.Add(SLButton("生成全流程 RL",()=>preview(false),true));
+  feed.Children.Add(jobs);feed.Children.Add(points);
   feed.Children.Add(button("用 Vision 更新选中点",()=>{
    detach();stop();parse();int i=chosen();var p=selectedPoint();
    if(p==null)throw new Exception("请先读取 Vision 输出。");
@@ -349,8 +369,8 @@ public partial class Tool {
   playback.Children.Add(button("暂停",()=>{if(tick.IsEnabled){tick.Stop();clock.Stop();status.Text="已暂停 · 点击连续运行继续";}}));
   playback.Children.Add(button("复位",()=>{detach();stop();guard();cursor=-1;activeLine=-1;marker.Visibility=Visibility.Collapsed;draw(homePose);code.CaretIndex=0;code.ScrollToHome();status.Text="已复位";}));
   playback.Children.Add(rateText);playback.Children.Add(rate);playback.Children.Add(trace);
-  playback.Children.Add(button("预览选中行",()=>{stop();parse();begin(chosen());}));
-  code.MouseDoubleClick+=(s,e)=>{try{stop();parse();begin(chosen());e.Handled=true;}catch(Exception ex){status.Text=ex.Message;}};
+  playback.Children.Add(button("预览选中行",()=>{stop();parse();begin(stepAtCaret());}));
+  code.MouseDoubleClick+=(s,e)=>{try{stop();parse();begin(stepAtCaret());e.Handled=true;}catch(Exception ex){status.Text=ex.Message;}};
   bool prior=liveRobotFollow!=null&&liveRobotFollow.IsChecked==true;
   Action<bool> mode=program=>{
    detach();stop();nbPreviewVisible=program;
