@@ -240,7 +240,7 @@ body.teach-popup main{max-width:none;padding:12px}
     <span class="robot-link-state" id="robot-link-state" aria-live="polite">控制柜未连接</span>
     <div class="robot-modes" aria-label="运行模式"><button id="sim-mode" aria-pressed="true">仿真</button><button id="real-mode" aria-pressed="false">实机</button></div>
     <button id="desktop-read">示教工具</button><button id="desktop-draft" hidden>同步草稿</button><button id="robot-arm" hidden disabled>解锁执行</button><button id="robot-deploy" hidden disabled>上传并核验</button><button id="robot-stop" hidden disabled>停止实机程序</button><button id="robot-step" disabled hidden>实机单步</button><button id="robot-run" disabled hidden>运行机器人</button><span id="desktop-notice" class="robot-link-state" role="status"></span>
-  <button id="setup">柜内配置</button><button id="export">导出 RL</button><span id="missing"></span></div>
+  <button id="setup">柜内配置</button><button id="save-project" title="保存模型、程序、点位、通信配置与已导入的变量副本，供另一台电脑离线打开">保存工程</button><button id="export">导出 RL</button><span id="missing"></span></div>
   <div class="app">
 
 
@@ -348,11 +348,34 @@ body.teach-popup main{max-width:none;padding:12px}
 .teach-popup .editor-head{padding:5px}
 #readout{font-size:11px;white-space:pre-line;overflow-wrap:anywhere}
 }
-</style><script src="rl-three.js"></script>
+</style><script type="application/json" id="portable-data"></script><script src="rl-three.js"></script>
 <script src="rl-view.js"></script>
 <script src="rl-program.js"></script>
 <script>
 const $=id=>document.getElementById(id);
+// Capture a clean shell before any toolbar or renderer modifies the page.
+const embedded=$('portable-data').textContent;
+$('portable-data').textContent='';
+const shell='<!doctype html>\n'+document.documentElement.outerHTML;
+async function portableFile(snapshot){
+ let html=shell;
+ if(!embedded){
+  for(const name of ['rl-three.js','rl-view.js','rl-program.js']){
+   const response=await fetch('./'+name);
+   if(!response.ok)throw Error(name);
+   const blob=new Blob([await response.arrayBuffer()],{type:'text/javascript'});
+   const url=await new Promise((resolve,reject)=>{
+    const reader=new FileReader();
+    reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(reader.error);
+    reader.readAsDataURL(blob);
+   });
+   html=html.replace('src="'+name+'"','src="'+url+'"');
+  }
+ }
+ const marker='id="portable-data">';
+ if(!html.includes(marker)||/<script\s+src="rl-/.test(html))throw Error('工程模板不完整');
+ return new Blob([html.replace(marker,()=>marker+snapshot.replaceAll('<','\\u003c'))],{type:'text/html;charset=utf-8'});
+}
 const layout=document.querySelector('.app'),scene=document.querySelector('.simulation');
 layout.append(scene);
 const widths=()=>['program','inspector'].map(id=>$(id).getBoundingClientRect().width).concat(scene.getBoundingClientRect().width);
@@ -375,7 +398,7 @@ const tell=op=>parent.postMessage({stage:'rl-panel',op},location.origin);
 $('desktop-read').onclick=()=>tell('native');
 let loaded=false;
 window.addEventListener('message',e=>{
- if(e.source!==parent||e.origin!==location.origin)return;
+ if(embedded||e.source!==parent||e.origin!==location.origin)return;
  if(e.data.kind==='pause'){window.pauseBoard?.();window.boardAxes?.(null);return}
  if(e.data.kind==='rl-axes'){window.boardAxes?.(e.data.axes,e.data.newSession);return}
  if(e.data.kind!=='rl-data'||loaded)return;
@@ -388,5 +411,16 @@ window.addEventListener('message',e=>{
   tell('ready');
  }catch(error){console.error(error);tell('failed')}
 });
-tell('load');
+if(embedded){
+ try{
+  const {data,state}=JSON.parse(embedded);
+  document.title=data.project+' · MECH-GZC 离线工程';
+  $('controller').textContent='珞石 NB80-50/2.6 · 离线工程　/　'+data.project;
+  for(const id of ['real-mode','desktop-read','measured'])$(id).style.display='none';
+  installProgram(data,createScene(data,data.mesh,state.view),state);
+ }catch(error){
+  $('controller').textContent='工程无法打开，请检查文件完整性和浏览器 WebGL 支持。';
+  console.error(error);
+ }
+}else tell('load');
 </script></body></html>

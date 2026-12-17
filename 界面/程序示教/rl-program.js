@@ -1,4 +1,4 @@
-function installProgram(DATA,scene){
+function installProgram(DATA,scene,state){
 const {draw,rad}=scene;
 const names=Object.fromEntries(DATA.nodes.map(x=>[x.id,x.name])),rates={5:1,10:3,25:5,30:5,40:5,50:8,60:8,80:8,100:10};
 const defs={GzcGrip:'夹具 DO',GzcGripped:'抓取到位 DI',GzcReleased:'释放到位 DI',GzcTool:'工具坐标系',GzcBase:'工件坐标系 · 基座',GzcCellReady:'运行许可 DI'};
@@ -10,6 +10,11 @@ for(const k of Object.keys(defs))if(!DATA.bindings.includes(k))delete defs[k];
 for(const ref of new Set(DATA.source.match(/GzcRef\d+/g)))defs[ref]='构型参考点 · '+names[ref.slice(6)]+' / '+ref.slice(6);
 let cfg={locks:DATA.locks,ip:'',port:50000,timeout:10,wait:5,active:1,speed:{},map:{},extra:[],job:Object.fromEntries(DATA.jobs.map(x=>[x.job,x.job]))},edits=[],vars=null,modified=null;
 let lines=[],rows=[],steps=[],selected=0,fold=true,pos=-1,running=false,held=false,anim=null,continuous=false,historyList=[],outputs={},actual=-1;
+if(state){
+ cfg=state.cfg;vars=state.vars;fold=state.fold;
+ $('rate').value=state.rate;
+ for(const id of state.hidden)$(id).click();
+}
 const fmt=i=>'L'+String(i+1).padStart(3,'0'),esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 const label=(t,field)=>'<label>'+t+'</label>'+field;
 function input(id,val,placeholder=''){return '<input id="'+id+'" value="'+esc(val)+'" placeholder="'+esc(placeholder)+'" autocomplete="off">'}
@@ -241,7 +246,20 @@ $('apply-source').onclick=()=>{
  if(a.length!==lines.length||a.some((t,i)=>{if(t===lines[i].t)return false;let m=t.match(/,v(\d+),/);if(!m||!rates[m[1]]||lines[i].key!=='move'||t.replace(m[0],',v,')!==lines[i].t.replace(/,v\d+,/,',v,'))return true;ss[lines[i].id]=+m[1]})){$('source-edit-status').textContent='无法仿真任意修改，可另存审核稿';return}
  edit(false);change(()=>Object.assign(cfg.speed,ss));select(selected);
 };
-function save(name,body){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([body],{type:'text/plain;charset=utf-8'}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
+$('save-project').onclick=async function(){
+ if(modified!==null)return say('请先应用或取消正文修改，再保存工程');
+ if(vars&&!confirm('工程将包含厂家变量文件副本及通信配置，请仅分享给可信人员。继续保存？'))return;
+ this.disabled=true;
+ try{
+  const hidden=['env','planned','walked','trail'].filter(id=>$(id).getAttribute('aria-pressed')==='false');
+  const snapshot=JSON.stringify({format:'GZC-RL-1',data:DATA,state:{cfg,vars,fold,selected,rate:$('rate').value,view:scene.view(),hidden,rl:text()}});
+  const file=await portableFile(snapshot);
+  save(DATA.project+'-珞石RL.html',file);
+  say('已请求保存离线工程 · 拷贝 HTML 文件即可打开');
+ }catch(error){say('保存失败 · '+error.message)}
+ finally{this.disabled=false}
+};
+function save(name,body){const a=document.createElement('a');a.href=URL.createObjectURL(body instanceof Blob?body:new Blob([body],{type:'text/plain;charset=utf-8'}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
 $('source-edit-tools').insertAdjacentHTML('beforeend','<button id="draft">另存审核稿</button>');$('draft').onclick=()=>save('GzcCell.rl.txt',$('source-text').value);
 $('varFile').onchange=async e=>{
  vars=null;const f=e.target.files[0];
@@ -266,5 +284,8 @@ document.querySelectorAll('.program-tabs button').forEach((b,i)=>b.onclick=()=>{
  r.innerHTML=i===1?DATA.jobs.map(j=>'<h3>'+esc(j.name)+' · '+j.poses.length+' 点</h3>'+esc(j.time)+' · 基座 XYZ / mm'+j.poses.map((v,n)=>'<p>'+(n+1)+'　'+v.slice(0,3).map(a=>(a*1000).toFixed(2)).join('　')+'</p>').join('')).join(''):historyList.map(t=>'<p>'+esc(t)+'</p>').join('')
 });
 $('tab').textContent='GzcCell.mod';$('robot-link-state').textContent='本地仿真';$('full-sim').hidden=true;
-render(false);settings();select(Math.max(0,lines.findIndex(l=>l.key==='look')));log(DATA.project+' · 已读取 Viz 模型与流程');log('Vision 快照 · '+DATA.jobs.map(j=>j.name+' '+j.poses.length+' 点').join(' / '));
+render(false);settings();
+if(state&&state.rl!==text())throw Error('RL 正文校验失败');
+$('rate').dispatchEvent(new Event('input'));
+select(state?.selected??Math.max(0,lines.findIndex(l=>l.key==='look')));log(DATA.project+' · 已读取 Viz 模型与流程');log('Vision 快照 · '+DATA.jobs.map(j=>j.name+' '+j.poses.length+' 点').join(' / '));
 }

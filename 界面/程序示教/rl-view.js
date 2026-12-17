@@ -1,4 +1,4 @@
-function createScene(DATA,MESH){
+function createScene(DATA,MESH,view){
 const T=THREE,world=new T.Scene(),camera=new T.PerspectiveCamera(37,1,.01,100);
 const canvas=$('canvas'),renderer=new T.WebGLRenderer({canvas,antialias:true,alpha:true});
 renderer.setPixelRatio(Math.min(2,devicePixelRatio));
@@ -104,6 +104,8 @@ function draw(q,record=false){
  paint();
 }
 let fitted=true;
+if(view&&!view.fitted){fitted=false;az=view.az;el=view.el;dist=view.dist;target.fromArray(view.target)}
+$('env').onclick=()=>{space.visible=!space.visible;$('env').setAttribute('aria-pressed',space.visible);paint()};
 function fitPaths(){
  fitted=true;az=-1.10;el=.44;
  const dir=V(Math.cos(az)*Math.cos(el),Math.sin(az)*Math.cos(el),Math.sin(el));
@@ -132,5 +134,5 @@ $('fit').onclick=fitPaths;
 $('trail').onclick=()=>{$('paths').hidden=!$('paths').hidden;$('trail').setAttribute('aria-pressed',!$('paths').hidden);paintPaths()};
 $('stage-status').textContent='Viz · '+DATA.project;
 $('stage').title='左键旋转 · 滚轮缩放 · 右键平移';orbit();draw(joints);
-return {draw,rad,getJoints:()=>joints,clear:()=>{empty(walked);empty(measured)}};
+return {view:()=>({az,el,dist,fitted,target:target.toArray()}),draw,rad,getJoints:()=>joints,clear:()=>{empty(walked);empty(measured)}};
 }
