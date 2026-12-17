@@ -34,8 +34,15 @@ public partial class Tool {
    text.AppendLine("    MoveAbsJ(targetAxes,v50,fine,tool0,wobj0);");
   }
   static readonly Regex Axis=new Regex(@"^\s*targetAxes\.robax\[([1-6])\]\s*=\s*([-+]?(?:\d+\.?\d*|\.\d+))\s*;\s*$",RegexOptions.IgnoreCase);
+  internal static bool VisionTemplate(string text){
+   var body=Regex.Replace(text,@"//[^\r\n]*","");
+   return Regex.IsMatch(body,@"^\s*GLOBAL\s+PROC\s+GZC_Export\s*\(\s*\)",RegexOptions.IgnoreCase)
+    &&Regex.IsMatch(body,@"\bMM_Start_Viz\s*\(",RegexOptions.IgnoreCase)
+    &&Regex.IsMatch(body,@"\bMM_Get_VizData\s*\(",RegexOptions.IgnoreCase)
+    &&!Regex.IsMatch(body,@"\bMove\w*\s*\(",RegexOptions.IgnoreCase);
+  }
   internal static List<SimMove> Parse(string text,NbArm arm){
-   if(text.Contains("MM_Start_Viz")||text.Contains("MM_Get_VizData"))throw new Exception("旧草稿请求 Viz 路径，没有可回放的实际运动。请选 Vision 点生成离线副本。");
+   if(VisionTemplate(text))throw new Exception("此模块只请求 Viz 路径，请先刷新 Vision 获取抓取点。");
    var lines=RlNorm(text).Split('\n');
    var list=new List<SimMove>();
    SimMove item=null;

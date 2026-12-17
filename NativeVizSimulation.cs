@@ -181,7 +181,26 @@ public partial class Tool {
     points.Items.Add(new ComboBoxItem{Content="点 "+(points.Items.Count+1),Tag=Numbers(value)});
    points.SelectedIndex=0;
   };
-  points.SelectionChanged+=(s,e)=>showPoint();
+  Action<bool> preview=null;
+  bool generated=false,template=false;
+  Action prepare=()=>{
+   if(dirty||!same()||sync.IsChecked==true||index>=0)return;
+   if(!generated&&code.Text.Length!=0){
+    parse();select(0);showSpeed();return;
+   }
+   if(selectedPoint()!=null)preview(true);
+   else status.Text="等待 Vision 抓取点 · 刷新 Vision 或打开定点 RL";
+  };
+  points.SelectionChanged+=(s,e)=>{
+   showPoint();
+   if(selectedPoint()!=null&&(generated||code.Text.Length==0)&&!dirty&&index<0&&sync.IsChecked!=true)prepare();
+  };
+  Action<string> loadProgram=path=>{
+   var text=RlRead(path);
+   template=SimMove.VisionTemplate(text);generated=false;
+   if(template)fill("","");else fill(text,path);
+   prepare();
+  };
   Func<string,Task> readVision=async picked=>{
    int version=++revision;jobs.Items.Clear();info.Text="读取本机 Mech-Vision 输出…";
    try{
@@ -228,6 +247,7 @@ public partial class Tool {
     robot=nb;layer=snapshot;epoch=id;source=liveRobot;project=liveProject;
     view.Content=snapshot.Root;homePose=nb.q;cursor=-1;plan=null;draw(homePose);fit();
     status.Text="NB80-50/2.6 · "+Path.GetFileName(project)+" · 选择 Vision 结果生成预览，或打开已有 RL。";
+    if(code.Text.Length>0&&!generated)try{prepare();}catch(Exception ex){status.Text=ex.Message;}
     await readVision(null);
    }catch(Exception ex){status.Text=ex.GetBaseException().Message;}
    finally{loading=false;}
@@ -237,14 +257,14 @@ public partial class Tool {
    stop();if(!discard())return;
    string path=PickFile("珞石 RL 模块或工程 (*.mod;*.zip)|*.mod;*.zip");
    if(String.IsNullOrEmpty(path))return;path=RlModuleFile(path);if(path==null)return;
-   fill(RlRead(path),path);parse();status.Text="已加载 "+plan.Count+" 个关节运动 · "+Path.GetFileName(path);
+   loadProgram(path);if(!template&&plan!=null)status.Text="已加载 "+plan.Count+" 个关节运动 · "+Path.GetFileName(path);
   }));
   head.Children.Add(button("另存程序",()=>{
    stop();if(String.IsNullOrWhiteSpace(code.Text))return;
    var picker=new Microsoft.Win32.SaveFileDialog{Filter="RL 模块 (*.mod)|*.mod",FileName=file.Length==0?"GZC_Vision_preview.mod":Path.GetFileNameWithoutExtension(file)+"_copy.mod",AddExtension=true};
    if(picker.ShowDialog(Window.GetWindow(body))!=true)return;
    using(var stream=new FileStream(picker.FileName,FileMode.CreateNew,FileAccess.Write))using(var writer=new StreamWriter(stream,new UTF8Encoding(false)))writer.Write(code.Text);
-   baseline=code.Text;dirty=false;file=picker.FileName;lastRlDraft=file;status.Text="已另存 "+file;
+   generated=false;template=false;baseline=code.Text;dirty=false;file=picker.FileName;lastRlDraft=file;status.Text="已另存 "+file;
   }));
   var followTimer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(150)};
   string syncSession="";
@@ -290,7 +310,7 @@ public partial class Tool {
   head.Children.Add(button("撤销",()=>{stop();if(code.CanUndo)code.Undo();}));
   feed.Children.Add(SLButton("刷新 Vision",async ()=>await readVision(null)));
   feed.Children.Add(jobs);feed.Children.Add(points);feed.Children.Add(down);var liftLabel=SLText("抬高 mm");liftLabel.VerticalAlignment=VerticalAlignment.Center;feed.Children.Add(liftLabel);feed.Children.Add(height);
-  feed.Children.Add(SLButton("生成取点预览",()=>{
+  preview=automatic=>{
    try{
     stop();guard();var p=selectedPoint();if(p==null)throw new Exception("请先读取 Vision 记录。");
     double z;if(!Double.TryParse(height.Text,out z)||!(z>0&&z<=500))throw new Exception("请填写 0 到 500 mm 之间的抬高量。");
@@ -303,10 +323,15 @@ public partial class Tool {
     SimMove.Append(text,pre,tag+" approach");SimMove.Append(text,pick,tag+" pick");SimMove.Append(text,pre,tag+" retract");
     text.AppendLine("ENDPROC");
     if(!discard())return;
-    fill(text.ToString(),"");parse();draw(homePose);
-    status.Text="Vision 快照 · 接近 → 抓取 → 抬起 · 仅预览 RETURN 后的定点，未加入夹具控制。";
-   }catch(Exception ex){status.Text=ex.GetBaseException().Message;}
-  },true));
+    fill(text.ToString(),"");generated=true;baseline=code.Text;dirty=false;
+    parse();draw(homePose);select(0);showSpeed();
+    status.Text=(template?"Viz 通信模板保留在原文件 · ":"")+"Vision 离线预览 · 接近 → 抓取 → 抬起 · 可直接单步或连续运行";
+   }catch(Exception ex){
+    if(automatic&&generated&&!dirty){fill("","");generated=false;}
+    status.Text=ex.GetBaseException().Message;
+   }
+  };
+  feed.Children.Add(SLButton("生成取点预览",()=>preview(false),true));
   feed.Children.Add(button("用 Vision 更新选中点",()=>{
    detach();stop();parse();int i=chosen();var p=selectedPoint();
    if(p==null)throw new Exception("请先读取 Vision 输出。");
@@ -366,7 +391,7 @@ public partial class Tool {
    var owner=offlineTeachingWindow;
    owner.Closing+=(a,b)=>{if(!discard())b.Cancel=true;};
    owner.Closed+=(a,b)=>{real.IsExpanded=false;revision++;detach();stop();nbPreviewVisible=false;if(!prior){liveRobotFollow.IsChecked=false;LiveUpdateViews();}};
-   if(lastRlDraft.Length>0&&File.Exists(lastRlDraft))try{fill(RlRead(lastRlDraft),lastRlDraft);}catch(Exception err){status.Text=err.Message;}
+   if(lastRlDraft.Length>0&&File.Exists(lastRlDraft))try{loadProgram(lastRlDraft);}catch(Exception err){status.Text=err.Message;}
    mode(true);
   };
   return body;
