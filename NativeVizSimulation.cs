@@ -621,6 +621,36 @@ public partial class Tool {
     if(op=="device")real.IsExpanded=true;
    }
   };
+  // Read existing SDK samples only. Do not connect, command, or interpolate across gaps.
+  var samples=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(100)};
+  DateTime previousSample=DateTime.MinValue;
+  string previousSession=null;
+  bool receiving=false;
+  samples.Tick+=(a,b)=>{
+   if(!boardActive||!body.IsVisible||!same()||StandardTargetAdapter()!="rokae_xcore"){
+    if(receiving&&boardActive)BoardPost(new{kind="rl-axes",axes=(double[])null});
+    receiving=false;return;
+   }
+   var sample=RlSample();
+   var age=(DateTime.UtcNow-controlLastSample).TotalSeconds;
+   double[] axes=null;
+   if(sample!=null&&!Json.Bool(sample,"disconnected")&&age>=0&&age<=1.5){
+    try{axes=Numbers(Json.Value(sample,"axes")).Select(v=>v/NbArm.D).ToArray();}
+    catch(Exception){axes=null;}
+   }
+   if(!robot.Valid(axes)){
+    if(receiving)BoardPost(new{kind="rl-axes",axes=(double[])null});
+    receiving=false;return;
+   }
+   bool changedSession=previousSession!=controlSession;
+   if(!changedSession&&previousSample==controlLastSample)return;
+   if(receiving&&(controlLastSample-previousSample).TotalSeconds>1.5)
+    BoardPost(new{kind="rl-axes",axes=(double[])null});
+   previousSample=controlLastSample;previousSession=controlSession;receiving=true;
+   BoardPost(new{kind="rl-axes",axes=axes,newSession=changedSession});
+  };
+  body.Loaded+=(a,b)=>samples.Start();
+  body.Unloaded+=(a,b)=>{samples.Stop();receiving=false;};
   body.IsVisibleChanged+=(a,b)=>{if(!body.IsVisible&&boardActive)BoardPost(new{kind="rl-pause"});};
   bool initialized=false;
   body.Loaded+=(s,e)=>{

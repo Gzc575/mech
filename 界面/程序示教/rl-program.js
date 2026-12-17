@@ -1,5 +1,5 @@
 function installProgram(DATA,scene){
-const {T,track,draw,rad}=scene;
+const {draw,rad}=scene;
 const names=Object.fromEntries(DATA.nodes.map(x=>[x.id,x.name])),rates={5:1,10:3,25:5,30:5,40:5,50:8,60:8,80:8,100:10};
 const defs={GzcGrip:'夹具 DO',GzcGripped:'抓取到位 DI',GzcReleased:'释放到位 DI',GzcTool:'工具坐标系',GzcBase:'工件坐标系 · 基座',GzcCellReady:'运行许可 DI'};
 for(const ref of DATA.bindings){
@@ -171,7 +171,7 @@ $('insert').onclick=()=>{
 window.pauseBoard=()=>{if(running)stop()};
 function reset(){
  cancelAnimationFrame(frameId);
- running=false;anim=null;continuous=false;pos=actual=-1;held=false;outputs={};scene.clear();track.geometry.dispose();track.geometry=new T.BufferGeometry();$('tag').textContent='Viz · NB80-50/2.6';draw(DATA.start);$('state').textContent='就绪';$('run').textContent='运行仿真';$('stop').disabled=true;$('step').disabled=false;
+ running=false;anim=null;continuous=false;pos=actual=-1;held=false;outputs={};scene.clear();$('tag').textContent='Viz · NB80-50/2.6';draw(DATA.start);$('state').textContent='就绪';$('run').textContent='运行仿真';$('stop').disabled=true;$('step').disabled=false;
  say('0 / '+steps.length+' 步 · Vision 批次回放');highlight()
 }
 function stop(){

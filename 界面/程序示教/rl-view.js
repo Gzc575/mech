@@ -19,31 +19,118 @@ for(let o=0;o<raw.byteLength;){
 }
 const matrix=()=>new T.Matrix4(),pi=Math.PI,rad=pi/180;
 const axes=new T.AxesHelper(.22);world.add(axes);
-const track=new T.Line(new T.BufferGeometry(),new T.LineBasicMaterial({color:0x058785}));world.add(track);track.visible=false;
-let az=-1.08,el=.41,dist=6.7,tracePoints=[],joints=DATA.start.slice(),tcp;
-function paint(){renderer.render(world,camera)}
-function orbit(){camera.up.set(0,0,1);camera.position.copy(target).add(V(Math.cos(az)*Math.cos(el),Math.sin(az)*Math.cos(el),Math.sin(el)).multiplyScalar(dist));camera.lookAt(target);paint()}
-function draw(q,record=false){
- joints=q.slice();
+let az=-1.08,el=.41,dist=6.7,joints=DATA.start.slice(),tcp;
+function paint(){renderer.render(world,camera);paintPaths()}
+function orbit(){camera.up.set(0,0,1);camera.position.copy(target).add(V(Math.cos(az)*Math.cos(el),Math.sin(az)*Math.cos(el),Math.sin(el)).multiplyScalar(dist));camera.lookAt(target);invalidate();paint()}
+function forward(q,update=false){
  let a=matrix();
  const r=[matrix(),matrix().makeRotationZ(q[0]),matrix().makeRotationY(-q[1]).setPosition(.2,0,.636),matrix().makeRotationY(q[2]).setPosition(0,0,1.17),matrix().makeRotationX(q[3]).setPosition(0,0,.17),matrix().makeRotationY(q[4]).setPosition(1.216,0,0),matrix().makeRotationX(q[5]).setPosition(.1725,0,0),matrix().makeRotationY(pi/2)];
- r.forEach((m,i)=>{a.multiply(m);links[i].matrix.copy(a);links[i].matrixWorldNeedsUpdate=true});
- a.multiply(new T.Matrix4().fromArray(DATA.tcp));axes.position.setFromMatrixPosition(a);axes.quaternion.setFromRotationMatrix(a);tcp=axes.position.clone();
- if(record&&(!tracePoints.length||tracePoints.at(-1).distanceTo(tcp)>.035)){tracePoints.push(tcp);if(tracePoints.length>1800)tracePoints.shift();if(track.visible)track.geometry.setFromPoints(tracePoints)}
+ r.forEach((m,i)=>{a.multiply(m);if(!update)return;links[i].matrix.copy(a);links[i].matrixWorldNeedsUpdate=true});
+ a.multiply(new T.Matrix4().fromArray(DATA.tcp));if(!update)return V().setFromMatrixPosition(a);axes.position.setFromMatrixPosition(a);axes.quaternion.setFromRotationMatrix(a);tcp=axes.position.clone();
+ return tcp;
+}
+// All three paths use the same base, flange and Viz TCP as the displayed robot.
+const overlay=$('pathOverlay'),ctx=overlay.getContext('2d');
+const layers=['planned','walked','measured'].map((id,i)=>{
+ const button=$(id),color=['#008799','#f26518','#863de0'][i];
+ button.style.setProperty('--stroke',color);
+ const l={button,color,points:[],visible:true};
+ button.onclick=()=>{button.setAttribute('aria-pressed',l.visible=!l.visible);paintPaths()};
+ return l;
+});
+const [planned,walked,measured]=layers;
+function invalidate(){for(const l of layers)l.path=null}
+function append(l,point){
+ l.points.push(point);
+ l.button.dataset.samples=l.points.length;
+}
+function segment(l,a,b){
+ // Resample in joint space so a fast frame never cuts across a curved motion.
+ const n=Math.max(1,Math.ceil(Math.max(...b.map((v,i)=>Math.abs(v-a[i])))/(.035)));
+ for(let j=1;j<=n;j++)append(l,forward(b.map((v,i)=>a[i]+(v-a[i])*j/n)));
+}
+let previous=DATA.start;
+append(planned,forward(previous));
+for(const step of DATA.seq)if(step[2]){
+ const next=step[2].map(x=>x*rad);segment(planned,previous,next);previous=next;
+}
+function paintPaths(){
+ const w=canvas.width,h=canvas.height;
+ if(overlay.width!==w||overlay.height!==h){overlay.width=w;overlay.height=h;invalidate()}
+ ctx.clearRect(0,0,w,h);
+ if($('paths').hidden)return;
+ const scale=renderer.getPixelRatio();
+ ctx.lineCap='round';ctx.lineJoin='round';
+ for(const l of layers){
+  if(!l.visible)continue;
+  if(!l.path){l.path=new Path2D();l.count=0;l.pen=false}
+  for(;l.count<l.points.length;l.count++){
+   const p=l.points[l.count]?.clone().project(camera);
+   if(!p||Math.abs(p.z)>1){l.pen=false;continue}
+   const x=(p.x+1)*w/2,y=(1-p.y)*h/2;
+   if(l.pen)l.path.lineTo(x,y);else l.path.moveTo(x,y);
+   l.pen=true;l.x=x;l.y=y;
+  }
+  ctx.strokeStyle=l.color;ctx.lineWidth=(l===planned?2.5:l===walked?2.1:2.8)*scale;
+  ctx.globalAlpha=l===planned ? .58 : 1;ctx.stroke(l.path);
+  if(l!==planned&&l.pen){
+   ctx.beginPath();ctx.arc(l.x,l.y,4*scale,0,2*pi);ctx.fillStyle=l.color;ctx.fill();
+   ctx.strokeStyle='white';ctx.lineWidth=1.4*scale;ctx.stroke();
+  }
+ }
+ ctx.globalAlpha=1;
+}
+function empty(l){l.points=[];l.path=null;l.button.dataset.samples=0}
+let live=false;
+window.boardAxes=(q,newSession)=>{
+ if(!q){live=false;measured.button.textContent=measured.points.length?'实机已断开':'实机待回读';return}
+ if(newSession)empty(measured);
+ if(!live&&measured.points.length)append(measured,null);
+ live=true;measured.button.textContent='实机回读';
+ const point=forward(q);
+ if(!measured.points.at(-1)||measured.points.at(-1).distanceTo(point)>.0005){
+  append(measured,point);
+  if(measured.points.length>50000){measured.points.splice(0,5000);measured.path=null}
+  paintPaths();
+ }
+};
+function draw(q,record=false){
+ if(record){
+  if(!walked.points.length)append(walked,forward(joints));
+  segment(walked,joints,q);
+ }
+ joints=q.slice();forward(q,true);
  $('readout').textContent='TCP mm　'+tcp.toArray().map(v=>(1000*v).toFixed(1)).join('　')+'\nJ °　'+q.map(v=>(v/rad).toFixed(1)).join('  ');
  paint();
 }
-new ResizeObserver(()=>{let w=canvas.clientWidth,h=canvas.clientHeight;if(w&&h){camera.aspect=w/h;camera.updateProjectionMatrix();renderer.setSize(w,h,false);orbit()}}).observe($('stage'));
+let fitted=true;
+function fitPaths(){
+ fitted=true;az=-1.10;el=.44;
+ const dir=V(Math.cos(az)*Math.cos(el),Math.sin(az)*Math.cos(el),Math.sin(el));
+ const right=V().crossVectors(V(0,0,1),dir).normalize(),up=V().crossVectors(dir,right);
+ const points=planned.points.concat([V(0,0,0),V(0,0,1.95)]);
+ const bounds=new T.Box3();
+ for(const v of points)bounds.expandByPoint(V(v.dot(right),v.dot(up),v.dot(dir)));
+ const center=bounds.getCenter(V());
+ target.copy(right).multiplyScalar(center.x).addScaledVector(up,center.y).addScaledVector(dir,center.z);
+ const tan=Math.tan(camera.fov*rad/2),delta=V();
+ dist=4;
+ for(const v of points){
+  delta.subVectors(v,target);
+  dist=Math.max(dist,delta.dot(dir)+Math.max(Math.abs(delta.dot(right))/(camera.aspect*.91),Math.abs(delta.dot(up))/.60)/tan);
+ }
+ orbit();
+}
+new ResizeObserver(()=>{let w=canvas.clientWidth,h=canvas.clientHeight;if(w&&h){camera.setViewOffset(w,h,0,Math.min(40,h*.09),w,h);renderer.setSize(w,h,false);if(fitted)fitPaths();else orbit()}}).observe($('stage'));
 canvas.oncontextmenu=e=>e.preventDefault();
-canvas.onpointerdown=e=>{canvas.setPointerCapture(e.pointerId);canvas.onpointermove=t=>{
+canvas.onpointerdown=e=>{fitted=false;canvas.setPointerCapture(e.pointerId);canvas.onpointermove=t=>{
  if(e.button!==0||t.shiftKey){target.addScaledVector(V().setFromMatrixColumn(camera.matrixWorld,0),-t.movementX*dist/700);target.addScaledVector(V().setFromMatrixColumn(camera.matrixWorld,1),t.movementY*dist/700)}
  else {az-=t.movementX*.008;el=Math.max(-1.45,Math.min(1.55,el+t.movementY*.008))}orbit()};
  canvas.onlostpointercapture=()=>canvas.onpointermove=null};
-canvas.onwheel=e=>{e.preventDefault();dist=Math.min(28,Math.max(.55,dist*Math.exp(.001*e.deltaY)));orbit()};
-$('fit').onclick=()=>{az=-1.08;el=.41;target.set(0,0,.86);dist=Math.max(5.8,4.6/camera.aspect);orbit()};
-$('env').onclick=()=>{$('env').setAttribute('aria-pressed',space.visible=!space.visible);paint()};
-$('trail').onclick=()=>{$('trail').setAttribute('aria-pressed',track.visible=!track.visible);track.geometry.dispose();track.geometry=new T.BufferGeometry().setFromPoints(tracePoints);paint()};
+canvas.onwheel=e=>{e.preventDefault();fitted=false;dist=Math.min(28,Math.max(.55,dist*Math.exp(.001*e.deltaY)));orbit()};
+$('fit').onclick=fitPaths;
+$('trail').onclick=()=>{$('paths').hidden=!$('paths').hidden;$('trail').setAttribute('aria-pressed',!$('paths').hidden);paintPaths()};
 $('stage-status').textContent='Viz · '+DATA.project;
 $('stage').title='左键旋转 · 滚轮缩放 · 右键平移';orbit();draw(joints);
-return {track,draw,T,rad,getJoints:()=>joints,clear:()=>{tracePoints=[]}};
+return {draw,rad,getJoints:()=>joints,clear:()=>{empty(walked);empty(measured)}};
 }

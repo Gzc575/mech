@@ -2008,6 +2008,7 @@ if(desktopProgramHost){
    board.src='./rl-board.html';document.body.append(board);
   }
   if(!board)return;
+  if(m.kind==='rl-axes')board.contentWindow.postMessage(m,location.origin);
   if(m.kind==='rl-visibility')board.style.display=m.show?'block':'none';
   if(m.kind==='rl-pause'||(m.kind==='rl-visibility'&&!m.show))board.contentWindow.postMessage({kind:'pause'},location.origin);
  });
