@@ -51,6 +51,27 @@ class TestDraft(unittest.TestCase):
         self.save()
         with self.assertRaises(ValueError): self.render()
 
+    def test_entry_group(self):
+        from vision_sim_points import load_graph
+        self.nodes[1].update(type='visual_look',vision_name='left')
+        self.nodes[0].update(type='visual_move',vision_name='left',sendTarget=True)
+        reset=dict(guid='r',taskID=3,type='reset_task',taskList=[dict(guid='outside')])
+        group=dict(guid='g',taskID=91,type='procedure',entry=dict(guid='0',taskID=0),
+                   tasks=self.nodes+[reset],transitions=self.edges+[
+                       dict(source_guid='2',dest_guid='r',out_port=0)])
+        self.nodes=[group,dict(guid='outside',taskID=48,type='counter')]
+        self.edges=[dict(source_guid='0',dest_guid='g',out_port=0)]
+        self.save()
+        graph=load_graph(self.file)
+        self.assertEqual(graph['entry'],1)
+        self.assertEqual([p['step'] for p in graph['points']],[1,2,3])
+        self.assertEqual(graph['points'][2]['outer_reset'],[48])
+        self.assertEqual(graph['points'][2]['reset'],[])
+        self.edges.append(dict(source_guid='g',dest_guid='outside',out_port=0))
+        self.save()
+        with self.assertRaisesRegex(ValueError,'外层后续'):
+            load_graph(self.file)
+
     def test_graph(self):
         self.nodes[1].update(type='visual_look',vision_name='left')
         self.nodes[0].update(type='visual_move',vision_name='left',sendTarget=True)

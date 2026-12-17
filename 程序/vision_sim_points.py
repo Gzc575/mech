@@ -113,6 +113,8 @@ def expand_flow(graph, jobs):
             for key in node['reset']:
                 counters.pop(key,None)
             step['detail']='重置 '+','.join(map(str,node['reset']))
+            if node.get('outer_reset'):
+                step['detail']+=' 外层引用待核对 '+','.join(map(str,node['outer_reset']))
         elif kind in ('set_do','check_di'):
             signals=d.get('digital_list',[])
             if (not signals or d.get('source',0)!=0 or d.get('triggerDelay') or
@@ -168,7 +170,7 @@ def expand_flow(graph, jobs):
 
 def load_graph(viz):
     sys.path.insert(0,str(Path(__file__).resolve().parent))
-    from viz_rokae_rl import inspect, Document
+    from viz_rokae_rl import inspect, Document, active_scope
     root=Path(viz)
     graph=inspect(root)
     if not graph['visual'] or graph['robot']!='ROKAE_NB80_50_26':
@@ -177,7 +179,7 @@ def load_graph(viz):
     import hashlib
     if hashlib.sha256(doc.raw).hexdigest()!=graph['digest']:
         raise ValueError('工程已变更，请重新读取')
-    mission=doc.obj['mission']
+    mission,outer=active_scope(doc.obj['mission'])
     ids={n['guid']:n['taskID'] for n in mission['tasks']}
     starts=[ids[e['dest_guid']] for e in mission['transitions'] if e['source_guid']==mission['entry']['guid']]
     if len(starts)!=1:
@@ -185,7 +187,15 @@ def load_graph(viz):
     graph['entry']=starts[0]
     for n in graph['points']:
         if n['motion']=='reset_task':
-            n['reset']=[ids[t['guid']] for t in n['parameters']['taskList']]
+            n['reset']=[]
+            for t in n['parameters']['taskList']:
+                guid=t['guid']
+                if guid in ids:
+                    n['reset'].append(ids[guid])
+                elif guid in outer:
+                    n.setdefault('outer_reset',[]).append(outer[guid]['taskID'])
+                else:
+                    raise ValueError(f"步骤 {n['step']} 的重置目标不存在")
     ex=doc.obj.get('executor',{})
     graph['constraints']=[ex.get(k,0) for k in ('shoulder_constraint','elbow_constraint','joint5_constraint')]
     return graph

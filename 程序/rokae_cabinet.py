@@ -58,12 +58,23 @@ def compile_flow(graph,jobs,down=True):
     for c in sorted(counters):
         decl+=['VAR int cnt%d;'%c]
         init+=['cnt%d=0;'%c]
+    warnings=[]
+    for n in nodes.values():
+        if n.get('outer_reset'):
+            warnings.append(str(n['step'])+' 重置外层 '+','.join(map(str,n['outer_reset'])))
+        if n['motion']=='check_look' and '3' in n['ports']:
+            warnings.append(str(n['step'])+' 出口 3 待核对')
+    if warnings:
+        init[2:2]=['// GZC_OFFLINE_ONLY '+' / '.join(warnings),'RETURN;']
     code=init+[goto(graph['entry'])]
     bindings={'GzcTool','GzcBase','GzcCellReady','GzcTimeout','MM_Socket'}
     for i,n in nodes.items():
         d=n['parameters']
         kind=n['motion']
-        if any(k not in ('0','1') for k in n['ports']):
+        allowed={'0','1'}
+        if kind=='check_look' and '3' in n['ports'] and n['ports']['3']==n['ports'].get('1'):
+            allowed.add('3')
+        if any(k not in allowed for k in n['ports']):
             raise ValueError(f'步骤 {i} 含未支持的出口')
         code+=[f'S{i}:;',f'stepId={i};',*fail('GzcCellReady!=true')]
         if n['skipped']:

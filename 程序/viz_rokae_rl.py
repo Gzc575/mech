@@ -13,6 +13,26 @@ from robot_program_export import Document, inspect_workflow, project_file, publi
 from native_robot_profiles import motions, write
 
 
+def active_scope(mission):
+    """Descend only through sole entry groups without an outer continuation."""
+    outer = {}
+    while True:
+        tasks = mission['tasks']
+        edges = mission['transitions']
+        entry = mission['entry']['guid']
+        starts = [e['dest_guid'] for e in edges if e['source_guid'] == entry]
+        nodes = {x['guid']: x for x in tasks}
+        if len(nodes) != len(tasks) or entry in nodes or outer.keys() & nodes.keys():
+            raise ValueError('步骤 GUID 重复。')
+        group = nodes.get(starts[0]) if len(starts) == 1 else None
+        if not group or group['type'] != 'procedure':
+            return mission, outer
+        if group.get('skipExec') or any(e['source_guid'] == group['guid'] for e in edges):
+            raise ValueError('入口组合已跳过或含外层后续连线，无法独立展开。')
+        outer.update(nodes)
+        mission = group
+
+
 def inspect(path):
     path = path.resolve(strict=True)
     source = project_file(path.parent, path.name, '.viz')
@@ -22,7 +42,7 @@ def inspect(path):
     robots = doc.obj.get('robots', [])
     if len(robots) != 1 or not re.match(r'^(ROKAE|珞石)(?:[_ .-]|$)', robots[0].get('robot_type',''), re.I):
         raise ValueError('工程必须有且仅有一台明确标识为 ROKAE 的机器人。')
-    mission = doc.obj['mission']
+    mission, outer = active_scope(doc.obj['mission'])
     nodes = {x['guid']: x for x in mission['tasks']}
     if len(nodes) != len(mission['tasks']):
         raise ValueError('步骤 GUID 重复。')
@@ -44,6 +64,8 @@ def inspect(path):
             ordered.append(nodes[dest])
     if not ordered:
         raise ValueError('Viz 入口没有连接到任务。')
+    if any(x['type'] == 'procedure' for x in ordered):
+        raise ValueError('暂不支持流程中途调用步骤组合。')
     points, vision = [], None
     if any(x['type'] in ('visual_look','visual_move') for x in ordered):
         services = list(dict.fromkeys(x['vision_name'] for x in ordered if x.get('vision_name')))
@@ -60,7 +82,7 @@ def inspect(path):
                                motion_type=x.get('motion_type'), parameters={k:v for k,v in x.items()
                                if k not in ('scene_pos','guid','objectName','taskID','type','target','tasks')}))
     else:
-        points, vision = inspect_workflow(doc.obj)
+        points, vision = inspect_workflow(dict(doc.obj, mission=mission))
     if any(type(p['step']) is not int for p in points):
         raise ValueError('步骤编号无效。')
     if len({p['step'] for p in points}) != len(points):

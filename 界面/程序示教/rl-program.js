@@ -21,10 +21,12 @@ function input(id,val,placeholder=''){return '<input id="'+id+'" value="'+esc(va
 function choice(id,a,v){return '<select id="'+id+'">'+Object.entries(a).map(([k,t])=>'<option value="'+k+'" '+(v==k?'selected':'')+'>'+esc(t)+'</option>').join('')+'</select>'}
 function log(t){let li=document.createElement('li');li.textContent=t;$('log').prepend(li);historyList.unshift(t);if($('log').children.length>20)$('log').lastChild.remove()}
 const ident=s=>/^[A-Za-z_][A-Za-z0-9_]{0,30}$/.test(s);
+const review=DATA.source.match(/\/\/ GZC_OFFLINE_ONLY (.+)/)?.[1];
 function missing(){
  let m=Object.keys(defs).filter(k=>!cfg.map[k]).map(k=>defs[k]);
  if(!/^(\d{1,3}\.){3}\d{1,3}$/.test(cfg.ip)||cfg.ip.split('.').some(x=>+x>255||String(+x)!==x)||[0,127].includes(+cfg.ip.split('.')[0])||+cfg.ip.split('.')[0]>=224)m.unshift('Vision IPv4');
  if(!vars)m.push('厂家 var.json');
+ if(review)m.unshift(review);
  return m;
 }
 function build(){
@@ -108,6 +110,10 @@ function render(keep=true){
  src.replaceChildren(frag);$('line-count').textContent=lines.length+' 行 · '+steps.length+' 步';$('format').textContent='RL · '+(fold?'折叠辅助行':'完整正文');
  $('fold').textContent=fold?'完整正文':'折叠辅助行';$('undo').disabled=!edits.length;
  $('missing').textContent=missing().length?'柜内待配置 '+missing().length+' 项':'待柜内编译验证';
+ if(review){
+  $('missing').textContent='仅离线 · 核对 Viz 组合引用';
+  $('missing').title=review;
+ }
  $('report').textContent=missing().length?'尚缺 '+missing().join('、'):'变量已填写。需核对模块版本、信号、参考构型及路径。';
  if(!keep)reset();
  selected=Math.max(0,Math.min(selected,lines.length-1));highlight();
@@ -287,5 +293,5 @@ $('tab').textContent='GzcCell.mod';$('robot-link-state').textContent='本地仿�
 render(false);settings();
 if(state&&state.rl!==text())throw Error('RL 正文校验失败');
 $('rate').dispatchEvent(new Event('input'));
-select(state?.selected??Math.max(0,lines.findIndex(l=>l.key==='look')));log(DATA.project+' · 已读取 Viz 模型与流程');log('Vision 快照 · '+DATA.jobs.map(j=>j.name+' '+j.poses.length+' 点').join(' / '));
+select(state?.selected??Math.max(0,lines.findIndex(l=>l.key==='look')));log(DATA.project+' · 已读取 Viz 模型与流程');if(review)log(review);log('Vision 快照 · '+DATA.jobs.map(j=>j.name+' '+j.poses.length+' 点').join(' / '));
 }

@@ -26,6 +26,17 @@ class Cabinet(unittest.TestCase):
         self.assertLess(text.index('RETURN;'),text.index('MM_Init_Socket'))
         self.assertIn('GzcRef3',refs)
         self.assertNotIn('MM_Start_Viz',text)
+    def test_group_review_guard(self):
+        check=self.graph['points'][1]
+        check['ports']['3']=[5]
+        self.graph['points'].append(dict(node(6,'reset_task',[]),reset=[],outer_reset=[48]))
+        text,_=compile_flow(self.graph,{'A':3})
+        self.assertIn('GZC_OFFLINE_ONLY',text)
+        self.assertIn('重置外层 48',text)
+        self.assertIn('RETURN;',text.split('GZC_OFFLINE_ONLY')[1].split('holding=false;')[0])
+        check['ports']['3']=[4]
+        with self.assertRaises(ValueError):compile_flow(self.graph,{'A':3})
+
     def test_reject(self):
         with self.assertRaises(ValueError):compile_flow(self.graph,{})
         self.graph['points'][0]['ports']['0'].append(3)
