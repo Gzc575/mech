@@ -184,6 +184,37 @@ def compile_flow(graph,jobs,down=True):
     return text,sorted(bindings)
 
 
+# Match the local 2.2.2 distribution, never the incompatible no-argument interface.
+VENDOR_222={
+    'Task_List/MM_Module.mod':'29c8491357eebc0afdab708b872205c4b5ac6bd1691d8484ecc7ba6136c17ccf',
+    'Points_List/point.json':'0adc9b177e044197fc23b337c344bbc676fd6193bec04d27b3f62faa900f5317',
+    'Variables_List/var.json':'77fc141a8d49eeadab026b442689b08dc2fda3e3aa0d68efcdea16e3035377e2'
+}
+
+
+def vendor_222(suite):
+    import hashlib,base64
+    if not suite or not Path(suite).is_absolute():
+        return None
+    root=Path(suite)
+    for folder in (root,root.parent/'Mech-Vision & Mech-Viz-2.2.2'):
+        files={}
+        for key,expected in VENDOR_222.items():
+            try:
+                path=folder/'Communication Component'/'Robot_Interface'/'ROKAE'/key
+                if path.stat().st_size>2_000_000:
+                    break
+                data=path.read_bytes()
+            except OSError:
+                break
+            if hashlib.sha256(data).hexdigest()!=expected:
+                break
+            files[key]=base64.b64encode(data).decode('ascii')
+        else:
+            return files
+    return None
+
+
 def export(q):
     root=Path(q['project']).resolve(strict=True)
     if root.is_file():root=root.parent
@@ -213,7 +244,8 @@ def export(q):
         '// Verify entry conditions, empty tool, recovery, limits, interlocks and all trajectories before commissioning.',
         '// Viz SHA256 '+graph['digest']])+'\n'+text)
     return dict(type='result',source=text,bindings=bindings,digest=graph['digest'],
-                steps=[dict(id=n['step'],name=n['name'],ports=n['ports']) for n in graph['points']])
+                vendor=vendor_222(q.get('suite')),
+                steps=[dict(id=n['step'],name=n['name'],ports=n['ports'],kind=n['motion'],targetType=n.get('kind')) for n in graph['points']])
 
 
 if __name__=='__main__':

@@ -240,7 +240,7 @@ body.teach-popup main{max-width:none;padding:12px}
     <span class="robot-link-state" id="robot-link-state" aria-live="polite">控制柜未连接</span>
     <div class="robot-modes" aria-label="运行模式"><button id="sim-mode" aria-pressed="true">仿真</button><button id="real-mode" aria-pressed="false">实机</button></div>
     <button id="desktop-read">示教工具</button><button id="desktop-draft" hidden>同步草稿</button><button id="robot-arm" hidden disabled>解锁执行</button><button id="robot-deploy" hidden disabled>上传并核验</button><button id="robot-stop" hidden disabled>停止实机程序</button><button id="robot-step" disabled hidden>实机单步</button><button id="robot-run" disabled hidden>运行机器人</button><span id="desktop-notice" class="robot-link-state" role="status"></span>
-  <button id="setup">柜内配置</button><button id="save-project" title="保存模型、程序、点位、通信配置与已导入的变量副本，供另一台电脑离线打开">保存工程</button><button id="export">导出 RL</button><span id="missing"></span></div>
+  <button id="setup">柜内配置</button><button id="save-project" title="保存模型、程序、点位、通信配置与已导入的变量副本，供另一台电脑离线打开">保存工程</button><button id="export" title="生成包含任务、点位和变量的 2.2.2 工程 ZIP">导出 RL 工程</button><span id="missing"></span></div>
   <div class="app">
 
 
@@ -284,7 +284,7 @@ body.teach-popup main{max-width:none;padding:12px}
 <details id="locks"><summary>全局关节约束</summary><div id="rules"></div></details>
 <details id="io"><summary>DO 与夹具控制</summary><div id="gripper"></div></details>
 <details id="cab"><summary>柜内独立运行配置</summary><p>目标为 xCore 4 和梅卡 2.2.2。请填写柜内已定义的信号及变量名，基坐标系须与 Viz 机器人基座一致。当前未核验控制柜。</p><div id="bind"></div>
-<label>导入厂家 Variables_List / var.json 副本<input type="file" id="varFile" accept=".json"></label><button id="saveVars">另存通信变量</button>
+<label>可选 · 导入 2.2.2 var.json 的套接字选项<input type="file" id="varFile" accept=".json"></label><button id="saveVars">另存通信变量</button>
 <p id="report"></p></details>
 </section><section class="details"><h2>操作记录</h2><ul class="activity" id="log" aria-live="polite"></ul></section>
     </aside>
@@ -350,6 +350,7 @@ body.teach-popup main{max-width:none;padding:12px}
 }
 </style><script type="application/json" id="portable-data"></script><script src="rl-three.js"></script>
 <script src="rl-view.js"></script>
+<script src="rl-project.js"></script>
 <script src="rl-program.js"></script>
 <script>
 const $=id=>document.getElementById(id);
@@ -360,7 +361,7 @@ const shell='<!doctype html>\n'+document.documentElement.outerHTML;
 async function portableFile(snapshot){
  let html=shell;
  if(!embedded){
-  for(const name of ['rl-three.js','rl-view.js','rl-program.js']){
+  for(const name of ['rl-three.js','rl-view.js','rl-project.js','rl-program.js']){
    const response=await fetch('./'+name);
    if(!response.ok)throw Error(name);
    const blob=new Blob([await response.arrayBuffer()],{type:'text/javascript'});

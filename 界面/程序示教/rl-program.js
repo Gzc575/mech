@@ -15,7 +15,8 @@ if(state){
  $('rate').value=state.rate;
  for(const id of state.hidden)$(id).click();
 }
-const fmt=i=>'L'+String(i+1).padStart(3,'0'),esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+const vendorVars=()=>JSON.parse(new TextDecoder().decode(vendorBytes(DATA,'Variables_List/var.json')));
+const fmt=i=>(lines[i]?.file==='main.mod'?'':(lines[i]?.file||'').replace('.mod','')+' ')+'L'+String(lines[i]?.no||i+1).padStart(3,'0'),esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 const label=(t,field)=>'<label>'+t+'</label>'+field;
 function input(id,val,placeholder=''){return '<input id="'+id+'" value="'+esc(val)+'" placeholder="'+esc(placeholder)+'" autocomplete="off">'}
 function choice(id,a,v){return '<select id="'+id+'">'+Object.entries(a).map(([k,t])=>'<option value="'+k+'" '+(v==k?'selected':'')+'>'+esc(t)+'</option>').join('')+'</select>'}
@@ -25,7 +26,9 @@ const review=DATA.source.match(/\/\/ GZC_OFFLINE_ONLY (.+)/)?.[1];
 function missing(){
  let m=Object.keys(defs).filter(k=>!cfg.map[k]).map(k=>defs[k]);
  if(!/^(\d{1,3}\.){3}\d{1,3}$/.test(cfg.ip)||cfg.ip.split('.').some(x=>+x>255||String(+x)!==x)||[0,127].includes(+cfg.ip.split('.')[0])||+cfg.ip.split('.')[0]>=224)m.unshift('Vision IPv4');
- if(!vars)m.push('厂家 var.json');
+ if(!DATA.vendor)m.push('厂家 2.2.2 接口');
+ const used=Object.values(cfg.map).filter(Boolean).map(v=>v.toLowerCase());
+ if(new Set(used).size!==used.length||cfg.extra.some(x=>used.includes(x.name.toLowerCase())))m.push('信号或参考点重名');
  if(review)m.unshift(review);
  return m;
 }
@@ -50,7 +53,7 @@ function build(){
   let tag=line.match(/^\s*S(\d+):/);
   if(tag)id=+tag[1];
   if(/Failed:|Done:/.test(line))id=0;
-  if(line.startsWith('//')||/Conf[JL]\(On\)/.test(line))continue;
+  if(line.startsWith('//'))continue;
   if(line.includes('REVIEW ONLY')){entryGuard=true;a.push({id:0,t:'    // '+(blocked.length?'配置不完整 · 入口锁定':'待柜内编译及现场验证')});continue}
   if(entryGuard){
    if(line.trim()!=='RETURN;')throw Error('柜内模板入口与版本不匹配');
@@ -61,7 +64,7 @@ function build(){
    a.push({id,t:'    IF (GzcReleased!=true || GzcGripped==true)'},{id,t:'        RETURN;'},{id,t:'    ENDIF'});
   }
   if(line.includes('VAR int packets;'))put('VAR int sampleIndex;',...['gq2','gq3','gq5','branch0','branch1','branch2'].map(n=>'VAR double '+n+';'));
-  if(line.includes('sol=CalcJointT')){put(line.trim());verifyPath();continue}
+  if(line.includes('sol=CalcJointT')){put(line.trim());const begin=a.length;verifyPath();for(let k=begin;k<a.length;k++)a[k].key='check';continue}
 
   if(DATA.bindings.includes('GzcGrip')&&line.includes('IF (GzcCellReady!=true)')&&id)reject('holding==true && (GzcGripped!=true || GzcReleased==true)');
   if(line.includes('sin(')&&line.includes('axes.robax')){
@@ -87,28 +90,31 @@ function build(){
   }
  }
  for(const l of a)l.t=l.t.replace(/\bGzc\w+\b/g,x=>cfg.map[x]||x);
- return a
+ return rlModules(DATA,a,blocked,cfg)
 }
 const src=$('source');
 function render(keep=true){
- lines=build();steps=[];const find=(id,key)=>lines.findIndex(l=>l.id===id&&l.key===key);
+ lines=build();steps=[];
+ const find=(id,key)=>lines.findIndex(l=>l.id===id&&l.key===key);
+ const locate=(id,i)=>fold?find(id,'call'):i;
  for(const [id,name,q,kind] of DATA.seq){
   const grip=name==='GRAB'||name==='DROP';
-  if(!grip)lines.forEach((l,i)=>{if(l.id===id&&l.ex)steps.push({id,name:l.t.trim(),line:i,ex:l.ex})});
+  if(!grip)lines.forEach((l,i)=>{if(l.id===id&&l.ex)steps.push({id,name:l.t.trim(),line:locate(id,i),ex:l.ex})});
   const key=grip?'grip':kind==='empty'?'empty':q?'move':kind==='visual_look'?'look':kind==='check_look'?'read':'logic';
   let line=find(id,key);if(line<0)throw Error('步骤缺少映射 '+id);
-  steps.push({id,name,q:q?.map(x=>x*rad),line});
+  steps.push({id,name,q:q?.map(x=>x*rad),line:locate(id,line)});
  }
  const frag=document.createDocumentFragment();
  rows=lines.map(({id,t,key},i)=>{
-  if(fold&&(!id&&!['ip'].includes(key)&&!/^\s*(GLOBAL|ENDPROC|MM_Socket|\/\/)/.test(t)||key==='logic'&&lines.some(z=>z.id===id&&['move','read','look'].includes(z.key))))return null;
-  if(fold&&!(key||/^\s*(GLOBAL|ENDPROC|S\d+:|MM_Socket|WaitUntil|SetDO|Conf[JL]|RETURN;|\/\/)/.test(t)))return null;
+  if(fold&&lines[i].file!=='main.mod')return null;
   const row=document.createElement('div');row.className='row';
   let text=esc(t).replace(/^(\s*)(GLOBAL PROC|VAR|IF|WHILE|GOTO|RETURN|MoveAbsJ|MoveL|SetDO|WaitUntil|MM_\w+)/,'$1<span class="kw">$2</span>').replace(/(\/\/.*)$/,'<span class="arg">$1</span>');
-  row.innerHTML='<span class="gutter">'+(i+1)+'</span><button class="code">'+text+'</button>';row.onclick=()=>select(i);frag.append(row);return row;
+  row.title=lines[i].file+' · '+fmt(i);
+  row.innerHTML='<span class="gutter">'+lines[i].no+'</span><button class="code">'+text+'</button>';row.onclick=()=>select(i);frag.append(row);return row;
  });
- src.replaceChildren(frag);$('line-count').textContent=lines.length+' 行 · '+steps.length+' 步';$('format').textContent='RL · '+(fold?'折叠辅助行':'完整正文');
- $('fold').textContent=fold?'完整正文':'折叠辅助行';$('undo').disabled=!edits.length;
+ src.replaceChildren(frag);
+ $('line-count').textContent=(fold?lines.filter(l=>l.file==='main.mod').length:lines.length)+' 行 · '+steps.length+' 步';$('format').textContent='RL · '+(fold?'主程序':'全部生成模块');
+ $('fold').textContent=fold?'完整正文':'主程序';$('undo').disabled=!edits.length;
  $('missing').textContent=missing().length?'柜内待配置 '+missing().length+' 项':'待柜内编译验证';
  if(review){
   $('missing').textContent='仅离线 · 核对 Viz 组合引用';
@@ -116,10 +122,14 @@ function render(keep=true){
  }
  $('report').textContent=missing().length?'尚缺 '+missing().join('、'):'变量已填写。需核对模块版本、信号、参考构型及路径。';
  if(!keep)reset();
- selected=Math.max(0,Math.min(selected,lines.length-1));highlight();
+ selected=Math.max(0,Math.min(selected,lines.length-1));
+ if(fold&&!rows[selected])selected=Math.max(0,find(lines[selected].id,'call'));
+ if(keep&&actual>=0)actual=steps[pos+(anim?1:0)]?.line??-1;
+ highlight();
 }
 function highlight(){
  src.querySelectorAll('.located,.current').forEach(r=>r.classList.remove('current','located'));
+ $('tab').textContent=lines[actual>=0?actual:selected]?.file||'main.mod';
  rows[selected]?.classList.add('located');rows[actual]?.classList.add('current');
  $('counter').textContent=actual<0?'—':fmt(actual);
 }
@@ -128,6 +138,7 @@ function say(t){$('detail').textContent=t}
 function change(fn){if(running||anim||modified!==null){say('请先复位并结束正文编辑');return false}edits.push(structuredClone(cfg));fn();render(false);return true}
 function select(i){
  selected=i;const l=lines[i],id=l.id;
+ $('tab').textContent=l.file;
  highlight();$('motion-line').textContent=fmt(i);$('instruction-meaning').hidden=false;
  const out=$('fields');out.innerHTML='';
  let title=names[id]||'程序设置',help='根据已保存的 Viz 工程连线执行。';
@@ -135,15 +146,15 @@ function select(i){
   title='Vision 通信设置';help='机器人作为客户端连接梅卡通信组件。另存变量文件后，IP 和端口写入 MM_Socket。';
   out.innerHTML=label('Vision 工控机地址',input('ip',cfg.ip,'待配置'))+'<div class="fields"><div>'+label('端口',input('port',cfg.port))+'</div><div>'+label('MTime',input('timeout',cfg.timeout))+'</div></div><button id="apply">更新指令</button>';
   $('apply').onclick=()=>{let ip=$('ip').value.trim(),port=+$('port').value,timeout=+$('timeout').value;if(![port,timeout].every(x=>Number.isInteger(x)&&x>0&&x<=65535))return say('端口与超时应为有效正整数');if(change(()=>Object.assign(cfg,{ip,port,timeout})))log('已更新通信配置')};
- }else if(lines.some(x=>x.id===id&&['look','read'].includes(x.key))){
+ }else if(!l.ex&&lines.some(x=>x.id===id&&['look','read'].includes(x.key))){
 
-  const line=lines.find(x=>x.id===id&&/MM_(Start_Vis|Get_VisData)/.test(x.t));
-  const j=+Object.keys(cfg.job).find(k=>cfg.job[k]===Number(line.t.match(/\((\d+)/)[1]));
+  const line=lines.find(x=>x.id===id&&['look','read'].includes(x.key));
+  const j=line.job??+Object.keys(cfg.job).find(k=>cfg.job[k]===Number(line.t.match(/\((\d+)/)[1]));
   const job=DATA.jobs.find(x=>x.job===j);
   title=line.key==='look'?'触发拍照':'获取视觉结果';help='柜内通过 '+(line.key==='look'?'MM_Start_Vis 触发':'MM_Get_VisData 读取')+' Mech-Vision 工程 '+cfg.job[j]+'。本页回放已读取的 '+job.poses.length+' 个抓取点。';
   out.innerHTML=label('Vision 工程',choice('vision',{[j]:job.name},j))+label('登记编号',input('job',cfg.job[j]))+'<button id="apply">更新指令</button>';
   $('apply').onclick=()=>{let n=+$('job').value;if(!Number.isInteger(n)||n<1||n>999||Object.keys(cfg.job).some(k=>+k!==j&&cfg.job[k]===n))return say('请核对左右工程编号');if(change(()=>cfg.job[j]=n))select(lines.findIndex(x=>x.id===id&&x.key===l.key))};
- }else if(l.key==='grip'||l.t.includes('SetDO')||l.ex){
+ }else if(l.key==='grip'||(l.key!=='call'&&l.t.includes('SetDO'))||l.ex){
   title='夹具与输出';help='夹具动作需等待实际 DI 反馈。未设置输出及反馈点位时不生成可执行模块。';
   if(l.ex){out.innerHTML='<button id="remove">删除此 DO</button>';$('remove').onclick=()=>{if(change(()=>cfg.extra=cfg.extra.filter(x=>x!==l.ex)))select(selected)}}
   else $('io').open=true;
@@ -177,7 +188,7 @@ $('insert').onclick=()=>{
  $('kind').onchange=e=>{const n=+e.target.value;if(!n)return;if(n===2){$('endpoint').click();return}select(selected);const el=$(n===1?'io':'locks');el.open=true;el.scrollIntoView({block:'nearest'})};
  $('add').onclick=()=>{let name=$('pin').value.trim(),id=+$('where').value,value=!!+$('level').value;
  if(!ident(name)||Object.values(cfg.map).some(x=>x.toLowerCase()===name.toLowerCase())||Object.keys(defs).some(x=>x.toLowerCase()===name.toLowerCase()))return say('请填写独立的 DO 信号名');
- const ex={name,id,value};if(change(()=>cfg.extra.push(ex))){select(lines.findIndex(l=>l.ex===ex));showLine(selected);log('已插入 '+name)}};
+ const ex={name,id,value};if(change(()=>cfg.extra.push(ex))){fold=false;render();select(lines.findIndex(l=>l.ex===ex));showLine(selected);log('已插入 '+name)}};
 };
 window.pauseBoard=()=>{if(running)stop()};
 function reset(){
@@ -236,16 +247,16 @@ function start(all){
 }
 $('run').onclick=()=>start(true);$('step').onclick=()=>start(false);$('stop').onclick=stop;$('reset').onclick=()=>{reset();$('tag').textContent='Viz · NB80-50/2.6';src.scrollTop=0};
 $('rate').oninput=e=>$('factor').textContent=(+e.target.value).toFixed(1)+'×';
-$('fold').onclick=()=>{fold=!fold;render();showLine(actual>=0?actual:selected)};
+$('fold').onclick=()=>{fold=!fold;render();select(selected);showLine(actual>=0?actual:selected)};
 $('undo').onclick=()=>{if(!edits.length||running||anim||modified!==null)return;cfg=edits.pop();render(false);settings();select(selected);log('已撤回')};
 const text=()=>lines.map(l=>l.t).join('\n');
-$('copy-source').onclick=async()=>{try{await navigator.clipboard.writeText(text());log('已复制 RL 正文')}catch{say('请在编辑正文中复制')}};
+$('copy-source').onclick=async()=>{try{await navigator.clipboard.writeText(lines.filter(l=>l.file===$('tab').textContent).map(l=>l.t).join('\n'));log('已复制 '+$('tab').textContent)}catch{say('请在编辑正文中复制')}};
 function edit(v){
  $('source-edit-tools').hidden=$('source-text').hidden=!v;src.hidden=v;modified=v?text():null;
  for(let k of ['insert','run','step','export','fold','edit-source'])$(k).disabled=v;
  if(v){$('source-text').value=modified;$('source-edit-status').textContent='可修改运动速度。其他文本可另存审核稿。';$('source-text').focus()}
 }
-$('edit-source').onclick=()=>{if(!running&&!anim)edit(true);else say('请先复位')};
+$('edit-source').onclick=()=>{if(!running&&!anim){if(fold){fold=false;render()}edit(true)}else say('请先复位')};
 $('cancel-source').onclick=()=>edit(false);
 $('apply-source').onclick=()=>{
  const a=$('source-text').value.split('\n'),ss={};
@@ -273,14 +284,39 @@ $('varFile').onchange=async e=>{
  vars=v;log('已读取 MM_Socket 变量副本')}catch{say('变量文件未匹配 2.2.2 的 MM_Socket')}render()
 };
 function saveVars(){
- if(!vars||missing().includes('Vision IPv4'))return say('请先导入变量副本，并配置 Vision IPv4');
- const v=structuredClone(vars),a=v.variables.find(x=>x.name==='mechmind_socket').value['[0][0][0]'];a[0]=cfg.ip;a[1]=cfg.port;save('var.json',JSON.stringify(v,null,2));
+ if((!vars&&!DATA.vendor)||missing().includes('Vision IPv4'))return say('请先核对厂家文件，并配置 Vision IPv4');
+ const v=structuredClone(vars||vendorVars()),a=v.variables.find(x=>x.name==='mechmind_socket').value['[0][0][0]'];a[0]=cfg.ip;a[1]=cfg.port;save('var.json',JSON.stringify(v,null,2));
 }
 $('saveVars').onclick=saveVars;
 $('export').onclick=()=>{
- const m=missing();
- if(m.length){$('setup').click();say('缺少 '+m.length+' 项，已导出入口锁定的审核稿');save('GzcCell.rl.txt',text());return}
- save('GzcCell.mod',text());say('已导出待编译模块。请另存通信变量、核对厂家模块及柜内信号。未下发。')
+ try{
+  if(modified!==null)return say('请先结束正文编辑');
+  const unresolved=missing(),locked=unresolved.length>0;
+  const v=vendorVars(),socket=v.variables.find(x=>x.name==='mechmind_socket').value['[0][0][0]'];
+  if(vars){
+   const copy=vars.variables.find(x=>x.name==='mechmind_socket').value['[0][0][0]'];
+   if(copy[2]!==socket[2]||copy.length!==socket.length)throw Error('通信变量版本不符');
+   socket.splice(3,socket.length-3,...copy.slice(3));
+  }
+  socket[0]=unresolved.includes('Vision IPv4')?'0.0.0.0':cfg.ip;socket[1]=cfg.port;
+  const files={
+   'Task_List/MM_Module.mod':vendorBytes(DATA,'Task_List/MM_Module.mod'),
+   'Points_List/point.json':vendorBytes(DATA,'Points_List/point.json'),
+   'Variables_List/var.json':JSON.stringify(v,null,2),
+   'GZC/review.txt':['ROKAE · Mech-Mind 2.2.2 · '+DATA.project,locked?'仅离线审核。main 入口 RETURN 已锁定。':'待柜内编译验证，未下发。',
+    ...unresolved.map(t=>'待核对 · '+t),
+    '核对 xCore 版本、原生任务导入结构、TCP、基座和参考构型、联锁与轨迹。点位表为厂家通信缓存，固定位置在 Motion.mod。参考构型须由现场示教。',
+    '按 Viz 工件或 TCP 语义核对抓取变换，避免对 Vision 输出重复施加工具偏移。离线 Vision 批次不用于柜内。'].join('\r\n'),
+   'GZC/project.json':JSON.stringify({version:1,vendor:'2.2.2',digest:DATA.digest,project:DATA.project,locked,unresolved,cfg,tcp:DATA.tcp,limits:DATA.limits,
+    steps:DATA.nodes.map(n=>({...n,mainLine:lines.find(l=>l.id===n.id&&l.key==='call').no}))},null,2)
+  };
+  for(const l of lines){
+   const path='Task_List/'+l.file;
+   files[path]=(files[path]||'')+l.t.trimEnd()+'\r\n';
+  }
+  save(DATA.project+'-RL-2.2.2'+(locked?'-审核':'')+'.zip',rlZip(files));
+  say(locked?'已请求导出审核工程 · 入口锁定，详见 GZC/review.txt':'已请求导出 RL 工程 · 待柜内编译验证，未下发');
+ }catch(error){say('未导出 · '+error.message)}
 };
 $('real-mode').onclick=()=>tell('device');
 $('sim-mode').onclick=()=>{say('仿真使用 Vision 快照，未向设备写入')};
@@ -289,9 +325,10 @@ document.querySelectorAll('.program-tabs button').forEach((b,i)=>b.onclick=()=>{
  $('program-sheet').hidden=i!==0;const r=$('results');r.hidden=i===0;
  r.innerHTML=i===1?DATA.jobs.map(j=>'<h3>'+esc(j.name)+' · '+j.poses.length+' 点</h3>'+esc(j.time)+' · 基座 XYZ / mm'+j.poses.map((v,n)=>'<p>'+(n+1)+'　'+v.slice(0,3).map(a=>(a*1000).toFixed(2)).join('　')+'</p>').join('')).join(''):historyList.map(t=>'<p>'+esc(t)+'</p>').join('')
 });
-$('tab').textContent='GzcCell.mod';$('robot-link-state').textContent='本地仿真';$('full-sim').hidden=true;
+$('tab').textContent='main.mod';$('robot-link-state').textContent='本地仿真';$('full-sim').hidden=true;
 render(false);settings();
 if(state&&state.rl!==text())throw Error('RL 正文校验失败');
 $('rate').dispatchEvent(new Event('input'));
-select(state?.selected??Math.max(0,lines.findIndex(l=>l.key==='look')));log(DATA.project+' · 已读取 Viz 模型与流程');if(review)log(review);log('Vision 快照 · '+DATA.jobs.map(j=>j.name+' '+j.poses.length+' 点').join(' / '));
+const firstLook=lines.find(l=>l.key==='look');
+select(state?.selected??Math.max(0,lines.findIndex(l=>l.key==='call'&&l.id===firstLook?.id)));log(DATA.project+' · 已读取 Viz 模型与流程');if(review)log(review);log('Vision 快照 · '+DATA.jobs.map(j=>j.name+' '+j.poses.length+' 点').join(' / '));
 }

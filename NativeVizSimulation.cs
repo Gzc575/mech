@@ -603,7 +603,7 @@ public partial class Tool {
    var snapshot=batch;var arm=robot;
    var moves=plan;
    try{
-    var result=await SceneToolProcess("rokae_cabinet.py",new{project=project,locks=new[]{2,2,2},down=down.IsChecked==true,
+    var result=await SceneToolProcess("rokae_cabinet.py",new{project=project,suite=Suite,locks=new[]{2,2,2},down=down.IsChecked==true,
      digest=Json.Str(snapshot,"digest")},false,ExportPython());
     if(request!=requestId||batch!=snapshot||robot!=arm||!same()||!sim.IsVisible)return;
     var payload=BoardData(project,layer,arm,snapshot,moves,result);
