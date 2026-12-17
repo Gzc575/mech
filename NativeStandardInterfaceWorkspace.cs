@@ -76,8 +76,8 @@ public partial class Tool {
   programActions.Children.Add(standardProgramStatus);
   program.Children.Add(programActions);
   rlTools=new WrapPanel{Visibility=Visibility.Collapsed};
-  rlTools.Children.Add(SLButton("读取 Viz · 生成 RL",ShowVizRl,true));
-  rlTools.Children.Add(SLButton("模型与仿真",ShowOfflineRobotTeaching));
+  rlTools.Children.Add(SLButton("模型与仿真",ShowOfflineRobotTeaching,true));
+  rlTools.Children.Add(SLButton("Viz 流程核对",ShowVizRl));
   rlTools.Children.Add(SLButton("查看步骤日志",ShowRlHistory));
   program.Children.Add(rlTools);
   program.Children.Add(RlVisionLine());

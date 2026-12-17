@@ -238,7 +238,7 @@ public partial class Tool {
     if(new FileInfo(chosenPath).Length>1024*1024)throw new InvalidOperationException("源程序超过 1 MiB。");
     string content=File.ReadAllText(chosenPath,new UTF8Encoding(false,true));
     if(localRokae){
-     rokaeDraftPath=Path.GetFullPath(chosenPath);
+     rokaeDraftPath=Path.GetFullPath(chosenPath);lastRlDraft=rokaeDraftPath;
      loadedTask=readSession=revision="";
      loadedModule=Path.GetFileName(rokaeDraftPath);
      original=savedDraft=content;
@@ -574,7 +574,7 @@ public partial class Tool {
     if(destination==null)return;
     try{
      string copy=SaveRokaeProgramCopy(rokaeDraftPath,destination,editor.Text);
-     savedDraft=editor.Text;rokaeDraftPath=copy;loadedModule=Path.GetFileName(copy);
+     savedDraft=editor.Text;rokaeDraftPath=copy;lastRlDraft=copy;loadedModule=Path.GetFileName(copy);
      status.Text="RL 草稿已保存 · "+copy;
     }catch(Exception error){status.Text=error.GetBaseException().Message;}
     return;

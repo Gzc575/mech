@@ -322,8 +322,9 @@ public partial class Tool {
   }));
   string builtin=Path.Combine(home,"离线机器人模型","GP12","gp12.urdf");
   if(File.Exists(builtin))controls.Children.Insert(0,SLButton("内置 GP12",async ()=>await load(builtin)));
-  offlineTeachingWindow=SceneDialog("模型与仿真 · 离线示教",body);
-  offlineTeachingWindow.Width=980;
+  bool rlSim=StandardTargetAdapter()=="rokae_xcore";
+  offlineTeachingWindow=SceneDialog("模型与仿真 · 离线示教",rlSim?BuildVizSimulation(body):body);
+  offlineTeachingWindow.Width=rlSim?1150:980;
   offlineTeachingWindow.Height=790;
   offlineTeachingWindow.Closed+=(s,e)=>{playback.Stop();rlRenderAxes=null;offlineTeachingWindow=null;};
   offlineTeachingWindow.Show();
