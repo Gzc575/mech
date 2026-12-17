@@ -4,7 +4,7 @@ import math
 from pathlib import Path
 import sys
 sys.path.insert(0,str(Path(__file__).resolve().parent))
-from vision_sim_points import load_graph
+from vision_sim_points import load_graph, capture_mode
 
 
 def num(v):
@@ -245,7 +245,8 @@ def export(q):
         '// Viz SHA256 '+graph['digest']])+'\n'+text)
     return dict(type='result',source=text,bindings=bindings,digest=graph['digest'],
                 vendor=vendor_222(q.get('suite')),
-                steps=[dict(id=n['step'],name=n['name'],ports=n['ports'],kind=n['motion'],targetType=n.get('kind')) for n in graph['points']])
+                steps=[dict(id=n['step'],name=n['name'],ports=n['ports'],kind=n['motion'],targetType=n.get('kind'),
+                            waitMode=capture_mode(n['parameters']),eyeInHand=bool(n['parameters'].get('is_eye_in_hand'))) for n in graph['points']])
 
 
 if __name__=='__main__':

@@ -8,12 +8,30 @@ for(const ref of DATA.bindings){
 }
 for(const k of Object.keys(defs))if(!DATA.bindings.includes(k))delete defs[k];
 for(const ref of new Set(DATA.source.match(/GzcRef\d+/g)))defs[ref]='构型参考点 · '+names[ref.slice(6)]+' / '+ref.slice(6);
-let cfg={locks:DATA.locks,ip:'',port:50000,timeout:30,wait:5,active:1,speed:{},map:{},extra:[],job:Object.fromEntries(DATA.jobs.map(x=>[x.job,x.job]))},edits=[],vars=null,modified=null;
+const waitNames={continue:'触发后立即继续',exposure:'曝光完成后继续',finish:'等待识别完成'};
+const defaultCaptures=Object.fromEntries(DATA.nodes.filter(n=>n.kind==='visual_look').map(n=>[n.id,{mode:'exposure',timeout:5}]));
+let cfg={captures:defaultCaptures,locks:DATA.locks,ip:'',port:50000,timeout:30,wait:5,active:1,speed:{},map:{},extra:[],job:Object.fromEntries(DATA.jobs.map(x=>[x.job,x.job]))},edits=[],vars=null,modified=null;
 let lines=[],rows=[],steps=[],selected=0,fold=true,pos=-1,running=false,held=false,anim=null,continuous=false,historyList=[],outputs={},actual=-1;
 if(state){
- cfg=state.cfg;vars=state.vars;fold=state.fold;
+ cfg=state.cfg;cfg.captures??={};vars=state.vars;fold=state.fold;
  $('rate').value=state.rate;
  for(const id of state.hidden)$(id).click();
+}
+const captureKey='gzc.rl.capture.'+DATA.project+'.'+DATA.digest;
+if(!embedded){
+ try{
+  const saved=JSON.parse(localStorage.getItem(captureKey)||'{}');
+  for(const n of DATA.nodes){
+   const x=saved[n.id];
+   if(n.kind==='visual_look'&&x&&['viz',...Object.keys(waitNames)].includes(x.mode)&&
+      !(n.eyeInHand&&x.mode==='continue')&&Number.isInteger(x.timeout)&&x.timeout>=1&&x.timeout<=65535)
+    cfg.captures[n.id]=x;
+  }
+ }catch{}
+}
+function rememberCaptures(){
+ if(!embedded)try{localStorage.setItem(captureKey,JSON.stringify(cfg.captures))}
+ catch{say('仅本次有效，未能记住拍照设置')}
 }
 const vendorVars=()=>JSON.parse(new TextDecoder().decode(vendorBytes(DATA,'Variables_List/var.json')));
 const fmt=i=>(lines[i]?.file==='main.mod'?'':(lines[i]?.file||'').replace('.mod','')+' ')+'L'+String(lines[i]?.no||i+1).padStart(3,'0'),esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
@@ -108,7 +126,7 @@ function mapSteps(){
   if(!grip)lines.forEach((l,i)=>{if(l.id===id&&l.ex)steps.push({id,name:l.t.trim(),line:locate(id,i),ex:l.ex})});
   const key=grip?'grip':kind==='empty'?'empty':q?'move':kind==='visual_look'?'look':kind==='check_look'?'read':'logic';
   let line=find(id,key);if(line<0)throw Error('步骤缺少映射 '+id);
-  steps.push({id,name,q:q?.map(x=>x*rad),line:locate(id,line)});
+  steps.push({id,name,kind,q:q?.map(x=>x*rad),line:locate(id,line)});
  }
 }
 function render(keep=true){
@@ -164,8 +182,31 @@ function select(i){
   const j=line.job??+Object.keys(cfg.job).find(k=>cfg.job[k]===Number(line.t.match(/\((\d+)/)[1]));
   const job=DATA.jobs.find(x=>x.job===j);
   title=line.key==='look'?'触发拍照':'获取视觉结果';help='柜内通过 '+(line.key==='look'?'MM_Start_Vis 触发':'MM_Get_VisData 读取')+' Mech-Vision 工程 '+cfg.job[j]+(mode==='live'?(cfg.ip?'。按 101 / 102 获取新结果。':'。仿真直接运行本机 Vision 工程。'):mode==='strict'?'。每次重拍从本轮第 1 点开始。':'。遍历本批 '+job.poses.length+' 点。');
-  out.innerHTML=label('Vision 工程',choice('vision',{[j]:job.name},j))+label('登记编号',input('job',cfg.job[j]))+'<button id="apply">更新指令</button>';
-  $('apply').onclick=()=>{let n=+$('job').value;if(!Number.isInteger(n)||n<1||n>999||Object.keys(cfg.job).some(k=>+k!==j&&cfg.job[k]===n))return say('请核对左右工程编号');if(change(()=>cfg.job[j]=n))select(lines.findIndex(x=>x.id===id&&x.key===l.key))};
+  const capture=line.key==='look',node=DATA.nodes.find(n=>n.id===id),option=cfg.captures[id]||{mode:'viz',timeout:5};
+  const modes={viz:'跟随 Viz · '+waitNames[node.waitMode||'continue'],...waitNames};
+  if(node.eyeInHand)delete modes.continue;
+  if(capture)help=cfg.ip?'标准接口以 1102 为准，曝光后继续需在 Vision 开启拍照完成再返回。':'只改当前拍照步骤。曝光完成后可先移动，到检查或接近抓取点时再取结果。';
+  out.innerHTML=(capture?label('拍照等待方式',choice('captureMode',modes,option.mode))+label('本机等待超时（秒）',input('captureTimeout',option.timeout)):'')+
+    label('Vision 工程',choice('vision',{[j]:job.name},j))+label('登记编号',input('job',cfg.job[j]))+'<button id="apply">更新指令</button>';
+  if(capture){
+   const apply=$('apply');
+   apply.style.marginTop='8px';
+   $('captureTimeout').after(apply);
+  }
+  $('apply').onclick=()=>{
+    const n=+$('job').value;
+    if(!Number.isInteger(n)||n<1||n>999||Object.keys(cfg.job).some(k=>+k!==j&&cfg.job[k]===n))return say('请核对左右工程编号');
+    const timeout=capture?+$('captureTimeout').value:5;
+    if(!Number.isInteger(timeout)||timeout<1||timeout>65535)return say('等待超时应为 1 至 65535 秒的整数');
+    const measure=capture?$('captureMode').value:'viz';
+    if(change(()=>{cfg.job[j]=n;if(capture)cfg.captures[id]={mode:measure,timeout}})){
+      select(lines.findIndex(x=>x.id===id&&x.key===l.key));
+      if(capture){
+       const message=names[id]+' · '+modes[measure]+' · '+timeout+' 秒';
+       log(message);say('已更新 '+message);rememberCaptures();
+      }
+    }
+  };
  }else if(l.key==='grip'||(l.key!=='call'&&l.t.includes('SetDO'))||l.ex){
   title='夹具与输出';help='夹具动作需等待实际 DI 反馈。未设置输出及反馈点位时不生成可执行模块。';
   if(l.ex){out.innerHTML='<button id="remove">删除此 DO</button>';$('remove').onclick=()=>{if(change(()=>cfg.extra=cfg.extra.filter(x=>x!==l.ex)))select(selected)}}
@@ -251,8 +292,9 @@ function requestNext(){
  if(pending||failed)return;
  pending=true;liveCount+=steps.length;
  onlineRows=[];steps=[];pos=-1;actual=-1;
- $('state').textContent='等待实时步骤';say('正在获取本轮结果，如有虚拟图像提示请在 Vision 中确认');
- tell('next',{token:++token,digest:DATA.digest,ip:cfg.ip,port:cfg.port,timeout:cfg.timeout,job:cfg.job,axes:scene.getJoints(),held,locks:cfg.locks});
+ $('state').textContent='实时运行';
+ if(!liveCount)say('正在连接 Vision，如有虚拟图像提示请在 Vision 中确认');
+ tell('next',{token:++token,digest:DATA.digest,ip:cfg.ip,port:cfg.port,timeout:cfg.timeout,job:cfg.job,captures:cfg.captures,axes:scene.getJoints(),held,locks:cfg.locks});
 }
 window.boardReply=m=>{
  if(m.token!==token)return;
@@ -310,6 +352,11 @@ function advance(){
  actual=x.line;highlight();showLine(actual);
  const err=x.q&&check(scene.getJoints(),x.q);
  if(err){stop();say(fmt(actual)+' · '+err+'，已阻止运动');return}
+ if(mode==='live'&&x.kind==='visual_look'){
+  pos++;log(fmt(actual)+' · '+x.name);say(x.name);
+  if(continuous)advance();else{stop();$('state').textContent='已到位'}
+  return
+ }
  const duration=x.q?Math.max(.12,Math.max(...x.q.map((a,i)=>Math.abs(scene.getJoints()[i]-a)))/(DATA.max*rates[cfg.speed[x.id]||50]*.01)):.21;
  anim={x,a:scene.getJoints().slice(),duration,t:0};
  $('state').textContent=continuous?'连续仿真':'单步仿真';
@@ -347,7 +394,7 @@ function start(all){
 $('run').onclick=()=>start(true);$('step').onclick=()=>start(false);$('stop').onclick=stop;$('reset').onclick=()=>{reset();$('tag').textContent='Viz · NB80-50/2.6';src.scrollTop=0};
 $('rate').oninput=e=>$('factor').textContent=(+e.target.value).toFixed(1)+'×';
 $('fold').onclick=()=>{fold=!fold;render();select(selected);showLine(actual>=0?actual:selected)};
-$('undo').onclick=()=>{if(!edits.length||running||anim||modified!==null)return;cfg=edits.pop();render(false);settings();select(selected);log('已撤回')};
+$('undo').onclick=()=>{if(!edits.length||running||anim||modified!==null)return;cfg=edits.pop();render(false);settings();select(selected);rememberCaptures();log('已撤回')};
 const text=()=>lines.map(l=>l.t).join('\n');
 $('copy-source').onclick=async()=>{try{await navigator.clipboard.writeText(lines.filter(l=>l.file===$('tab').textContent).map(l=>l.t).join('\n'));log('已复制 '+$('tab').textContent)}catch{say('请在编辑正文中复制')}};
 function edit(v){
@@ -404,6 +451,7 @@ $('export').onclick=()=>{
    'Variables_List/var.json':JSON.stringify(v,null,2),
    'GZC/review.txt':['ROKAE · Mech-Mind 2.2.2 · '+DATA.project,locked?'仅离线审核。main 入口 RETURN 已锁定。':'待柜内编译验证，未下发。',
     ...unresolved.map(t=>'待核对 · '+t),
+    '柜内 101 等待 1102 应答。曝光后继续需在 Vision 标准接口开启拍照完成再返回 1102。该选项全局生效。本机等待超时不覆盖柜内通信超时。',
     '核对 xCore 版本、原生任务导入结构、TCP、基座和参考构型、联锁与轨迹。点位表为厂家通信缓存，固定位置在 Motion.mod。参考构型须由现场示教。',
     '按 Viz 工件或 TCP 语义核对抓取变换，避免对 Vision 输出重复施加工具偏移。离线 Vision 批次不用于柜内。'].join('\r\n'),
    'GZC/project.json':JSON.stringify({version:1,vendor:'2.2.2',digest:DATA.digest,project:DATA.project,locked,unresolved,cfg,tcp:DATA.tcp,limits:DATA.limits,

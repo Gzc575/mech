@@ -73,6 +73,14 @@ def main(viz,log):
 
 
 
+def capture_mode(params):
+    if params.get('waitForVisionProjectFinished'):
+        return 'finish'
+    if params.get('is_eye_in_hand') or params.get('waitForCameraExposureFinished'):
+        return 'exposure'
+    return 'continue'
+
+
 def flow_steps(graph, jobs, mode="strict", live=None):
     """Shared transition interpreter. A snapshot cycle is represented by a back edge."""
     nodes = {n['step']:n for n in graph['points']}
@@ -128,11 +136,22 @@ def flow_steps(graph, jobs, mode="strict", live=None):
                 index[service]=0
                 captures+=1
             if live is not None:
+                option=getattr(live,'options',{}).get(str(pc),{})
+                wait=option.get('mode','viz')
+                wait=capture_mode(d) if wait=='viz' else wait
+                if wait not in ('continue','exposure','finish') or (d.get('is_eye_in_hand') and wait=='continue'):
+                    raise ValueError('拍照等待方式不适用于当前相机')
+                live.wait_mode=wait
+                live.wait_seconds=int(option.get('timeout',getattr(live,'timeout',5)))
+                if not 1<=live.wait_seconds<=65535:
+                    raise ValueError('拍照等待超时无效')
                 live.trigger(service)
                 seen.clear()
                 pending.add(service)
                 poses[service]=None
-                step['detail']=f'{service} · 已触发本轮拍照'
+                if wait=='finish':
+                    available(service)
+                step['detail']=getattr(live,'capture',f'{service} · 已触发本轮拍照')
             else:
                 available(service)
                 step['detail']=f'{service} · Vision 快照 {len(poses[service])} 点'

@@ -5,7 +5,7 @@ from pathlib import Path
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'程序'))
 from rl_session import Vision, tcp_pose, apply_display, local_result
-from vision_sim_points import collect_flow, flow_steps
+from vision_sim_points import collect_flow, flow_steps, capture_mode
 from test_viz_flow import node
 
 
@@ -58,6 +58,38 @@ class Playback(unittest.TestCase):
         self.assertEqual([(r['id'],r['target']) for r in rows if 'target' in r],
                          [(27,[1]),(27,[2]),(77,[3]),(77,[4])])
         self.assertEqual(rows[-1]['id'],31)
+
+    def test_capture_policy(self):
+        self.assertEqual(capture_mode({}),'continue')
+        self.assertEqual(capture_mode(dict(waitForCameraExposureFinished=True)),'exposure')
+        self.assertEqual(capture_mode(dict(is_eye_in_hand=True)),'exposure')
+        self.assertEqual(capture_mode(dict(waitForVisionProjectFinished=True)),'finish')
+
+    def test_read_boundary(self):
+        for mode in ('viz','continue','exposure','finish'):
+            calls=[]
+            class Local:
+                options={'1':dict(mode=mode,timeout=7)}
+                def trigger(self,name):calls.append(self.wait_mode)
+                def read(self,name):
+                    calls.append('result')
+                    return [[1]]
+            v=Local()
+            flow=flow_steps(self.g,[],'live',v)
+            next(flow)
+            self.assertEqual(calls[0],mode if mode!='viz' else 'continue')
+            self.assertEqual(v.wait_seconds,7)
+            self.assertEqual(len(calls),2 if mode=='finish' else 1)
+            next(flow)
+            next(flow)
+            self.assertEqual(calls.count('result'),1)
+
+    def test_camera_on_arm(self):
+        class Local:
+            options={'1':dict(mode='continue')}
+            def trigger(self,name):raise AssertionError('unexpected capture')
+        self.g['points'][0]['parameters']['is_eye_in_hand']=True
+        with self.assertRaises(ValueError):next(flow_steps(self.g,[],'live',Local()))
 
     def test_local_fresh_pose(self):
         pose=[.1,.2,.3,1,0,0,0]

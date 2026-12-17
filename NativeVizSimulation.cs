@@ -657,7 +657,7 @@ public partial class Tool {
       throw new Exception("未启动实时 Vision。");
      var options=Numbers(msg["locks"]);
      if(options.Length!=3||options.Any(x=>x<0||x>2||x!=(int)x))throw new Exception("关节约束参数无效。");
-     var req=new{project=project,digest=batch["digest"],axes=axes,ip=host,port=port,timeout=Json.Num(msg,"timeout"),job=msg["job"],
+     var req=new{project=project,digest=batch["digest"],axes=axes,ip=host,port=port,captures=Json.Value(msg,"captures"),timeout=Json.Num(msg,"timeout"),job=msg["job"],
       jobs=Json.Rows(batch["jobs"]).Select(j=>new{name=Json.Str(j,"name"),job=Json.Num(j,"job")}).ToArray()};
      session.Step(req,row=>{
       try{

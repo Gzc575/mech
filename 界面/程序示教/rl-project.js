@@ -59,6 +59,8 @@ function rlModules(data,raw,missing,cfg){
   const kind=move?move.t.trim().split('(')[0]:vision?(vision.key==='look'?'Capture':'Read'):({notify:'Notify',set_do:'Output',check_di:'Input',reset_task:'Reset',counter:'Count',stop_execution:'Stop'}[n.kind]||'Step');
   const proc='Gzc'+kind+id,file=move?motion:vision?'Vision.mod':'IO.mod';
   const hint=move?move.t.match(/,v\d+,/)[0].slice(1,-1):vision?'Vision '+vision.t.match(/\((\d+)/)[1]:'';
+  const configured=cfg.captures?.[id]?.mode||'viz';
+  const wait=configured==='viz'?n.waitMode:configured;
   const extra=rows.filter(r=>r.ex).map(r=>r.t.trim()).join(' ');
   top('        IF (cycleStep=='+id+')');
   top('            '+proc+'();  // '+clean(n.name)+' '+hint+' '+extra,{id,key:'call'});
@@ -75,6 +77,13 @@ function rlModules(data,raw,missing,cfg){
    if(r.key==='look'){
     const j=rows.find(l=>/^\s*idx\d+=1;/.test(l.t)).t.match(/idx(\d+)/)[1];
     put(t,r);put('pending'+j+'=true;');continue;
+   }
+   if(vision?.key==='look'&&/^total[0-9]+=0;/.test(t)){
+    put(t,r);
+    if(wait==='finish'){
+     put('GzcFetch'+t.match(/total(\d+)/)[1]+'();');guard('readOK');
+    }else if(wait==='exposure')put('// 1102 must acknowledge camera exposure in Mech-Vision.');
+    continue;
    }
    if(t==='packets=0;'){
     const read=rows.find(l=>l.key==='read');
