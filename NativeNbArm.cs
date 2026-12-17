@@ -53,7 +53,28 @@ public partial class Tool {
    f[4]=At(X,v[3],0,.17)*f[3];f[5]=At(Y,v[4],1.216,0)*f[4];f[6]=At(X,v[5],.1725,0)*f[5];
    f[7]=R(Y,Math.PI/2)*f[6];f[8]=tcp*f[7];return f;
   }
-  internal double[] Solve(Matrix3D target,double[] seed){
+  internal int[] locks=new int[3];
+  static double Branch(double[] a,int i){
+   double t=a[2]-a[1];
+   return i==0?.2-1.17*Math.Sin(a[1])+1.216*Math.Cos(t)+.17*Math.Sin(t):
+          i==1?Math.Sin(a[2]+Math.Atan2(1.216,.17)):Math.Sin(a[4]);
+  }
+  internal int Flip(double[] start,double[] end,bool held){
+   for(int i=0;i<3;i++){
+    if(locks[i]!=2&&!(locks[i]==1&&held))continue;
+    double v=Branch(start,i);
+    if(v*Branch(end,i)<=0)return i+1;
+    if(i==0){
+     for(int j=1;j<32;j++){
+      double[] m={0,start[1]+(end[1]-start[1])*j/32,start[2]+(end[2]-start[2])*j/32};
+      if(v*Branch(m,i)<=0)return 1;
+     }
+    }
+   }
+   return 0;
+  }
+  internal double[] Solve(Matrix3D target,double[] seed,bool held=false){
+   int rejected=0;
    var six=R(Y,-Math.PI/2)*Inv(tcp)*target;
    var w=six.Transform(new Point3D(-.1725,0,0));
    double length=Math.Sqrt(1.216*1.216+.17*.17),best=double.PositiveInfinity;
@@ -82,11 +103,13 @@ public partial class Tool {
        v[i]=near;
       }
       if(!Valid(v)||Error(Frames(v)[8],target)>1e-6)continue;
+      int flip=Flip(seed,v,held);if(flip!=0){rejected=flip;continue;}
       double cost=v.Select((u,i)=>(u-seed[i])*(u-seed[i])).Sum();
       if(cost<best){result=v;best=cost;}
      }
     }
    }
+   if(result==null&&rejected!=0)throw new Exception("没有满足不翻"+" 肩肘腕"[rejected]+"约束的逆解。");
    if(result==null)throw new Exception("目标不可达或超出软限位，未替换原点位。");
    return result;
   }

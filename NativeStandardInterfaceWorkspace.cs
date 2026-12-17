@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -67,7 +67,7 @@ public partial class Tool {
   standardVisionCycle=SizeStationAction(SLButton("到点拍照程序",ShowNativeVisionCycle));
   programButtons.Children.Add(standardVisionCycle);
   standardConnectionSettings=SizeStationAction(SLButton("连接设置",()=>ShowStandardRobotConnection(StandardTargetAdapter())));
-  standardRokaeModules=SizeStationAction(SLButton("RL 程序",ToggleRokaeProgramWorkspace));
+  standardRokaeModules=SizeStationAction(SLButton("柜内任务管理",ToggleRokaeProgramWorkspace));
   programButtons.Children.Add(standardConnectionSettings);
   programButtons.Children.Add(standardRokaeModules);
   programButtons.Children.Add(standardNext);
@@ -76,7 +76,7 @@ public partial class Tool {
   programActions.Children.Add(standardProgramStatus);
   program.Children.Add(programActions);
   rlTools=new WrapPanel{Visibility=Visibility.Collapsed};
-  rlTools.Children.Add(SLButton("模型与仿真",ShowOfflineRobotTeaching,true));
+  rlTools.Children.Add(SLButton("机器人程序",ShowOfflineRobotTeaching,true));
   rlTools.Children.Add(SLButton("Viz 流程核对",ShowVizRl));
   rlTools.Children.Add(SLButton("查看步骤日志",ShowRlHistory));
   program.Children.Add(rlTools);
@@ -100,6 +100,7 @@ public partial class Tool {
   standardEstunHost.IsVisibleChanged+=(s,e)=>UpdateStandardProgramWorkspace();
   body.Children.Add(workspace);
   standardTarget.SelectionChanged+=(s,e)=>{
+   SwitchProgramEditor();
    standardConnectError="";
    standardConnectFromDialog=false;
    bool estun=StandardTargetAdapter()==EstunProgramAdapter;
@@ -356,7 +357,7 @@ public partial class Tool {
   string target=StandardTargetAdapter();
   bool offlineRokae=target=="rokae_xcore"&&!controlConnected;
   standardRokaeModules.Visibility=offlineRokae?Visibility.Visible:Visibility.Collapsed;
-  standardRokaeModules.Content=opened?"收起 RL 程序":"RL 程序";
+  standardRokaeModules.Content=opened?"收起柜内任务":"柜内任务管理";
   standardNext.Content=opened&&!offlineRokae?"收起程序工作区":target==EstunProgramAdapter?"配置程序连接":
    controlConnected?"打开程序工作区":"连接控制器";
  }
@@ -471,7 +472,7 @@ public partial class Tool {
   UpdateStandardProgramWorkspace();
   standardNext.IsEnabled=target.Length>0&&(controlConnected?hasEditor:estun||!controlBusy);
   standardProgramStatus.Text=estun?"使用官方 SDK 加载、单步或运行柜内程序。执行能力由 SDK 和控制器模式决定。":
-   rokae?"珞石 xCore · 打开 RL 模块，在空行插入 Vision 取点或相对点。":
+   rokae?"珞石 xCore · 在机器人程序中编辑 RL、读取 Viz 场景和仿真。":
    !controlConnected?"连接后读取柜内程序和可用的提交功能。":
    controlAdapter=="abb_rws"?"RAPID · 读取、编辑和编译，提交后核对任务正文。":
    controlAdapter=="yaskawa_hses"?"INFORM · 读取、编辑和上传 JBI，加载后核对正文。":
@@ -719,7 +720,7 @@ public partial class Tool {
    ToggleRokaeProgramWorkspace();
    if(standardOnlineHost.Content==null||standardOnlineHost.Visibility!=Visibility.Visible||
     Convert.ToString(standardNext.Content)!="连接控制器"||
-    Convert.ToString(standardRokaeModules.Content)!="收起 RL 程序")
+    Convert.ToString(standardRokaeModules.Content)!="收起柜内任务")
     throw new InvalidOperationException("珞石离线程序区不可用。");
    ToggleRokaeProgramWorkspace();
    if(FindOnlineProgramText("MOVJ Home\nMOVJ Pick","movj",0,4,false)!=10||

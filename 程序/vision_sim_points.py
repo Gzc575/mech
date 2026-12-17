@@ -113,6 +113,14 @@ def expand_flow(graph, jobs):
             for key in node['reset']:
                 counters.pop(key,None)
             step['detail']='重置 '+','.join(map(str,node['reset']))
+        elif kind in ('set_do','check_di'):
+            signals=d.get('digital_list',[])
+            if (not signals or d.get('source',0)!=0 or d.get('triggerDelay') or
+                any(type(x.get('port'))!=int or not 0<=x['port']<=65535 or type(x.get('value'))!=bool for x in signals)):
+                raise ValueError(f'步骤 {pc} 仅支持直接数字信号')
+            if kind=='check_di' and (d.get('checkMode')!=1 or len(signals)!=1 or dest(node,1)!=None):
+                raise ValueError(f'步骤 {pc} 仅支持单路等待，不能预判 DI 分支')
+            step.update(signals=signals,timeout=d.get('timeout',0) if d.get('needTimeout') else 0)
         elif kind=='notify':
             step['detail']='离线通知 '+d['message']
         elif kind=='stop_execution':
@@ -158,10 +166,9 @@ def expand_flow(graph, jobs):
     return trace
 
 
-def workflow(viz, log):
+def load_graph(viz):
     sys.path.insert(0,str(Path(__file__).resolve().parent))
     from viz_rokae_rl import inspect, Document
-    result=main(viz,log)
     root=Path(viz)
     graph=inspect(root)
     if not graph['visual'] or graph['robot']!='ROKAE_NB80_50_26':
@@ -179,6 +186,15 @@ def workflow(viz, log):
     for n in graph['points']:
         if n['motion']=='reset_task':
             n['reset']=[ids[t['guid']] for t in n['parameters']['taskList']]
+    ex=doc.obj.get('executor',{})
+    graph['constraints']=[ex.get(k,0) for k in ('shoulder_constraint','elbow_constraint','joint5_constraint')]
+    return graph
+
+
+def workflow(viz,log):
+    graph=load_graph(viz)
+    result=main(viz,log)
+    result['constraints']=graph['constraints']
     result.update(flow=expand_flow(graph,result['jobs']),digest=graph['digest'],reachable=len(graph['points']))
     return result
 

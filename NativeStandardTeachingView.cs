@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -11,6 +11,26 @@ namespace MechMindExportTool {
 public partial class Tool {
  const string StandardTeachingUri="https://gzc-teaching.local/index.html";
  const string StandardProgramUri="https://gzc-teaching.local/program.html?desktopWindow=1";
+ Grid programSurface,rlEditorHost;
+ Action<Dictionary<string,object>> rlMessage;
+ bool pendingProgramOpen;
+ void SwitchProgramEditor(){
+  var view=standardProgramView;
+  if(view==null||view.CoreWebView2==null)return;
+  bool rl=StandardTargetAdapter()=="rokae_xcore";
+  if(rl&&rlWorkspaceView==null){
+   CreateRobotTeaching(true);
+   programSurface.Children.Insert(0,rlWorkspaceView);
+  }
+  var dest=rl?rlEditorHost:programSurface;
+  if(view.Parent!=dest){
+   ((Panel)view.Parent).Children.Remove(view);
+   dest.Children.Add(view);
+  }
+  if(rlWorkspaceView!=null)rlWorkspaceView.Visibility=rl?Visibility.Visible:Visibility.Collapsed;
+  view.CoreWebView2.PostWebMessageAsJson(Json.Write(new{kind="rl-mode",enabled=rl,language=StandardTargetAdapter()==EstunProgramAdapter?"estun":StandardTargetAdapter()=="yaskawa_hses"?"yask":""}));
+  if(rl)rlMessage(new Dictionary<string,object>{{"op","refresh"}});
+ }
  Window standardProgramWindow;
  WebView2CompositionControl standardProgramView;
  WebView2CompositionControl standardTeachingView;
@@ -39,20 +59,12 @@ public partial class Tool {
    if(standardTeachingHost.IsVisible&&standardTeachingView==null)LoadStandardTeachingView();
   };
   RegisterWorkspacePane("teaching_scene","机器人三维姿态 / 示教",()=>standardTeachingHost);
-  RegisterWorkspacePane("teaching_program","机器人程序",()=>standardProgramView,moved:inWorkspace=>{
+  RegisterWorkspacePane("teaching_program","机器人程序",()=>programSurface,moved:inWorkspace=>{
    if(standardProgramWindow==null||!window.IsVisible||standardTeachingClosed)return;
    if(inWorkspace)standardProgramWindow.Hide();else standardProgramWindow.Show();
    PostStandardTeaching(new{kind="program-window-visibility",visible=true});
   });
   workspaceSources["teaching_program"].OpenWhenNeeded=RequestDebugProgram;
-  workspaceSources["teaching_program"].Route=()=>StandardTargetAdapter()=="rokae_xcore"?"rokae_rl":"teaching_program";
-  RegisterWorkspacePane("rokae_rl","机器人程序 · 珞石 RL",()=>rlWorkspaceView,prepare:()=>{
-   if(offlineTeachingWindow==null)CreateRobotTeaching(true);
-   else if(rlWorkspaceView==null)MessageBox.Show("请先关闭其他机型的示教窗口。");
-  },moved:inside=>{
-   if(offlineTeachingWindow==null||!window.IsVisible||standardTeachingClosed)return;
-   if(inside)offlineTeachingWindow.Hide();else offlineTeachingWindow.Show();
-  });
   return standardTeachingHost;
  }
 
@@ -102,7 +114,9 @@ public partial class Tool {
       if(standardTeachingSample!=null)core.PostWebMessageAsJson(Json.Write(standardTeachingSample));
       if(standardTeachingProgramState!=null)PostStandardTeaching(standardTeachingProgramState);
       PostStandardTeaching(new{kind="draft-target",target=standardTeachingDraftTarget});
-      if(pendingProgramWorkspace!=null)OpenPendingDebugProgram();
+      if(pendingProgramWorkspace!=null||pendingProgramOpen){
+       pendingProgramOpen=false;ShowStandardProgramWindow(env,folder);
+      }
      }else if(request=="teaching-pose-stop"){
       standardTeachingPoseRequested=false;
      }else if(request=="teaching-pose-tool"){
@@ -118,7 +132,7 @@ public partial class Tool {
        notice="等待埃斯顿 RCS2 回读。首次使用请在程序工作区连接控制器并读取。";
       }else if(adapter=="rokae_xcore"){
        ShowOfflineRobotTeaching();
-       notice="在模型与仿真窗口加载对应 URDF，勾选跟随珞石六轴。";
+       notice="在机器人程序中选择同步机器人。";
       }else if(!controlConnected)notice="请先在标准接口点「连接控制器」。";
       else if(adapter!=controlAdapter)notice="所选控制器类型与实际连接不同，请确认连接后再同步。";
       else if(adapter=="yaskawa_hses"||adapter=="abb_rws"||adapter=="ur_dashboard"||adapter=="denso_bcap"){
@@ -247,9 +261,9 @@ public partial class Tool {
   var view=new WebView2CompositionControl{DefaultBackgroundColor=System.Drawing.Color.FromArgb(16,27,44)};
   var programShell=new DockPanel();
   var grip=SLButton("加入调试工作区",()=>OpenDebugWorkspace().Add("teaching_program"));
-  DockPanel.SetDock(grip,Dock.Top);programShell.Children.Add(grip);programShell.Children.Add(view);
+  DockPanel.SetDock(grip,Dock.Top);programShell.Children.Add(grip);programSurface=new Grid();programShell.Children.Add(programSurface);programSurface.Children.Add(view);
   var popup=new Window{Title="MECH-GZC · 机器人程序",Owner=window,Icon=window.Icon,
-   Width=930,Height=750,MinWidth=450,MinHeight=320,ResizeMode=ResizeMode.CanResize,
+   Width=1250,Height=820,MinWidth=450,MinHeight=320,ResizeMode=ResizeMode.CanResize,
    ShowInTaskbar=false,WindowStartupLocation=WindowStartupLocation.CenterOwner,Content=programShell};
   standardProgramView=view;
   standardProgramWindow=popup;
@@ -262,7 +276,7 @@ public partial class Tool {
   };
   popup.Closed+=(s,e)=>{
    standardProgramWindow=null;
-   standardProgramView=null;
+   standardProgramView=null;programSurface=null;rlWorkspaceView=null;rlEditorHost=null;rlMessage=null;
    view.Dispose();
   };
   try{
@@ -279,10 +293,15 @@ public partial class Tool {
    core.WebMessageReceived+=(s,e)=>{
     if(e.Source!=StandardProgramUri)return;
     var payload=Json.Read(e.WebMessageAsJson);
+    if(Json.Str(payload,"stage")=="rl-editor"){
+     if(rlMessage!=null&&StandardTargetAdapter()=="rokae_xcore"&&view.IsVisible)rlMessage(payload);
+     return;
+    }
     if(Json.Str(payload,"stage")!="gzc-program")return;
     PostStandardTeaching(new{kind="program-window-stage",data=payload});
    };
    PostStandardTeaching(new{kind="program-window-visibility",visible=popup.IsVisible});
+   core.NavigationCompleted+=(sender,args)=>{if(args.IsSuccess&&standardProgramView==view)SwitchProgramEditor();};
    core.Navigate(StandardProgramUri);
    AttachPendingDebugProgram();
   }catch(Exception error){

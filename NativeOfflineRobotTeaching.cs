@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -18,12 +18,17 @@ public partial class Tool {
 
  ScrollViewer rlWorkspaceView;
  void ShowOfflineRobotTeaching(){
-  if(WorkspaceHasPane("rokae_rl")){debugWorkspace.Window.Activate();debugWorkspace.Add("rokae_rl");return;}
+  if(StandardTargetAdapter()=="rokae_xcore"){
+   if(standardTeachingEnvironment!=null)ShowStandardProgramWindow(standardTeachingEnvironment,Path.Combine(home,"界面","程序示教"));
+   else{pendingProgramOpen=true;ShowStandardInterfaceWorkspace();LoadStandardTeachingView();}
+   return;
+  }
   CreateRobotTeaching(false);
  }
  void CreateRobotTeaching(bool dock){
-  if(offlineTeachingWindow!=null){offlineTeachingWindow.Activate();return;}
+  if(!dock&&offlineTeachingWindow!=null){offlineTeachingWindow.Activate();return;}
   var body=new StackPanel();
+  Func<Window> ownerWindow=()=>dock?Window.GetWindow(body):offlineTeachingWindow;
   var controls=new WrapPanel();
   body.Children.Add(controls);
   var stage=new Grid{Height=400,ClipToBounds=true,Background=new SolidColorBrush(Color.FromRgb(20,33,47))};
@@ -88,11 +93,11 @@ public partial class Tool {
   Func<string,Task> load=async path=>{
    if(loading)return;
    loading=true;
-   var host=offlineTeachingWindow;
+   var host=ownerWindow();
    status.Text="正在加载机器人模型…";
    try{
     var loaded=await Task.Run(()=>OfflineArm.Open(path));
-    if(offlineTeachingWindow!=host||!host.IsVisible)return;
+    if(ownerWindow()!=host||!host.IsVisible)return;
     follow.IsChecked=false;playback.Stop();axisBar.IsEnabled=true;poses.Clear();frame=0;toolModels.Children.Clear();vizSnapshot.Children.Clear();
     model=null;
     axes.Clear();axisBar.Children.Clear();arm.Children.Clear();visualJointIndices.Clear();
@@ -155,13 +160,13 @@ public partial class Tool {
   GzcViewNavigation.Add(stage,orbit,()=>{},fit);
   controls.Children.Add(SLButton("打开机器人模型",async ()=>{
    var dialog=new Microsoft.Win32.OpenFileDialog{Filter="机器人模型 (*.urdf)|*.urdf",CheckFileExists=true};
-   if(dialog.ShowDialog(offlineTeachingWindow)==true)await load(dialog.FileName);
+   if(dialog.ShowDialog(ownerWindow())==true)await load(dialog.FileName);
   },true));
   controls.Children.Add(SLButton("保存当前点位",()=>{
    if(model==null){status.Text="请先打开机器人模型。";return;}
    var dialog=new Microsoft.Win32.SaveFileDialog{Filter="GZC 离线点位 (*.json)|*.json",
     DefaultExt=".json",FileName="定点.json",AddExtension=true};
-   if(dialog.ShowDialog(offlineTeachingWindow)!=true)return;
+   if(dialog.ShowDialog(ownerWindow())!=true)return;
    var point=OfflineModelPose(tip);
    File.WriteAllText(dialog.FileName,Json.Write(new{format="gzc.offline-point.v1",robot=model.Name,
     model_sha256=modelDigest,frame=model.Root,tip=model.Tip,
@@ -173,7 +178,7 @@ public partial class Tool {
    if(model==null){status.Text="请先打开保存点位时使用的模型。";return;}
    if(follow.IsChecked==true||playback.IsEnabled){status.Text="请先停止跟随或回放。";return;}
    var dialog=new Microsoft.Win32.OpenFileDialog{Filter="GZC 离线点位 (*.json)|*.json",CheckFileExists=true};
-   if(dialog.ShowDialog(offlineTeachingWindow)!=true)return;
+   if(dialog.ShowDialog(ownerWindow())!=true)return;
    try{
     if(new FileInfo(dialog.FileName).Length>64*1024)throw new InvalidDataException("点位文件超过 64 KiB。");
     var data=Json.Read(File.ReadAllText(dialog.FileName));
@@ -212,7 +217,7 @@ public partial class Tool {
       model.Name.IndexOf("gp12",StringComparison.OrdinalIgnoreCase)>=0){
     follow.IsChecked=false;status.Text="请连接珞石并加载与实机匹配的六轴 URDF。";return;
    }
-   if(MessageBox.Show(offlineTeachingWindow,model.Name+" · 确认机型、零位、方向与轴序一致？\n"+
+   if(MessageBox.Show(ownerWindow(),model.Name+" · 确认机型、零位、方向与轴序一致？\n"+
      String.Join(" → ",model.Segments.Where(x=>x.Movable).Select(x=>x.Name)),"只读跟随",MessageBoxButton.YesNo)!=MessageBoxResult.Yes){
     follow.IsChecked=false;return;
    }
@@ -251,9 +256,9 @@ public partial class Tool {
    bool tool=attach.SelectedIndex==1;
    if(tool&&model==null){status.Text="请先导入 URDF，再挂接末端夹具。";return;}
    var picker=new Microsoft.Win32.OpenFileDialog{Filter="二进制 STL|*.stl",Multiselect=true};
-   if(picker.ShowDialog(offlineTeachingWindow)!=true)return;
+   if(picker.ShowDialog(ownerWindow())!=true)return;
    loading=true;
-   var owner=offlineTeachingWindow;
+   var owner=ownerWindow();
    try{
     var a=offset.Text.Split(new[]{' ',','},StringSplitOptions.RemoveEmptyEntries).Select(x=>Double.Parse(x,CultureInfo.InvariantCulture)).ToArray();
     if(a.Length!=6||a.Any(x=>Double.IsNaN(x)||Double.IsInfinity(x)))throw new InvalidDataException("需输入 XYZ 毫米及 Rx Ry Rz 角度共六个数。");
@@ -266,7 +271,7 @@ public partial class Tool {
      if(names.Sum(x=>new FileInfo(x).Length)>48000000)throw new InvalidDataException("单次导入总大小不能超过 48 MB。");
      return names.Select(x=>OfflineArm.ReadStl(x,new Vector3D(k,k,k))).ToArray();
     });
-    if(offlineTeachingWindow!=owner)return;
+    if(ownerWindow()!=owner)return;
     foreach(var mesh in meshes){
      var mat=new DiffuseMaterial(new SolidColorBrush(tool?Colors.Goldenrod:Colors.LightSteelBlue));
      (tool?toolModels:environment).Children.Add(new GeometryModel3D(mesh,mat){BackMaterial=mat,Transform=new MatrixTransform3D(m)});
@@ -280,7 +285,7 @@ public partial class Tool {
   }));
   controls.Children.Add(SLButton("读取 Viz 场景",async ()=>{
    if(loading)return;
-   var owner=offlineTeachingWindow;
+   var owner=ownerWindow();
    loading=true;
    try{
     bool shared=vizReaderConnected&&!vizSceneLoading&&vizGeometry!=null&&vizMeshModels.Count>0&&(!liveConnected||livePointsOnly||liveRobot==null);
@@ -303,8 +308,8 @@ public partial class Tool {
      if(!liveBusy&&(!liveConnected||livePointsOnly||liveRobot==null))LiveConnect(false);
     }
     status.Text="正在读取 Viz 场景…";
-    for(int i=0;i<150&&(liveBusy||liveLoading||liveFrame==null)&&offlineTeachingWindow==owner;i++)await Task.Delay(200);
-    if(offlineTeachingWindow!=owner)return;
+    for(int i=0;i<150&&(liveBusy||liveLoading||liveFrame==null)&&ownerWindow()==owner;i++)await Task.Delay(200);
+    if(ownerWindow()!=owner)return;
     if(!liveConnected||livePointsOnly||liveLoading||liveRobot==null||liveFrame==null)
      throw new InvalidDataException("未取得场景。请在机器人位姿页连接 Viz 并完成模型加载。");
     var g=Json.Value(liveFrame,"geometry") as Dictionary<string,object>;
@@ -327,13 +332,15 @@ public partial class Tool {
   }));
   string builtin=Path.Combine(home,"离线机器人模型","GP12","gp12.urdf");
   if(File.Exists(builtin))controls.Children.Insert(0,SLButton("内置 GP12",async ()=>await load(builtin)));
-  bool rlSim=dock||StandardTargetAdapter()=="rokae_xcore";
-  offlineTeachingWindow=SceneDialog("模型与仿真 · 离线示教",rlSim?BuildVizSimulation(body):body);
-  if(rlSim)rlWorkspaceView=(ScrollViewer)offlineTeachingWindow.Content;
-  offlineTeachingWindow.Width=rlSim?1150:980;
+  if(dock){
+   rlWorkspaceView=new ScrollViewer{Content=BuildVizSimulation(body),HorizontalScrollBarVisibility=ScrollBarVisibility.Auto,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
+   body.IsVisibleChanged+=(sender,args)=>{if(!body.IsVisible)playback.Stop();};
+   return;
+  }
+  offlineTeachingWindow=SceneDialog("模型与仿真 · 离线示教",body);
+  offlineTeachingWindow.Width=980;
   offlineTeachingWindow.Height=790;
-  offlineTeachingWindow.Closed+=(s,e)=>{playback.Stop();rlRenderAxes=null;rlWorkspaceView=null;offlineTeachingWindow=null;};
-  if(dock)return;
+  offlineTeachingWindow.Closed+=(s,e)=>{playback.Stop();rlRenderAxes=null;offlineTeachingWindow=null;};
   offlineTeachingWindow.Show();
   if(File.Exists(builtin)&&StandardTargetAdapter()=="yaskawa_hses")
    controls.Dispatcher.BeginInvoke(new Action(async ()=>await load(builtin)));

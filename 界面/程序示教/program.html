@@ -1907,6 +1907,94 @@ if(teachPopup)sendStage('hello');
 else $('sim-stage').src=$('sim-stage').dataset.src+'&appearance='+document.documentElement.dataset.teachingAppearance;
 </script>
 <script defer src="./panel-sizes.js"></script>
+<style>
+body.rl-mode{margin:0!important;padding:0!important;overflow:hidden}
+body.rl-mode>main,body.rl-mode>.brand,body:not(.rl-mode)>#rl-sheet{display:none!important}
+body.rl-mode>#rl-sheet{display:flex;flex-direction:column;height:100dvh;overflow:hidden;border-radius:12px;background:var(--panel)}
+#rl-sheet .source{flex:1;height:auto;min-height:0;overflow:auto}
+#rl-sheet .editor-head{display:flex;flex-wrap:wrap;gap:5px;cursor:auto}
+#rl-sheet .editor-actions{display:flex;flex-wrap:wrap;gap:4px}
+#rl-sheet button:not(.code){padding:5px 8px;min-height:28px;font-size:12px}
+#rl-sheet .row{content-visibility:auto;contain-intrinsic-size:auto 26px;min-width:max-content}
+#rl-sheet .code{white-space:pre;text-align:left;border:0;border-radius:0;padding:0 8px;min-height:25px;font:14px/25px Consolas,"Microsoft YaHei UI",monospace}
+#rl-sheet .row:not(.current,.located) .code:not(:hover){background:transparent;box-shadow:none}
+#rl-sheet .comment{color:var(--mint)}
+#rl-sheet .command{color:var(--blue);font-weight:600}
+#rl-sheet [hidden]{display:none!important}
+</style>
+<script>
+if(desktopProgramHost){
+  // Share the original sheet structure and appearance. Keep INFORM edits and selections intact.
+  const sheet=$('program-sheet').cloneNode(true);
+  for(const node of [sheet,...sheet.querySelectorAll('[id]')])node.id='rl-'+node.id;
+  sheet.id='rl-sheet';
+  document.body.append(sheet);
+  const field=id=>sheet.querySelector('#rl-'+id);
+  field('pop-code').remove();
+  const list=field('source'),input=field('source-text');
+  let version=-1,base=-1,source='',current,located,locked=false;
+  const send=(op,extra={})=>desktopProgramHost.postMessage({stage:'rl-editor',op,version,...extra});
+  function edit(open){
+    list.hidden=open;
+    input.hidden=field('source-edit-tools').hidden=!open;
+    sheet.querySelector('.editor-actions').hidden=open;
+    if(open){base=version;input.value=source;input.focus();}
+  }
+  field('copy-source').onclick=async()=>{
+    try{await navigator.clipboard.writeText(source);field('format').textContent='已复制 RL 正文';}
+    catch{field('format').textContent='复制失败，请编辑正文后手动复制';}
+  };
+  field('edit-source').onclick=()=>edit(true);
+  field('cancel-source').onclick=()=>edit(false);
+  field('apply-source').onclick=()=>{
+    if(base!==version||locked){field('source-edit-status').textContent='程序已变化或正在仿真，请先复制修改内容';return;}
+    if(input.value.length>1048576){field('source-edit-status').textContent='正文超长';return;}
+    send('edit',{text:input.value});edit(false);
+  };
+  field('undo').onclick=()=>send('undo');
+  field('insert').onclick=()=>send('insert');
+  for(const event of ['click','dblclick'])list.addEventListener(event,e=>{
+    const node=e.target.closest('[data-line]');
+    if(node&&!locked)send(event==='click'?'select':'preview',{row:Number(node.dataset.line)});
+  });
+  function draw(text){
+    source=text;
+    const rows=text.split(/\r\n?|\n/);
+    field('line-count').textContent=rows.length+' 行';
+    const fragment=document.createDocumentFragment();
+    rows.forEach((line,i)=>{
+      const row=document.createElement('div'),number=document.createElement('span'),code=document.createElement('button');
+      row.className='row';row.dataset.line=i;
+      number.className='gutter';number.textContent=String(i+1).padStart(2,'0');
+      code.className='code '+(/^\s*\/\//.test(line)?'comment':/^\s*(Move|flowStep|GLOBAL|ENDPROC)/i.test(line)?'command':'motion');
+      code.textContent=line||' ';
+      row.append(number,code);fragment.append(row);
+    });
+    list.replaceChildren(fragment);
+  }
+  desktopProgramHost.addEventListener('message',({data:m})=>{
+    if(m.kind==='rl-mode'){
+      document.body.classList.toggle('rl-mode',m.enabled);
+      if(m.enabled){if(timer||moving)stopTimer();send('refresh');}
+      else if(m.language==='estun'&&activeProgram!=='estun')switchProgram('estun');
+      else if(m.language==='yask'&&activeProgram==='estun')switchProgram(projectDrafts.has('blank')?'blank':'pose');
+      return;
+    }
+    if(m.kind!=='rl-source')return;
+    if(typeof m.source==='string'&&(version!==m.version||!list.childElementCount))draw(m.source);
+    version=m.version;locked=m.locked;
+    field('tab').textContent=m.file+(m.dirty?' *':'');
+    field('format').textContent='珞石 RL · 离线草稿';
+    field('undo').disabled=locked||!m.undo;
+    field('edit-source').disabled=field('insert').disabled=locked;
+    current?.classList.remove('current');located?.classList.remove('located');
+    const previous=located;
+    current=list.children[m.active];located=list.children[m.row];
+    current?.classList.add('current');located?.classList.add('located');
+    if(previous!==located)located?.scrollIntoView({block:'nearest'});
+  });
+}
+</script>
 </html>
 
 

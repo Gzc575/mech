@@ -42,6 +42,18 @@ class Flow(unittest.TestCase):
         self.assertEqual([r['id'] for r in trace],[1,3])
         self.assertEqual(trace[1]['target'],[1])
 
+    def test_direct_io(self):
+        sig=[dict(port=7,value=True)]
+        n=[node(1,'set_do',2,digital_list=sig),
+           node(2,'check_di',digital_list=sig,checkMode=1,needTimeout=True,timeout=500)]
+        out=run(n)
+        self.assertEqual(out[0]['signals'],sig)
+        self.assertEqual(out[1]['timeout'],500)
+        n[1]['ports']['1']=[1]
+        with self.assertRaises(ValueError):run(n)
+        n[0]['parameters']['source']=1
+        with self.assertRaises(ValueError):run(n[:1])
+
     def test_guard(self):
         with self.assertRaises(ValueError):run([node(1,'notify',1,message='a')])
         with self.assertRaises(ValueError):run([node(1,'unknown')])

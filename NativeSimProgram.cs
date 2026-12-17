@@ -8,6 +8,7 @@ using System.Text.RegularExpressions;
 namespace MechMindExportTool {
 public partial class Tool {
  internal sealed class SimMove {
+  internal SimSignal signal;
   internal int line,first,speed;
   internal string description="";
   internal bool Logic{get{return speed==0;}}
@@ -24,6 +25,7 @@ public partial class Tool {
    return String.Join("\r\n",lines);
   }
   internal double Seconds(double[] start,double limit){
+   if(signal!=null&&signal.op=="WAIT")return signal.ms/1000.0;
    if(Logic)return .45;
    if(!(limit>0)||double.IsInfinity(limit))throw new Exception("缺少 Viz 最大关节速度。");
    return start.Select((v,j)=>Math.Abs(v-q[j])).Max()/(limit*Rates[speed]/100.0);
@@ -53,6 +55,12 @@ public partial class Tool {
    bool ended=false,proc=false;
    for(int i=0;i<lines.Length;i++){
     string s=lines[i].Split(new[]{"//"},StringSplitOptions.None)[0].Trim();
+    if(lines[i].Trim().StartsWith(SimSignal.Prefix)){
+     if(!proc||ended||item!=null)throw new Exception("离线 IO 只能插在两条完整指令之间。");
+     var io=SimSignal.Read(lines[i].Trim());
+     list.Add(new SimMove{first=i,line=i,signal=io,q=list.Count==0?arm.q:list.Last().q,description=io.ToString()});
+     continue;
+    }
     if(s=="")continue;
     if(!proc&&Regex.IsMatch(s,@"^GLOBAL\s+PROC\s+\w+\(\)$",RegexOptions.IgnoreCase)){proc=true;continue;}
     if(!proc||ended)throw new Exception("第 "+(i+1)+" 行不属于单一运动过程。");
@@ -77,7 +85,7 @@ public partial class Tool {
      if(item.indexes.Contains(-1)||!arm.Valid(item.q))throw new Exception("第 "+(i+1)+" 行目标缺轴或超限。");
      if(!int.TryParse(Speed.Match(s).Groups[1].Value,out item.speed)||!Rates.ContainsKey(item.speed))
       throw new Exception("第 "+(i+1)+" 行速度不在已核实的珞石关节档位中。");
-     if(item.first>0&&lines[item.first-1].TrimStart().StartsWith("// Viz ")){
+     if(item.first>0&&(lines[item.first-1].TrimStart().StartsWith("// Viz ")||lines[item.first-1].TrimStart().StartsWith("// GZC "))){
       item.description=lines[item.first-1].Trim().Substring(3);
      }
      item.line=i;list.Add(item);item=null;continue;
