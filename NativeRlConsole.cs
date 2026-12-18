@@ -36,6 +36,29 @@ public partial class Tool {
   return output.ToString();
  }
 
+ // Compare an operator-supplied controller export. The installed SDK cannot read module bodies.
+ static void CompareRlExport(string path,Dictionary<string,object> hashes){
+  if(hashes==null||!hashes.ContainsKey("Task_List/main.mod")||!hashes.ContainsKey("Variables_List/var.json")||
+    !hashes.ContainsKey("Points_List/point.json")||!hashes.ContainsKey("Task_List/MM_Module.mod"))throw new IOException("本页缺少完整程序。");
+  if(new FileInfo(path).Length>=10000000)throw new IOException("工程包超过大小限制。");
+  var remaining=new HashSet<string>(hashes.Keys,StringComparer.Ordinal);
+  using(var zip=System.IO.Compression.ZipFile.OpenRead(path))
+  using(var sha=SHA256.Create()){
+   long total=0;
+   foreach(var entry in zip.Entries){
+    var name=entry.FullName.Replace('\\','/');
+    if(name.Contains("..")||name.Contains(":")||name.StartsWith("/"))throw new IOException("工程包路径异常。");
+    if(name.EndsWith("/")||name=="GZC/review.txt"||name=="GZC/project.json")continue;
+    if(!remaining.Remove(name))throw new IOException("多余或重复文件 · "+name);
+    if((total+=entry.Length)>32000000)throw new IOException("解压后工程过大。");
+    using(var stream=entry.Open()){
+     var hash=BitConverter.ToString(sha.ComputeHash(stream)).Replace("-","").ToLowerInvariant();
+     if(hash!=Json.Str(hashes,name))throw new IOException("与本页不一致 · "+name);
+    }
+   }
+  }
+  if(remaining.Count!=0)throw new IOException("缺少文件 · "+remaining.First());
+ }
  Action<StackPanel> dockRl;
  Action<Dictionary<string,object>> BuildRlConsole(StackPanel panel,TextBox editor,Func<string> path,
   Func<string> saved,Action<string,string> replace,Func<bool> available,Action<object,string> send){
@@ -116,9 +139,27 @@ public partial class Tool {
    result.Text="预览暂停行  "+(stops.Count==0?"无":String.Join("、",stops.OrderBy(x=>x)));
   }));
   local.Children.Add(SLButton("回到光标",()=>{next=-1;preview=false;details.Visibility=Visibility.Collapsed;}));
+  string checkedKey="",lastStatus="";
+  Func<bool> onBoard=()=>boardControls!=null&&device.Parent==boardControls;
+  Func<bool> matched=()=>onBoard()&&String.IsNullOrEmpty(boardLock)&&bound!=""&&bound==key()&&checkedKey==bound&&session==controlSession&&online();
+  projects.SelectionChanged+=(s,e)=>checkedKey="";
+  var verify=SLButton("比对柜内导出包",()=>{
+   checkedKey="";
+   try{
+    string target=key(),current=session;
+    var zip=PickFile("所选任务的柜内导出包 (*.zip)|*.zip");
+    if(String.IsNullOrEmpty(zip))return;
+    CompareRlExport(zip,boardHashes);
+    if(!onBoard()||!online()||current!=controlSession||target!=bound||target!=key())throw new IOException("任务或连接已变化。");
+    checkedKey=target;result.Text="导出文件一致 · SDK 无法核验柜内实时正文";
+   }catch(Exception ex){result.Text=ex.GetBaseException().Message;}
+  });
+  verify.ToolTip="比对控制柜导出的 ZIP 与本页生成的模块、点位和变量。不能直接读取柜内正文。";
   Action<string> request=op=>{
    try{
     if(!available()||!connected()||session!=controlSession||outstanding){result.Text="请先连接珞石 xCore，等待新状态。";return;}
+    bool fromBoard=onBoard();
+    if(fromBoard&&op=="run"&&!matched())throw new InvalidOperationException("请先比对当前任务的柜内导出包。");
     string current=session,project=Json.Str(choice(),"project"),task=Json.Str(choice(),"task");
     string filePath="",sha="",identity=Json.Str(controlLatestState,"identity");
     int rate=(int)speed.Value;
@@ -128,9 +169,10 @@ public partial class Tool {
     if(op=="close")warning="断开 SDK 不会停止运行中的机器人。";
     if(op=="load")warning="切换到 RL 控制并仅加载所选任务。确认没有其他控制端操作。";
     if(op=="main")warning="将程序指针复位到 Main。";
-    if(op=="run"&&file.Length>0&&RlNorm(saved())!=RlNorm(editor.Text))throw new InvalidOperationException("当前草稿尚未保存，请先另存并核对柜内版本。");
+    if(op=="run"&&!fromBoard&&file.Length>0&&RlNorm(saved())!=RlNorm(editor.Text))throw new InvalidOperationException("当前草稿尚未保存，请先另存并核对柜内版本。");
     if(op=="run")warning="实体机器人将执行柜内程序，编辑区不会自动上传。\n"+
       (repeat?"连续循环":"单次运行")+" · "+rate+"%（运行期间滑块实时调速上限）。请确认程序、工具、路径、人员隔离和现场联锁。";
+    if(fromBoard&&op=="run")warning+="\n仅比对了所选文件。请确认该文件刚从当前柜内任务导出，程序未变更且已通过现场验证。";
     if(op=="module"||op=="package"){
      if(op=="module"){
       filePath=path();
@@ -141,12 +183,19 @@ public partial class Tool {
      }
      if(new FileInfo(filePath).Length>=10000000)throw new IOException("请使用小于 10 MB 的文件。");
      sha=RlHash(filePath);
+     if(fromBoard){
+      CompareRlExport(filePath,boardHashes);
+      if(sha!=RlHash(filePath))throw new IOException("工程包已变化。");
+     }
      warning="导入 "+filePath+"\n保留同名原件，不自动加载或运行。";
     }
     if(warning.Length>0&&MessageBox.Show(identity+"\n"+(op=="open"||op=="package"?"":project+" / "+task+"\n")+warning,
      "确认现场操作",MessageBoxButton.OKCancel,MessageBoxImage.Warning,MessageBoxResult.Cancel)!=MessageBoxResult.OK)return;
+    if(fromBoard!=onBoard()||(fromBoard&&op=="run"&&!matched())||project!=Json.Str(choice(),"project")||task!=Json.Str(choice(),"task"))
+     throw new Exception("模式或任务已变化，请重新核对。");
     if(current!=controlSession||!connected()||!available())throw new Exception("连接已变化，请重新确认。");
     if(op=="rate"&&(ceiling<rate||bound!=key()||!Json.Bool(controlLatestState,"running")||Json.Bool(controlLatestState,"alarm",true)))return;
+    if(op!="rate"&&op!="run"&&op!="pause")checkedKey="";
     pendingOp=op;pendingKey=key();result.Text="";
     if(op=="load"||op=="module"||op=="package"||op=="close")bound="";
     send(new{action="program_online_rl",session=current,op=op,project=project,task=task,rate=rate,loop=repeat,
@@ -157,7 +206,7 @@ public partial class Tool {
   var connect=SLButton("接入 SDK",()=>request(online()?"close":"open"));
   conn.Children.Add(connect);conn.Children.Add(projects);
   conn.Children.Add(SLButton("刷新任务",()=>request("list")));
-  var load=SLButton("加载任务",()=>request("load"));conn.Children.Add(load);
+  var load=SLButton("加载任务",()=>request("load"));conn.Children.Add(load);conn.Children.Add(verify);
   var upload=SLButton("上传模块",()=>request("module"));conn.Children.Add(upload);
   var package=SLButton("导入工程",()=>request("package"));conn.Children.Add(package);
   var main=SLButton("回 Main",()=>request("main"));live.Children.Add(main);
@@ -168,7 +217,7 @@ public partial class Tool {
   follow.Checked+=(s,e)=>{preview=false;lastPointer="";};
   follow.Unchecked+=(s,e)=>details.Visibility=Visibility.Collapsed;
   dockRl=host=>{
-   queued=false;
+   queued=false;checkedKey="";lastStatus="";follow.IsChecked=false;
    var dest=host??panel;
    if(device.Parent==dest)return;
    ((Panel)device.Parent).Children.Remove(device);dest.Children.Add(device);
@@ -187,6 +236,7 @@ public partial class Tool {
    string nowSession=controlConnected?controlSession:"";
    if(outstanding&&available()&&!controlBusy)outstanding=false;
    if(session!=nowSession){
+    checkedKey="";lastStatus="";
     outstanding=false;session=nowSession;projects.Items.Clear();bound="";loop.IsChecked=follow.IsChecked=false;
     ceiling=0;queued=false;speed.Value=10;result.Text="";lastPointer="";
    }
@@ -197,16 +247,23 @@ public partial class Tool {
    sync.IsEnabled=!file.StartsWith(Path.Combine(cacheFolder,"rl_modules")+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase);
    conn.Visibility=controlConnected?Visibility.Visible:Visibility.Collapsed;
    foreach(UIElement item in conn.Children)item.Visibility=sdk||item==connect?Visibility.Visible:Visibility.Collapsed;
-   if(device.Parent!=panel)upload.Visibility=package.Visibility=Visibility.Collapsed;
+   bool board=onBoard();
+   if(device.Parent!=panel)upload.Visibility=Visibility.Collapsed;
+   if(device.Parent!=panel&&!board)package.Visibility=Visibility.Collapsed;
+   verify.Visibility=board&&sdk?Visibility.Visible:Visibility.Collapsed;
+   info.Visibility=board?Visibility.Collapsed:Visibility.Visible;
+   if(!board||!sdk||!ready||Json.Bool(controlLatestState,"alarm",true))checkedKey="";
    conn.IsEnabled=ready&&available();
    live.Visibility=sdk?Visibility.Visible:Visibility.Collapsed;
    connect.Content=sdk?"断开 SDK":"接入 SDK";
    bool idle=ready&&available()&&sdk&&Json.Value(controlLatestState,"running") is bool&&!Json.Bool(controlLatestState,"running")&&!Json.Bool(controlLatestState,"alarm",true);
-   upload.IsEnabled=idle&&file.Length>0&&choice()!=null;package.IsEnabled=idle;
+   upload.IsEnabled=idle&&file.Length>0&&choice()!=null;package.IsEnabled=idle&&(!board||String.IsNullOrEmpty(boardLock));
    load.IsEnabled=idle&&choice()!=null;
    main.IsEnabled=idle&&choice()!=null&&bound==key();
    run.Content=loop.IsChecked==true?"循环运行":"运行一次";
-   run.IsEnabled=main.IsEnabled&&Json.Bool(controlLatestState,"servo");
+   verify.IsEnabled=main.IsEnabled&&String.IsNullOrEmpty(boardLock);
+   run.ToolTip=board&&!matched()?"请先加载任务并比对柜内导出包。":null;
+   run.IsEnabled=main.IsEnabled&&Json.Bool(controlLatestState,"servo")&&(!board||matched());
    bool running=ready&&sdk&&Json.Bool(controlLatestState,"running");
    if(!ready||!sdk||Json.Bool(controlLatestState,"alarm",true)||choice()==null||key()!=bound){ceiling=0;queued=false;}
    if(!running)queued=false;
@@ -257,6 +314,19 @@ public partial class Tool {
      }
     }
    }else if(follow.IsChecked==true){text+=" · 等待执行行事件";details.Visibility=Visibility.Collapsed;lastPointer="";}
+   if(board){
+    bool same=matched();
+    string stateLabel=!ready?"控制柜未连接":!sdk?"等待接入 SDK":Json.Bool(controlLatestState,"alarm",true)?"控制柜报警":running?"实机运行中":"已连接";
+    bool aligned=same&&pointer!=null&&Json.Str(pointer,"task")==Json.Str(choice(),"task");
+    string hint=!ready?"显示本地程序，未上传。请先连接珞石控制柜。":!sdk?"选择接入 SDK 读取任务和六轴状态。":
+      !String.IsNullOrEmpty(boardLock)?boardLock:same?"导出文件一致 · 柜内正文未实时读回":"请加载任务并比对柜内导出包。";
+    if(pointer!=null)hint+="  "+Json.Str(pointer,"task")+" · "+Json.Str(pointer,"file")+" L"+Json.Num(pointer,"line");
+    if(sample!=null&&!String.IsNullOrEmpty(Json.Str(sample,"issue")))hint+=" "+Json.Str(sample,"issue");
+    var message=new{kind="rl-device",state=stateLabel,detail=hint,@checked=aligned,running=running,
+     pointer=aligned?new{file=Path.GetFileName(Json.Str(pointer,"file")),line=Json.Num(pointer,"line")}:null};
+    string value=Json.Write(message);
+    if(value!=lastStatus){lastStatus=value;BoardPost(message);}
+   }
    if(info.Text!=text)info.Text=text;
    if(sync.IsChecked==true&&sync.IsEnabled&&local.IsEnabled&&(DateTime.UtcNow-lastCheck).TotalSeconds>1){
     lastCheck=DateTime.UtcNow;

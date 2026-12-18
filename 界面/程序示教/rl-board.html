@@ -229,6 +229,10 @@ body.teach-popup main{max-width:none;padding:12px}
 #desktop-notice:empty{display:none}
 #jog-controls:not([hidden]){grid-template-columns:repeat(3,1fr)}
 @media(max-width:1140px){.teach-popup .app{grid-template-columns:minmax(425px,1fr) 9px 256px 9px 305px}}
+.device-mode .mast .actions,.device-mode .simulation-foot,.device-mode #reloadViz,.device-mode #applyViz,.device-mode #desktop-read,.device-mode #edit-source,.device-mode #insert,.device-mode #undo,.device-mode #setup{display:none!important}
+.device-mode #robot-link-state{color:#99500d;font-weight:600}
+.device-mode #inspector :is(#fields,#locks,#io,#cab){opacity:.75}
+.device-mode .row.current{background:#e5dcff;border-left-color:#7642da}
 </style><body class="teach-popup"><a class="skip" href="#program">跳到程序正文</a>
 <header class="brand"><span class="mark" aria-hidden="true">GZC</span><strong>MECH-GZC</strong><span>标准接口</span><span class="mode"><i class="dot"></i> 离线预览</span></header>
 <main data-enter>
@@ -400,14 +404,17 @@ $('desktop-read').onclick=()=>tell('native');
 let loaded=false;
 window.addEventListener('message',e=>{
  if(embedded||e.source!==parent||e.origin!==location.origin)return;
+ if(e.data.kind==='rl-device'){window.deviceStatus?.(e.data);return}
  if(e.data.kind==='rl-link'){
+  window.vizConnected=!!e.data.connected;
+  if(document.body.classList.contains('device-mode'))return;
   $('applyViz').disabled=!e.data.connected;
   $('robot-link-state').textContent=e.data.connected?'本地仿真':'本机场景 · Viz 未连接';
   return
  }
  if(e.data.kind==='rl-reply'){window.boardReply?.(e.data);return}
  if(e.data.kind==='pause'){window.pauseBoard?.();window.boardAxes?.(null);return}
- if(e.data.kind==='rl-axes'){window.boardAxes?.(e.data.axes,e.data.newSession);return}
+ if(e.data.kind==='rl-axes'){window.boardAxes?.(e.data.axes,e.data.newSession);window.deviceAxes?.(e.data.axes);return}
  if(e.data.kind!=='rl-data'||loaded)return;
  try{
   loaded=true;

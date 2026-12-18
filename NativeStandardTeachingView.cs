@@ -277,6 +277,7 @@ public partial class Tool {
   };
   popup.Closed+=(s,e)=>{
    standardProgramWindow=null;
+   if(leaveDevice!=null)leaveDevice();leaveDevice=null;
    boardActive=false;boardEvent=null;standardProgramView=null;programSurface=null;rlWorkspaceView=null;rlEditorHost=null;rlMessage=null;
    view.Dispose();
   };

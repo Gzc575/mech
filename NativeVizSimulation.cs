@@ -660,9 +660,44 @@ public partial class Tool {
     BoardPost(new{kind="rl-batch",payload=payload});
    }catch(Exception error){if(request==requestId)status.Text="柜内程序页未加载 · "+error.GetBaseException().Message;}
   };
+  ScrollViewer deviceStrip=null;
+  leaveDevice=()=>{
+   if(boardControls==null)return;
+   if(dockRl!=null)dockRl(null);
+   boardControls=null;boardHashes=null;boardLock=null;
+   if(deviceStrip!=null)deviceStrip.Visibility=Visibility.Collapsed;
+  };
+  Action<Dictionary<string,object>> switchDevice=msg=>{
+   if(!Json.Bool(msg,"enabled")){leaveDevice();return;}
+   if(!boardActive||boardControls!=null)return;
+   if(standardOnlineHost.Content==null)ShowOnlineRobotProgram(standardOnlineHost,false);
+   if(deviceStrip==null){
+    programSurface.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
+    programSurface.RowDefinitions.Add(new RowDefinition{Height=new GridLength(1,GridUnitType.Star)});
+    Grid.SetRow(standardProgramView,1);Grid.SetRow(rlWorkspaceView,1);
+    deviceStrip=new ScrollViewer{MaxHeight=186,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,
+     HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,Margin=new Thickness(6,2,6,2)};
+    programSurface.Children.Add(deviceStrip);
+   }
+   boardHashes=Json.Value(msg,"hashes") as Dictionary<string,object>;
+   boardLock=Json.Str(msg,"reason");
+   if(boardHashes==null||!boardHashes.ContainsKey("Task_List/main.mod"))
+    if(String.IsNullOrEmpty(boardLock))boardLock="当前程序未生成可核对的工程。";
+   var bar=new StackPanel();
+   var top=new WrapPanel();
+   top.Children.Add(SLButton("连接设置",()=>ShowStandardRobotConnection("rokae_xcore")));
+   var note=SLText("实机 · "+(String.IsNullOrEmpty(boardLock)?"加载任务后比对柜内导出包。":boardLock)+" 切换模式不会停止机器人。");
+   note.VerticalAlignment=VerticalAlignment.Center;note.TextWrapping=TextWrapping.Wrap;
+   top.Children.Add(note);bar.Children.Add(top);
+   boardControls=bar;
+   deviceStrip.Content=bar;deviceStrip.Visibility=Visibility.Visible;
+   if(dockRl!=null)dockRl(bar);
+  };
   bool? lastLinked=null;
   boardEvent=async msg=>{
    string op=Json.Str(msg,"op");
+   if(op=="device"){switchDevice(msg);return;}
+   if(boardControls!=null&&op!="stop-live")return;
    if(op=="stop-live"){session.Stop();return;}
    if(op=="reload"||op=="pose"||op=="next"){
     if(!boardActive)return;
@@ -735,9 +770,9 @@ public partial class Tool {
     if(preferBoard&&!real.IsExpanded&&index<0&&!following&&sim.IsVisible)SetBoard(true);
    }else if(op=="failed"){
     ready=false;SetBoard(false);status.Text="三维调试页加载失败，保留本地示教。";
-   }else if(op=="native"||op=="device"){
+   }else if(op=="native"){
     session.Stop();preferBoard=false;SetBoard(false);
-    if(op=="device")real.IsExpanded=true;
+
    }
   };
   // Read existing SDK samples only. Do not connect, command, or interpolate across gaps.

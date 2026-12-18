@@ -8,6 +8,11 @@ using System.Windows.Media.Media3D;
 namespace MechMindExportTool {
 public partial class Tool {
  bool boardActive;
+ StackPanel boardControls;
+ Dictionary<string,object> boardHashes;
+ string boardLock;
+ Action leaveDevice;
+
  Action<Dictionary<string,object>> boardEvent;
 
  void BoardPost(object message){
@@ -16,6 +21,7 @@ public partial class Tool {
  }
 
  void SetBoard(bool show){
+  if(!show&&leaveDevice!=null)leaveDevice();
   var view=standardProgramView;
   if(view==null||rlWorkspaceView==null)return;
   boardActive=show;
