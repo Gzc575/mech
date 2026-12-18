@@ -4,9 +4,68 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'程序'))
-from rl_session import Vision, tcp_pose, apply_display, local_result
+from rl_session import LocalVision, Vision, tcp_pose, apply_display, local_result
 from vision_sim_points import collect_flow, flow_steps, capture_mode
 from test_viz_flow import node
+
+
+class Reconnect(unittest.TestCase):
+    def setUp(self):
+        self.session=LocalVision(dict(project='solution/scene',jobs=[dict(name='A',job=1)],
+                                     job={'1':1},timeout=5))
+
+    def test_retry_before_dispatch(self):
+        from unittest.mock import Mock,patch
+        client=Mock()
+        self.session.discover=Mock(side_effect=[ConnectionError('未启动'),TimeoutError(),((2,3,4),None,client)])
+        with patch('rl_session.time.sleep'):
+            self.assertIs(self.session.connect('A'),client)
+        self.assertEqual(self.session.discover.call_count,3)
+        client.async_call.assert_not_called()
+
+    def test_no_retry_after_dispatch(self):
+        from unittest.mock import Mock,patch
+        client=Mock()
+        client.async_call.side_effect=TimeoutError()
+        self.session.discover=Mock(return_value=((2,3,4),None,client))
+        self.session.wait_mode='continue'
+        with patch.object(Path,'read_text',return_value='{"vis_projects":{"A":1}}'):
+            with self.assertRaises(TimeoutError):
+                self.session.trigger('A')
+        self.assertEqual(client.async_call.call_count,1)
+
+    def test_client_survives_until_result(self):
+        import gc,json,weakref
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        class Client:
+            def async_call(self,method,args):
+                data=dict(vision_name='A',requestId=args['requestId'],poses=[])
+                return SimpleNamespace(result=lambda timeout:SimpleNamespace(msg=json.dumps(data)))
+        refs=[]
+        def discover(name):
+            client=Client()
+            refs.append(weakref.ref(client))
+            return (2,3,4),None,client
+        s=self.session
+        s.discover=discover
+        s.wait_mode,s.wait_seconds,s.step='continue',5,1
+        with patch.object(Path,'read_text',return_value='{"vis_projects":{"A":1}}'):
+            s.trigger('A')
+        gc.collect()
+        self.assertIsNotNone(refs[0]())
+        self.assertEqual(s.read('A'),[])
+        gc.collect()
+        self.assertIsNone(refs[0]())
+
+    def test_diagnostics(self):
+        from unittest.mock import Mock,patch
+        for exc,detail in [(ConnectionError('方案不匹配'),'方案不匹配'),(TimeoutError(),'连接超时'),
+                           (ConnectionError('工程未加载'),'工程未加载'),(ValueError('多个实例'),'多个实例')]:
+            self.session.discover=Mock(side_effect=exc)
+            with patch('rl_session.time.monotonic',side_effect=[0,6]):
+                with self.assertRaisesRegex(ValueError,detail):
+                    self.session.connect('A')
 
 
 class Playback(unittest.TestCase):

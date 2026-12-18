@@ -155,35 +155,97 @@ class LocalVision:
     tcp=False
 
     def __init__(self,q):
-        import psutil
-        from unified_service.caller import HubCaller, ServiceCaller
-        from station_workpiece_runtime import StationTransport
-
-        from open_station_projects import solution_root
         self.root=Path(q['project']).resolve().parent
-        self.hub=HubCaller(address='127.0.0.1:5308')
-        apps={int(x['port']) for x in self.hub.find_services_by_name('Mech-Vision',timeout=2)
-              if x.get('ip')=='127.0.0.1'}
-        sources=[]
-        for proc in psutil.process_iter(['name','username']):
-            if (proc.info['name'] or '').lower()!='mmind_vision.exe' or proc.info['username']!=psutil.Process().username():
-                continue
-            ports=StationTransport.ports(proc)
-            for port in apps & ports:
-                app=ServiceCaller(address=f'127.0.0.1:{port}')
-                state=StationTransport.call(app,'getAppStatus')
-                if Path(solution_root((state.get('solution_info') or {}).get('path')))==self.root:
-                    sources.append((proc,ports,app))
-        if len(sources)!=1:
-            raise ValueError('无法唯一匹配当前方案的本机 Vision。')
-        self.process,self.ports,self.app=sources[0]
-        self.clients={}
+        self.identity=None
         self.mapping={j['name']:int(q['job'][str(j['job'])]) for j in q['jobs']}
         self.timeout=int(q['timeout'])
         if not 1<=self.timeout<=65535 or len(set(self.mapping.values()))!=len(self.mapping):
             raise ValueError('请核对 Vision 超时和工程登记号')
         self.fresh={}
         self.pending={}
+
+    def discover(self,name):
+        import psutil
+        from unified_service.caller import HubCaller, ServiceCaller
+        from station_workpiece_runtime import StationTransport
+        from open_station_projects import solution_root
+
+        user=psutil.Process().username()
+        hub=HubCaller(address='127.0.0.1:5308')
+        def ports(service,kind=None):
+            return {int(x['port']) for x in hub.find_services_by_name(service,timeout=2)
+                    if x.get('ip')=='127.0.0.1' and (not kind or x.get('type')==kind)}
+        def ensure_running():
+            if not any((p.info['name'] or '').lower()=='mmind_vision.exe' and p.info['username']==user
+                       for p in psutil.process_iter(['name','username'])):
+                raise ConnectionError('本机 Vision 未启动，请打开方案 '+str(self.root))
+        try:
+            apps=ports('Mech-Vision')
+        except Exception:
+            ensure_running()
+            raise
+        # Query only owners of the registered listening ports on the hot path.
+        pids={row.pid for row in psutil.net_connections(kind='tcp')
+              if row.status=='LISTEN' and row.laddr.port in apps and row.pid}
+        processes=[]
+        for pid in pids:
+            try:
+                proc=psutil.Process(pid)
+                if proc.name().lower()=='mmind_vision.exe' and proc.username()==user:
+                    processes.append(proc)
+            except psutil.NoSuchProcess:
+                continue
+        if not processes:
+            ensure_running()
+            raise ConnectionError('Vision 服务未就绪，请检查本机通信组件。')
+        matches=[]
+        roots=set()
+        for proc in processes:
+            listeners=StationTransport.ports(proc)
+            for port in apps & listeners:
+                app=ServiceCaller(address=f'127.0.0.1:{port}')
+                state=json.loads(app.call('getAppStatus',{},timeout=2))
+                root=solution_root((state.get('solution_info') or {}).get('path'))
+                if root:
+                    roots.add(root)
+                    if Path(root)==self.root:
+                        matches.append((proc,port,state))
+        if not matches:
+            if roots:
+                raise ConnectionError(f'方案不匹配 · 场景 {self.root} · Vision {"、".join(sorted(roots))}。请打开同一方案，若场景来自副本请重新读取原 Viz。')
+            raise ConnectionError('Vision 尚未加载方案，请打开 '+str(self.root))
+        if len(matches)>1:
+            raise ValueError('同一方案有多个 Vision 实例，请只保留一个。')
+        proc,port,state=matches[0]
+        if name not in (state.get('projects_id') or {}).values():
+            raise ConnectionError(name+' · Vision 工程未加载，请在当前方案中打开该工程。')
+        endpoints=ports(name,'vision3d') & StationTransport.ports(proc)
+        if not endpoints:
+            raise ConnectionError(name+' · 工程服务未就绪，请检查工程是否已加载。')
+        if len(endpoints)>1:
+            raise ValueError(name+' · 存在多个工程服务，已阻止重复拍照。')
+        identity=(proc.pid,proc.create_time(),port)
+        if self.pending and self.identity!=identity:
+            raise ValueError('Vision 已重启，上一轮结果尚未取完，请重新运行。')
+        return identity,hub,ServiceCaller(address=f'127.0.0.1:{endpoints.pop()}')
+
+    def connect(self,name):
+        # Retry read-only discovery only. Never resend a run with an unknown outcome.
+        deadline=time.monotonic()+5
+        while True:
+            try:
+                identity,hub,client=self.discover(name)
+            except ValueError:
+                raise
+            except Exception as exc:
+                remaining=deadline-time.monotonic()
+                if remaining<=0:
+                    reason=str(exc) if isinstance(exc,ConnectionError) else 'Vision 连接超时或通信异常 · '+type(exc).__name__
+                    raise ValueError(reason+' · 自动重连未成功，请检查后重新运行。') from exc
+                time.sleep(min(.35,remaining))
+            else:
+                self.identity,self.hub=identity,hub
+                return client
 
     def trigger(self,service):
         import uuid
@@ -194,25 +256,13 @@ class LocalVision:
         if len(names)!=1 or Path(names[0]).name!=names[0]:
             raise ValueError(service+' · 当前方案没有对应的 Vision 登记号')
         name=names[0]
-        from open_station_projects import solution_root
-        from unified_service.caller import ServiceCaller
-        if not self.process.is_running():
-            raise ValueError('Vision 已重启，请重新运行')
-        state=json.loads(self.app.call('getAppStatus',{},timeout=2))
-        ports={int(x['port']) for x in self.hub.find_services_by_name(name,timeout=2)
-               if x.get('ip')=='127.0.0.1' and x.get('type')=='vision3d'} & self.ports
-        if (len(ports)!=1 or name not in (state.get('projects_id') or {}).values() or
-                Path(solution_root((state.get('solution_info') or {}).get('path')))!=self.root):
-            raise ValueError(name+' · 运行工程已改变，请重新运行')
-        port=ports.pop()
-        if port not in self.clients:
-            self.clients[port]=ServiceCaller(address=f'127.0.0.1:{port}')
-        client=self.clients[port]
+        client=self.connect(name)
         request=uuid.uuid4().hex
         watch=Exposure(self.hub,name,request) if self.wait_mode=='exposure' else None
         try:
             future=client.async_call('run',dict(wait_for='Finished',requestId=request))
-            self.pending[service]=(future,name,request,self.wait_seconds,self.step)
+            # ServiceCaller closes its gRPC channel on destruction, even after exposure.
+            self.pending[service]=(future,name,request,self.wait_seconds,self.step,client)
             self.capture=name+' · 已触发，按需取结果'
             if watch:
                 deadline=time.monotonic()+self.wait_seconds
@@ -231,7 +281,7 @@ class LocalVision:
                 watch.close()
 
     def resolve(self,service):
-        future,name,request,timeout,origin=self.pending[service]
+        future,name,request,timeout,origin,client=self.pending[service]
         if future is None:
             return
         try:
@@ -245,7 +295,7 @@ class LocalVision:
             future.cancel()
             raise ValueError(name+' · Vision 未返回，检查虚拟图像确认弹窗或通信超时 · '+type(exc).__name__) from exc
         detail=f"{name} · 任务 {reply.get('job_id','—')} · {len(poses)} 点"
-        self.pending[service]=(None,poses,detail,timeout,origin)
+        self.pending[service]=(None,poses,detail,timeout,origin,None)
 
     def poll(self):
         for service,(future,*_) in self.pending.items():
@@ -254,7 +304,7 @@ class LocalVision:
 
     def read(self,service):
         self.resolve(service)
-        _,poses,detail,_,_=self.pending.pop(service)
+        _,poses,detail,_,_,_=self.pending.pop(service)
         self.fresh[service]=poses
         self.capture=detail
         self.received=detail
