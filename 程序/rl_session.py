@@ -36,11 +36,14 @@ class Vision:
         self.jobs={j['name']:int(q['job'][str(j['job'])]) for j in q['jobs']}
         if len(set(self.jobs.values()))!=len(self.jobs) or not all(1<=i<=999 for i in self.jobs.values()):
             raise ValueError('Vision 工程编号无效或重复')
-        self.sock=socket.create_connection((str(ip),port),timeout=min(8,self.timeout))
-        self.stream=self.sock.makefile('rb')
+        self.endpoint=(str(ip),port)
+        self.sock=None
         self.fresh={}
 
     def exchange(self, cmd, *fields):
+        if self.sock is None:
+            self.sock=socket.create_connection(self.endpoint,timeout=min(8,self.timeout))
+            self.stream=self.sock.makefile('rb')
         data=','.join(map(str,(cmd,*fields)))+'\r'
         self.sock.settimeout(self.timeout)
         self.sock.sendall(data.encode('ascii'))
@@ -155,20 +158,37 @@ class LocalVision:
     tcp=False
 
     def __init__(self,q):
-        self.root=Path(q['project']).resolve().parent
         self.identity=None
         self.mapping={j['name']:int(q['job'][str(j['job'])]) for j in q['jobs']}
         self.timeout=int(q['timeout'])
-        if not 1<=self.timeout<=65535 or len(set(self.mapping.values()))!=len(self.mapping):
+        if (not 1<=self.timeout<=65535 or len(set(self.mapping.values()))!=len(self.mapping)
+                or any(not 1<=i<=999 for i in self.mapping.values())):
             raise ValueError('请核对 Vision 超时和工程登记号')
         self.fresh={}
         self.pending={}
+
+    def registered(self,name,states):
+        number=str(self.mapping[name])
+        matches=[]
+        found=set()
+        for proc,port,state in states:
+            actual=(state.get('projects_id') or {}).get(number)
+            if actual==name:
+                matches.append((proc,port))
+            elif actual:
+                found.add(str(actual))
+        if len(matches)>1:
+            raise ValueError(f'多个 Vision 实例已登记 {number} · {name}，请只保留一个。')
+        if matches:
+            return matches[0]
+        if found:
+            raise ValueError(f'Vision 登记号 {number} 对应 {"、".join(sorted(found))}，与 {name} 不符，未拍照。请核对登记编号。')
+        raise ConnectionError(f'Vision 未加载登记号 {number} · {name}，请打开该工程或修改编号。')
 
     def discover(self,name):
         import psutil
         from unified_service.caller import HubCaller, ServiceCaller
         from station_workpiece_runtime import StationTransport
-        from open_station_projects import solution_root
 
         user=psutil.Process().username()
         hub=HubCaller(address='127.0.0.1:5308')
@@ -178,7 +198,7 @@ class LocalVision:
         def ensure_running():
             if not any((p.info['name'] or '').lower()=='mmind_vision.exe' and p.info['username']==user
                        for p in psutil.process_iter(['name','username'])):
-                raise ConnectionError('本机 Vision 未启动，请打开方案 '+str(self.root))
+                raise ConnectionError('本机 Vision 未启动，请启动并加载所需工程。')
         try:
             apps=ports('Mech-Vision')
         except Exception:
@@ -198,27 +218,13 @@ class LocalVision:
         if not processes:
             ensure_running()
             raise ConnectionError('Vision 服务未就绪，请检查本机通信组件。')
-        matches=[]
-        roots=set()
+        states=[]
         for proc in processes:
-            listeners=StationTransport.ports(proc)
-            for port in apps & listeners:
+            for port in apps & StationTransport.ports(proc):
                 app=ServiceCaller(address=f'127.0.0.1:{port}')
                 state=json.loads(app.call('getAppStatus',{},timeout=2))
-                root=solution_root((state.get('solution_info') or {}).get('path'))
-                if root:
-                    roots.add(root)
-                    if Path(root)==self.root:
-                        matches.append((proc,port,state))
-        if not matches:
-            if roots:
-                raise ConnectionError(f'方案不匹配 · 场景 {self.root} · Vision {"、".join(sorted(roots))}。请打开同一方案，若场景来自副本请重新读取原 Viz。')
-            raise ConnectionError('Vision 尚未加载方案，请打开 '+str(self.root))
-        if len(matches)>1:
-            raise ValueError('同一方案有多个 Vision 实例，请只保留一个。')
-        proc,port,state=matches[0]
-        if name not in (state.get('projects_id') or {}).values():
-            raise ConnectionError(name+' · Vision 工程未加载，请在当前方案中打开该工程。')
+                states.append((proc,port,state))
+        proc,port=self.registered(name,states)
         endpoints=ports(name,'vision3d') & StationTransport.ports(proc)
         if not endpoints:
             raise ConnectionError(name+' · 工程服务未就绪，请检查工程是否已加载。')
@@ -251,11 +257,7 @@ class LocalVision:
         import uuid
         if service in self.pending:
             raise ValueError(service+' · 上次拍照尚未取结果，禁止覆盖')
-        solution=json.loads((self.root/'.msoln').read_text('utf-8-sig'))
-        names=[n for n,i in solution['vis_projects'].items() if i==self.mapping[service]]
-        if len(names)!=1 or Path(names[0]).name!=names[0]:
-            raise ValueError(service+' · 当前方案没有对应的 Vision 登记号')
-        name=names[0]
+        name=service
         client=self.connect(name)
         request=uuid.uuid4().hex
         watch=Exposure(self.hub,name,request) if self.wait_mode=='exposure' else None
@@ -348,13 +350,13 @@ def serve():
         if q.get('exit'):
             break
         if session is None:
-            graph=load_graph(q['project'])
+            graph=q.get('graph') or load_graph(q['project'])
             if q['digest']!=graph['digest']:
                 raise ValueError('Viz 已改变，请重新读取')
             session=Vision(q) if q['ip'] else LocalVision(q)
             session.options=q.get("captures") or {}
             flow=flow_steps(graph,[],'live',session)
-        if hashlib.sha256(Path(graph['workflow']).read_bytes()).hexdigest()!=graph['digest']:
+        if 'workflow' in graph and hashlib.sha256(Path(graph['workflow']).read_bytes()).hexdigest()!=graph['digest']:
             raise ValueError('Viz 已改变，请重新读取')
         session.axes=q['axes']
         try:

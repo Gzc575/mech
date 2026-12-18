@@ -185,7 +185,7 @@ function select(i){
   const capture=line.key==='look',node=DATA.nodes.find(n=>n.id===id),option=cfg.captures[id]||{mode:'viz',timeout:5};
   const modes={viz:'跟随 Viz · '+waitNames[node.waitMode||'continue'],...waitNames};
   if(node.eyeInHand)delete modes.continue;
-  if(capture)help=cfg.ip?'标准接口以 1102 为准，曝光后继续需在 Vision 开启拍照完成再返回。':'只改当前拍照步骤。曝光完成后可先移动，到检查或接近抓取点时再取结果。';
+  if(capture)help=cfg.ip?'标准接口以 1102 为准，曝光后继续需在 Vision 开启拍照完成再返回。':'按登记号调用本机 Vision，工程名须匹配。曝光后可先移动，检查或接近抓取点时再取结果。';
   out.innerHTML=(capture?label('拍照等待方式',choice('captureMode',modes,option.mode))+label('本机等待超时（秒）',input('captureTimeout',option.timeout)):'')+
     label('Vision 工程',choice('vision',{[j]:job.name},j))+label('登记编号',input('job',cfg.job[j]))+'<button id="apply">更新指令</button>';
   if(capture){

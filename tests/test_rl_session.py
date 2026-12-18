@@ -11,8 +11,30 @@ from test_viz_flow import node
 
 class Reconnect(unittest.TestCase):
     def setUp(self):
-        self.session=LocalVision(dict(project='solution/scene',jobs=[dict(name='A',job=1)],
+        self.session=LocalVision(dict(jobs=[dict(name='A',job=1)],
                                      job={'1':1},timeout=5))
+
+    def test_registration_is_independent_of_paths(self):
+        state=dict(solution_info=dict(path='other/folder'),projects_id={'7':'A','1':'B'})
+        s=LocalVision(dict(job={'1':7},jobs=[dict(name='A',job=1)],timeout=5))
+        self.assertEqual(s.registered('A',[(4,3,state)]),(4,3))
+        with self.assertRaisesRegex(ValueError,'不符'):
+            self.session.registered('A',[(4,3,state)])
+        with self.assertRaisesRegex(ValueError,'多个'):
+            s.registered('A',[(4,3,state),(5,9,state)])
+        with self.assertRaisesRegex(ConnectionError,'未加载'):
+            s.registered('A',[(4,3,dict(projects_id={'1':'A'}))])
+
+    def test_remote_connects_only_on_capture(self):
+        from unittest.mock import patch
+        q=dict(ip='192.0.2.1',port=50000,timeout=5,jobs=[dict(name='A',job=1)],job={'1':7})
+        with patch('rl_session.socket.create_connection',side_effect=TimeoutError()) as connect:
+            s=Vision(q)
+            connect.assert_not_called()
+            s.axes=[0]*6
+            with self.assertRaises(TimeoutError):
+                s.trigger('A')
+            connect.assert_called_once()
 
     def test_retry_before_dispatch(self):
         from unittest.mock import Mock,patch
@@ -29,7 +51,7 @@ class Reconnect(unittest.TestCase):
         client.async_call.side_effect=TimeoutError()
         self.session.discover=Mock(return_value=((2,3,4),None,client))
         self.session.wait_mode='continue'
-        with patch.object(Path,'read_text',return_value='{"vis_projects":{"A":1}}'):
+        with patch.object(Path,'read_text',side_effect=AssertionError('unexpected file lookup')):
             with self.assertRaises(TimeoutError):
                 self.session.trigger('A')
         self.assertEqual(client.async_call.call_count,1)
@@ -50,7 +72,7 @@ class Reconnect(unittest.TestCase):
         s=self.session
         s.discover=discover
         s.wait_mode,s.wait_seconds,s.step='continue',5,1
-        with patch.object(Path,'read_text',return_value='{"vis_projects":{"A":1}}'):
+        with patch.object(Path,'read_text',side_effect=AssertionError('unexpected file lookup')):
             s.trigger('A')
         gc.collect()
         self.assertIsNotNone(refs[0]())
@@ -60,7 +82,7 @@ class Reconnect(unittest.TestCase):
 
     def test_diagnostics(self):
         from unittest.mock import Mock,patch
-        for exc,detail in [(ConnectionError('方案不匹配'),'方案不匹配'),(TimeoutError(),'连接超时'),
+        for exc,detail in [(TimeoutError(),'连接超时'),
                            (ConnectionError('工程未加载'),'工程未加载'),(ValueError('多个实例'),'多个实例')]:
             self.session.discover=Mock(side_effect=exc)
             with patch('rl_session.time.monotonic',side_effect=[0,6]):

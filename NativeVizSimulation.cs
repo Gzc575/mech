@@ -87,6 +87,7 @@ public partial class Tool {
   List<SimMove> plan=null;
   Dictionary<string,object> capturedFrame=null;
   string capturedDigest=null;
+  bool needsCache=false;
   Func<bool> same=()=>robot!=null&&layer!=null&&capturedFrame!=null;
   Func<bool> linked=()=>same()&&source!=null&&epoch==liveEpoch&&liveConnected&&!livePointsOnly&&!liveLoading&&liveProject==project&&source==liveRobot;
   Action<int> display=i=>inspector.Display(i<0||plan==null?new SimState():SimState.At(plan,i+1));
@@ -264,19 +265,19 @@ public partial class Tool {
    prepare();
   };
   bool ready=false,preferBoard=true;
-  Func<string,Task> readVision=async picked=>{
+  Func<Dictionary<string,object>,Task> readVision=async stored=>{
    ready=false;
    stop();
    if(generated&&!dirty){fill("","");generated=false;}
    int version=++revision;batch=null;jobs.Items.Clear();info.Text="读取本机 Mech-Vision 输出…";
    try{
     guard();
-    string log=picked;
-    if(String.IsNullOrEmpty(log)){
-    var processes=Process.GetProcessesByName("mmind_vision");
-    log=processes.Length==1?Path.Combine(Path.GetDirectoryName(processes[0].MainModule.FileName),"logs",DateTime.Now.ToString("yyyy-MM-dd")+".log"):"-";
+    var result=stored;
+    if(result==null){
+     var processes=Process.GetProcessesByName("mmind_vision");
+     string log=processes.Length==1?Path.Combine(Path.GetDirectoryName(processes[0].MainModule.FileName),"logs",DateTime.Now.ToString("yyyy-MM-dd")+".log"):"-";
+     result=await SceneProcess(ExportPython(),"-I -B -X utf8 "+Quote(Path.Combine(home,"程序","vision_sim_points.py"))+" "+Quote(project)+" "+Quote(log));
     }
-    var result=await SceneProcess(ExportPython(),"-I -B -X utf8 "+Quote(Path.Combine(home,"程序","vision_sim_points.py"))+" "+Quote(project)+" "+Quote(log));
     if(revision!=version||!same())return;
     foreach(var job in Json.Rows(result["jobs"]))jobs.Items.Add(new ComboBoxItem{Content=Json.Num(job,"job")+" · "+Json.Str(job,"name"),Tag=job});
     if(capturedDigest!=null&&capturedDigest!=Json.Str(result,"digest"))throw new Exception("Viz 工程已变更，请重新读取场景。");
@@ -299,11 +300,12 @@ public partial class Tool {
     var snapshot=RestoreRlMeshes(Json.Str(cached,"mesh"));
     detach();stop();revision++;ready=false;batch=null;jobs.Items.Clear();trail.Clear();
     project=Json.Str(cached,"project");source=null;epoch=-1;
+    needsCache=!cached.ContainsKey("program");
     capturedFrame=frame;capturedDigest=Json.Str(cached,"digest");
     robot=nb;layer=snapshot;view.Content=layer.Root;homePose=nb.q;cursor=-1;plan=null;
     draw(homePose);fit();
     status.Text="本机场景 · "+Path.GetFileName(project);
-    await readVision(null);
+    await readVision(Json.Value(cached,"program") as Dictionary<string,object>);
    }catch(Exception ex){status.Text=ex.GetBaseException().Message;}
    finally{loading=false;}
   };
@@ -333,6 +335,7 @@ public partial class Tool {
     snapshot.Apply(liveFrame);
     foreach(var pair in snapshot.Models)if(pair.Key.StartsWith("scene:"))
      pair.Value.Transform=new MatrixTransform3D(pair.Value.Transform.Value*nb.baseInverse);
+    needsCache=true;
     capturedFrame=liveFrame;capturedDigest=null;
     robot=nb;if(importedRules!=null)applyRules(importedRules);layer=snapshot;epoch=id;source=liveRobot;project=liveProject;
     view.Content=snapshot.Root;homePose=nb.q;cursor=-1;plan=null;draw(homePose);fit();
@@ -405,7 +408,14 @@ public partial class Tool {
    parse();select(i);cursor=priorCursor;status.Text="运动 "+(i+1)+" · 已改为 "+selected.Content+" · 另存程序后保留";
   }));
   Action undo=()=>{if(code.CanUndo){code.Undo();connection.Load(code.Text);display(-1);if(same()&&code.Text.Length>0){parse();showSpeed();}}};
-  feed.Children.Add(SLButton("刷新 Vision",async ()=>await readVision(null)));
+  feed.Children.Add(SLButton("刷新 Vision",async ()=>{
+   try{
+    if(capturedDigest!=null&&RlDigest(project)!=capturedDigest)throw new Exception("原工程已变更");
+   }catch(Exception){
+    status.Text="离线快照需原工程。已保留本机流程，实时取点可直接运行。";return;
+   }
+   await readVision(null);
+  }));
   feed.Children.Add(down);
   down.ToolTip="生成流程时按当前设置转换 Vision 姿态，位置沿用 Vision 输出。";
   down.Click+=(s,e)=>{if(generated&&!dirty&&index<0&&sync.IsChecked!=true&&batch!=null)preview(true);};
@@ -452,7 +462,7 @@ public partial class Tool {
   connection.Export=async ()=>{
    guard();stop();
    var oldProject=project;int oldEpoch=epoch;
-   var result=await SceneToolProcess("rokae_cabinet.py",new{project=project,locks=robot.locks,down=down.IsChecked==true,
+   var result=await SceneToolProcess("rokae_cabinet.py",new{project=project,graph=Json.Value(batch,"graph"),jobs=Json.Value(batch,"jobs"),locks=robot.locks,down=down.IsChecked==true,
     endpoint=connection.Line().Substring(VisionConnection.Prefix.Length),digest=batch==null?"":Json.Str(batch,"digest")},false,ExportPython());
    guard();if(oldProject!=project||epoch!=oldEpoch)throw new Exception("工程已切换。");
    var save=new Microsoft.Win32.SaveFileDialog{Filter="柜内审核稿|*.txt",FileName="GzcCell.rl.txt"};
@@ -634,16 +644,16 @@ public partial class Tool {
    var snapshot=batch;var arm=robot;
    var moves=Json.Bool(snapshot,"noSnapshot")?new List<SimMove>():plan;
    try{
-    var result=await SceneToolProcess("rokae_cabinet.py",new{project=project,suite=Suite,locks=new[]{2,2,2},down=down.IsChecked==true,
+    var result=await SceneToolProcess("rokae_cabinet.py",new{graph=snapshot["graph"],jobs=snapshot["jobs"],suite=Suite,locks=new[]{2,2,2},down=down.IsChecked==true,
      digest=Json.Str(snapshot,"digest")},false,ExportPython());
     if(request!=requestId||batch!=snapshot||robot!=arm||!same()||!sim.IsVisible)return;
     string mesh;
     var payload=BoardData(project,layer,arm,snapshot,moves,result,down.IsChecked==true,out mesh);
     string digest=Json.Str(snapshot,"digest");
     if(capturedDigest!=null&&capturedDigest!=digest)throw new Exception("Viz 工程已变更，请重新读取场景。");
-    if(capturedDigest==null){
+    if(needsCache){
      capturedDigest=digest;
-     try{SaveRlScene(project,digest,capturedFrame,mesh);}
+     try{SaveRlScene(project,digest,capturedFrame,mesh,snapshot);needsCache=false;}
      catch(Exception ex){status.Text="场景缓存未保存 · "+ex.Message;}
     }
     vizBaseline=(double[])arm.q.Clone();
@@ -687,12 +697,12 @@ public partial class Tool {
      }
      string host=Json.Str(msg,"ip");
      int port=(int)Json.Num(msg,"port");
-     string warning=String.IsNullOrEmpty(host)?"将运行本机当前方案的 Vision 工程，可能触发相机。若使用虚拟图像，请在 Vision 中确认。仅仿真运动。":"将连接 "+host+" · "+port+" 的梅卡标准接口并触发真实拍照。请确认是专用 Vision 服务且允许拍照。仅仿真运动。";
+     string warning=String.IsNullOrEmpty(host)?"将按登记号和工程名调用本机 Vision，可能触发相机。若使用虚拟图像，请在 Vision 中确认。仅仿真运动。":"将连接 "+host+" · "+port+" 的梅卡标准接口并触发真实拍照。请确认是专用 Vision 服务且允许拍照。仅仿真运动。";
      if(!session.Started&&MessageBox.Show(standardProgramWindow,warning,"实时 Vision",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)
       throw new Exception("未启动实时 Vision。");
      var options=Numbers(msg["locks"]);
      if(options.Length!=3||options.Any(x=>x<0||x>2||x!=(int)x))throw new Exception("关节约束参数无效。");
-     var req=new{project=project,digest=batch["digest"],axes=axes,ip=host,port=port,captures=Json.Value(msg,"captures"),timeout=Json.Num(msg,"timeout"),job=msg["job"],
+     var req=new{graph=session.Started?null:batch["graph"],digest=batch["digest"],axes=axes,ip=host,port=port,captures=Json.Value(msg,"captures"),timeout=Json.Num(msg,"timeout"),job=msg["job"],
       jobs=Json.Rows(batch["jobs"]).Select(j=>new{name=Json.Str(j,"name"),job=Json.Num(j,"job")}).ToArray()};
      session.Step(req,row=>{
       try{

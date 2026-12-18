@@ -279,14 +279,16 @@ def workflow(viz,log):
         if not isinstance(exc,FileNotFoundError) and '没有匹配本方案' not in str(exc):
             raise
         result=dict(type='result',jobs=[])
-    solution=json.loads((Path(graph['workflow']).parent.parent/'.msoln').read_text('utf-8-sig'))
+    folder=Path(graph.pop('workflow')).parent
     required={n['service'] for n in graph['points'] if n['motion']=='visual_look'}
     if required.difference(j['name'] for j in result['jobs']):
-        if solution['viz_project']!=Path(graph['workflow']).parent.name:
+        solution=json.loads((folder.parent/'.msoln').read_text('utf-8-sig'))
+        if solution['viz_project']!=folder.name:
             raise ValueError('方案与 Viz 工程不匹配')
         jobs=[dict(name=name,job=solution['vis_projects'][name],poses=[],time='无离线快照') for name in sorted(required)]
-        return dict(type='result',jobs=jobs,flow=[],repeat=-1,noSnapshot=True,
+        return dict(type='result',graph=graph,jobs=jobs,flow=[],repeat=-1,noSnapshot=True,
                     constraints=graph['constraints'],digest=graph['digest'])
+    result['graph']=graph
     result['constraints']=graph['constraints']
     result.update(collect_flow(graph,result['jobs'],'strict'),digest=graph['digest'],reachable=len(graph['points']))
     try:

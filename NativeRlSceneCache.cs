@@ -15,7 +15,7 @@ public partial class Tool {
   using(var stream=File.OpenRead(path))
    return BitConverter.ToString(hash.ComputeHash(stream)).Replace("-","").ToLowerInvariant();
  }
- void SaveRlScene(string project,string digest,Dictionary<string,object> frame,string mesh){
+ void SaveRlScene(string project,string digest,Dictionary<string,object> frame,string mesh,Dictionary<string,object> program){
   if(RlDigest(project)!=digest)throw new Exception("工程版本已变化");
   var g=(Dictionary<string,object>)frame["geometry"];
   var c=(Dictionary<string,object>)frame["config"];
@@ -27,7 +27,7 @@ public partial class Tool {
   string dest=RlSceneFile,temp=dest+"."+Guid.NewGuid().ToString("N");
   Directory.CreateDirectory(Path.GetDirectoryName(dest));
   try{
-   File.WriteAllText(temp,Json.Write(new{project,digest,mesh,frame=minimal}));
+   File.WriteAllText(temp,Json.Write(new{project,digest,mesh,frame=minimal,program}));
    if(File.Exists(dest))File.Replace(temp,dest,null);else File.Move(temp,dest);
   }finally{if(File.Exists(temp))File.Delete(temp);}
  }
@@ -36,7 +36,12 @@ public partial class Tool {
   if(!File.Exists(path))throw new Exception("还没有本机场景，请先打开 Viz 读取一次。");
   if(new FileInfo(path).Length>48000000)throw new Exception("场景缓存过大。");
   var data=Json.Read(File.ReadAllText(path));
-  if(RlDigest(Json.Str(data,"project"))!=Json.Str(data,"digest"))throw new Exception("工程已变更，请打开 Viz 重新读取。");
+  var program=Json.Value(data,"program") as Dictionary<string,object>;
+  if(program!=null){
+   var graph=Json.Value(program,"graph") as Dictionary<string,object>;
+   if(graph==null||Json.Str(graph,"digest")!=Json.Str(data,"digest")||Json.Str(program,"digest")!=Json.Str(data,"digest"))
+    throw new Exception("场景和程序版本不一致，请重新读取。");
+  }else if(RlDigest(Json.Str(data,"project"))!=Json.Str(data,"digest"))throw new Exception("工程已变更，请打开 Viz 重新读取。");
   return data;
  }
  static GzcVizLiveLayer RestoreRlMeshes(string mesh){

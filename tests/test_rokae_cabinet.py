@@ -2,7 +2,7 @@ import unittest
 import sys
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'程序'))
-from rokae_cabinet import compile_flow
+from rokae_cabinet import compile_flow, export
 
 
 def node(i,k,ports,**d):
@@ -16,6 +16,15 @@ class Cabinet(unittest.TestCase):
             node(1,'visual_look',[2]),node(2,'check_look',[3,5]),
             node(3,'visual_move',[4,5]),node(4,'counter',[3,5],count=2),
             node(5,'stop_execution',[])])
+    def test_cached_program_without_project_directory(self):
+        self.graph['digest']='test'
+        for n in self.graph['points']:
+            n['name']=str(n['step'])
+        result=export(dict(graph=self.graph,jobs=[dict(name='A',job=7)],digest='test'))
+        self.assertIn('MM_Start_Vis(7,0,3,axes)',result['source'])
+        with self.assertRaisesRegex(ValueError,'变化'):
+            export(dict(graph=self.graph,jobs=[],digest='changed'))
+
     def test_runtime(self):
         text,refs=compile_flow(self.graph,{'A':3})
         for value in ('MM_Start_Vis(3,0,3,axes)','MM_Get_VisData(3)','MM_CMD!=102',

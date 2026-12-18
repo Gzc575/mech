@@ -216,16 +216,21 @@ def vendor_222(suite):
 
 
 def export(q):
-    root=Path(q['project']).resolve(strict=True)
-    if root.is_file():root=root.parent
-    solution=json.loads((root.parent/'.msoln').read_text('utf-8-sig'))
-    if solution['viz_project']!=root.name:raise ValueError('当前方案与 Viz 不匹配')
-    graph=load_graph(root)
+    graph=q.get('graph')
+    if graph is not None:
+        registrations={j['name']:j['job'] for j in q['jobs']}
+    else:
+        root=Path(q['project']).resolve(strict=True)
+        if root.is_file():root=root.parent
+        solution=json.loads((root.parent/'.msoln').read_text('utf-8-sig'))
+        if solution['viz_project']!=root.name:raise ValueError('当前方案与 Viz 不匹配')
+        graph=load_graph(root)
+        registrations=solution['vis_projects']
     if q.get('digest') and q['digest']!=graph['digest']:raise ValueError('工程已变化，请重新读取场景')
     if 'locks' in q:
         if len(q['locks'])!=3:raise ValueError('关节约束数量无效')
         graph['constraints']=q['locks']
-    text,bindings=compile_flow(graph,solution['vis_projects'],q.get('down',True))
+    text,bindings=compile_flow(graph,registrations,q.get('down',True))
     import ipaddress
     host,port,timeout=q.get('endpoint','- 50000 10').split()
     if host!='-':
