@@ -85,7 +85,10 @@ public partial class Tool {
   bool continuous=false,dirty=false,loading=false;
   double duration=1;
   List<SimMove> plan=null;
-  Func<bool> same=()=>robot!=null&&epoch==liveEpoch&&liveConnected&&!livePointsOnly&&!liveLoading&&liveProject==project&&source==liveRobot;
+  Dictionary<string,object> capturedFrame=null;
+  string capturedDigest=null;
+  Func<bool> same=()=>robot!=null&&layer!=null&&capturedFrame!=null;
+  Func<bool> linked=()=>same()&&source!=null&&epoch==liveEpoch&&liveConnected&&!livePointsOnly&&!liveLoading&&liveProject==project&&source==liveRobot;
   Action<int> display=i=>inspector.Display(i<0||plan==null?new SimState():SimState.At(plan,i+1));
   bool importing=false;
   int[] importedRules=null;
@@ -276,6 +279,7 @@ public partial class Tool {
     var result=await SceneProcess(ExportPython(),"-I -B -X utf8 "+Quote(Path.Combine(home,"程序","vision_sim_points.py"))+" "+Quote(project)+" "+Quote(log));
     if(revision!=version||!same())return;
     foreach(var job in Json.Rows(result["jobs"]))jobs.Items.Add(new ComboBoxItem{Content=Json.Num(job,"job")+" · "+Json.Str(job,"name"),Tag=job});
+    if(capturedDigest!=null&&capturedDigest!=Json.Str(result,"digest"))throw new Exception("Viz 工程已变更，请重新读取场景。");
     batch=result;
     var rules=Numbers(result["constraints"]);
     if(rules.Length!=3||rules.Any(x=>x<0||x>2||x!=(int)x))throw new Exception("Viz 关节约束值无效。");
@@ -285,7 +289,26 @@ public partial class Tool {
     else info.Text+=" · 已保留当前程序，点生成全流程可替换";
    }catch(Exception ex){if(version==revision){info.Text=ex.GetBaseException().Message;status.Text="未生成新流程 · 请核对已保存的 Viz 工程和 Vision 结果";}}
   };
+  Func<Task> restore=async ()=>{
+   if(loading)return;
+   loading=true;
+   try{
+    var cached=ReadRlScene();
+    var frame=(Dictionary<string,object>)cached["frame"];
+    var nb=new NbArm(frame);
+    var snapshot=RestoreRlMeshes(Json.Str(cached,"mesh"));
+    detach();stop();revision++;ready=false;batch=null;jobs.Items.Clear();trail.Clear();
+    project=Json.Str(cached,"project");source=null;epoch=-1;
+    capturedFrame=frame;capturedDigest=Json.Str(cached,"digest");
+    robot=nb;layer=snapshot;view.Content=layer.Root;homePose=nb.q;cursor=-1;plan=null;
+    draw(homePose);fit();
+    status.Text="本机场景 · "+Path.GetFileName(project);
+    await readVision(null);
+   }catch(Exception ex){status.Text=ex.GetBaseException().Message;}
+   finally{loading=false;}
+  };
   Func<Task> connect=async ()=>{
+   if(Process.GetProcessesByName("mmind_viz").Length==0){await restore();return;}
    if(loading)return;loading=true;ready=false;
    try{
     detach();stop();revision++;batch=null;jobs.Items.Clear();info.Text="";activeLine=-1;trail.Clear();robot=null;view.Content=null;label.Text="";
@@ -310,6 +333,7 @@ public partial class Tool {
     snapshot.Apply(liveFrame);
     foreach(var pair in snapshot.Models)if(pair.Key.StartsWith("scene:"))
      pair.Value.Transform=new MatrixTransform3D(pair.Value.Transform.Value*nb.baseInverse);
+    capturedFrame=liveFrame;capturedDigest=null;
     robot=nb;if(importedRules!=null)applyRules(importedRules);layer=snapshot;epoch=id;source=liveRobot;project=liveProject;
     view.Content=snapshot.Root;homePose=nb.q;cursor=-1;plan=null;draw(homePose);fit();
     status.Text="NB80-50/2.6 · "+Path.GetFileName(project)+" · 选择 Vision 结果生成预览，或打开已有 RL。";
@@ -613,20 +637,30 @@ public partial class Tool {
     var result=await SceneToolProcess("rokae_cabinet.py",new{project=project,suite=Suite,locks=new[]{2,2,2},down=down.IsChecked==true,
      digest=Json.Str(snapshot,"digest")},false,ExportPython());
     if(request!=requestId||batch!=snapshot||robot!=arm||!same()||!sim.IsVisible)return;
-    var payload=BoardData(project,layer,arm,snapshot,moves,result,down.IsChecked==true);
+    string mesh;
+    var payload=BoardData(project,layer,arm,snapshot,moves,result,down.IsChecked==true,out mesh);
+    string digest=Json.Str(snapshot,"digest");
+    if(capturedDigest!=null&&capturedDigest!=digest)throw new Exception("Viz 工程已变更，请重新读取场景。");
+    if(capturedDigest==null){
+     capturedDigest=digest;
+     try{SaveRlScene(project,digest,capturedFrame,mesh);}
+     catch(Exception ex){status.Text="场景缓存未保存 · "+ex.Message;}
+    }
     vizBaseline=(double[])arm.q.Clone();
     BoardPost(new{kind="rl-batch",payload=payload});
    }catch(Exception error){if(request==requestId)status.Text="柜内程序页未加载 · "+error.GetBaseException().Message;}
   };
+  bool? lastLinked=null;
   boardEvent=async msg=>{
    string op=Json.Str(msg,"op");
    if(op=="stop-live"){session.Stop();return;}
    if(op=="reload"||op=="pose"||op=="next"){
     if(!boardActive)return;
     double token=Json.Num(msg,"token");
-    Action<string> fail=reason=>BoardPost(new{kind="rl-reply",token=token,error=reason});
+    Action<string> fail=reason=>BoardPost(new{kind="rl-reply",token=token,op=op,error=reason});
     try{
      if(op=="reload"){
+      if(Process.GetProcessesByName("mmind_viz").Length==0)throw new Exception("Viz 未打开，保留本机场景。");
       if(applying||loading)throw new Exception("请等待上次操作完成。");
       session.Stop();preferBoard=true;SetBoard(false);
       LiveStop();await connect();return;
@@ -636,6 +670,7 @@ public partial class Tool {
      var axes=Numbers(Json.Value(msg,"axes"));
      if(!robot.Valid(axes))throw new Exception("显示关节超限。");
      if(op=="pose"){
+      if(!linked())throw new Exception("请先打开 Viz 并重新读取，才能同步显示姿态。");
       if(applying)throw new Exception("正在同步显示。");
       applying=true;
       try{
@@ -663,7 +698,7 @@ public partial class Tool {
       try{
        if(Json.Str(row,"type")!="result"){
         session.Stop();
-        BoardPost(new{kind="rl-reply",token=token,error=Json.Str(row,"message"),step=Json.Num(row,"step"),motion=Json.Str(row,"motion")});
+        BoardPost(new{kind="rl-reply",token=token,op=op,error=Json.Str(row,"message"),step=Json.Num(row,"step"),motion=Json.Str(row,"motion")});
         return;
        }
        if(!same()||!boardActive)throw new Exception("场景已变化。");
@@ -686,7 +721,7 @@ public partial class Tool {
     return;
    }
    if(op=="ready"&&same()&&batch!=null){
-    ready=true;back.Visibility=Visibility.Visible;
+    lastLinked=null;ready=true;back.Visibility=Visibility.Visible;
     if(preferBoard&&!real.IsExpanded&&index<0&&!following&&sim.IsVisible)SetBoard(true);
    }else if(op=="failed"){
     ready=false;SetBoard(false);status.Text="三维调试页加载失败，保留本地示教。";
@@ -701,6 +736,9 @@ public partial class Tool {
   string previousSession=null;
   bool receiving=false;
   samples.Tick+=(a,b)=>{
+   if(boardActive&&lastLinked!=linked()){
+    lastLinked=linked();BoardPost(new{kind="rl-link",connected=lastLinked});
+   }
    if(!boardActive||!body.IsVisible||!same()||StandardTargetAdapter()!="rokae_xcore"){
     if(receiving&&boardActive)BoardPost(new{kind="rl-axes",axes=(double[])null});
     receiving=false;return;

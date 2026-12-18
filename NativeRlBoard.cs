@@ -55,7 +55,7 @@ public partial class Tool {
  }
 
  static object BoardData(string project,GzcVizLiveLayer layer,NbArm arm,Dictionary<string,object> batch,
-  List<SimMove> moves,Dictionary<string,object> result,bool down){
+  List<SimMove> moves,Dictionary<string,object> result,bool down,out string mesh){
   if(Json.Str(result,"digest")!=Json.Str(batch,"digest"))throw new Exception("Viz 版本不一致。");
   int repeat;
   var seq=BoardSequence(batch,moves,out repeat);
@@ -69,7 +69,6 @@ public partial class Tool {
     traversal=BoardSequence(data,all,out ignored);
    }catch(Exception e){traversalError=e.GetBaseException().Message;}
   }
-  string mesh;
   using(var buffer=new MemoryStream())
   using(var writer=new BinaryWriter(buffer)){
    foreach(var item in layer.Models){

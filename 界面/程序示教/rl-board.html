@@ -400,6 +400,11 @@ $('desktop-read').onclick=()=>tell('native');
 let loaded=false;
 window.addEventListener('message',e=>{
  if(embedded||e.source!==parent||e.origin!==location.origin)return;
+ if(e.data.kind==='rl-link'){
+  $('applyViz').disabled=!e.data.connected;
+  $('robot-link-state').textContent=e.data.connected?'本地仿真':'本机场景 · Viz 未连接';
+  return
+ }
  if(e.data.kind==='rl-reply'){window.boardReply?.(e.data);return}
  if(e.data.kind==='pause'){window.pauseBoard?.();window.boardAxes?.(null);return}
  if(e.data.kind==='rl-axes'){window.boardAxes?.(e.data.axes,e.data.newSession);return}

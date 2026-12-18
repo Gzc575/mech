@@ -300,7 +300,7 @@ window.boardReply=m=>{
  if(m.token!==token)return;
  pending=false;
  if(m.error){
-  stop();failed=mode==='live';
+  stop();failed=failed||mode==='live'&&m.op==='next';
   const key=fold?'call':m.motion==='visual_look'?'look':m.motion==='check_look'?'read':'move';
   if(m.step){
    fresh={};
@@ -340,7 +340,8 @@ $('applyViz').onclick=()=>{
 };
 $('reloadViz').onclick=()=>{
  if((modified!==null||edits.length||vars)&&!confirm('重新读取会替换本页的编辑和仿真进度，继续？'))return;
- stop();tell('stop-live');tell('reload')
+ if(pending)return say('请等待当前请求结束或复位');
+ stop();tell('reload',{token:++token})
 };
 function advance(){
  if(pos+1>=steps.length){
