@@ -4,7 +4,7 @@ import math
 from pathlib import Path
 import sys
 sys.path.insert(0,str(Path(__file__).resolve().parent))
-from vision_sim_points import load_graph, capture_mode
+from vision_sim_points import load_graph, capture_mode, branch_port, viz_layout
 
 
 def num(v):
@@ -13,7 +13,7 @@ def num(v):
     return format(v,'.10f').rstrip('0').rstrip('.') or '0'
 
 
-def compile_flow(graph,jobs,down=True):
+def compile_flow(graph,jobs,down=True,layout=None):
     nodes={x['step']:x for x in graph['points']}
     services={x['service'] for x in nodes.values() if x['motion']=='visual_look'}
     if not services or not services.issubset(jobs) or len(set(jobs.values()))!=len(jobs):
@@ -59,21 +59,62 @@ def compile_flow(graph,jobs,down=True):
         decl+=['VAR int cnt%d;'%c]
         init+=['cnt%d=0;'%c]
     warnings=[]
+    branches=[n for n in nodes.values() if n['motion']=='branch_by_msg' and not n['skipped']]
+    if branches:
+        decl+=['VAR int gzcBranch;']
+        init+=['gzcBranch=-1;']
+    if layout:
+        decl+=['VAR robtarget vizBuf[128];','VAR int vizExpected;','VAR int vizPick;',
+               'VAR int vizCount;','VAR int vizOffset;','VAR bool vizFirst;','VAR bool vizReady;']
+        init+=['vizFirst=true;','vizReady=false;']
     for n in nodes.values():
+        if n['motion']=='vision_result_used_up':
+            ref=nodes.get(n.get('selected'))
+            if not ref or ref['motion']!='visual_move' or ref['service']!=n['service']:
+                raise ValueError('用尽判断缺少关联视觉移动')
+            if not any(ref['parameters'].get(k) for k in ('reuseVisionResult','shareVisionResult')):
+                warnings.append(str(n['step'])+' 关联移动未开启复用或共享')
         if n.get('outer_reset'):
             warnings.append(str(n['step'])+' 重置外层 '+','.join(map(str,n['outer_reset'])))
         if n['motion']=='check_look' and '3' in n['ports']:
             warnings.append(str(n['step'])+' 出口 3 待核对')
     if warnings:
         init[2:2]=['// GZC_OFFLINE_ONLY '+' / '.join(warnings),'RETURN;']
+    if layout:
+        init+=['axes=CJointT();','MM_Start_Viz(2,axes);',*fail('MM_CMD!=201 || MM_Status!=2103')]
     code=init+[goto(graph['entry'])]
     bindings={'GzcTool','GzcBase','GzcCellReady','GzcTimeout','MM_Socket'}
+    if branches:bindings.update(['GzcRouteA','GzcRouteB'])
+    def fetch_viz():
+        plans=layout['plans']
+        steps=[]
+        if layout['branch']:
+            steps+=['GzcSelectBranch();']+fail('gzcBranch!=0 && gzcBranch!=1')
+        steps+=['vizOffset=0;','IF (vizFirst==false)',f"vizOffset={layout['prefix']};",'ENDIF']
+        if layout['branch']:
+            steps+=[f"MM_Set_Branch({layout['branch']},gzcBranch+1);",*fail('MM_CMD!=203 || MM_Status!=2105')]
+        for port,plan in enumerate(plans):
+            assignments=[f"vizExpected={plan['count']}-vizOffset;",f"vizPick={plan['pick']}-vizOffset;"]
+            steps+=test(f'gzcBranch=={port}',*assignments) if layout['branch'] else assignments
+        steps+=['vizCount=0;','MM_Last_Data=0;','WHILE (MM_Last_Data==0)',
+                'MM_Get_ViZData(2);',*fail('MM_CMD!=205 || MM_Status!=2100'),
+                *fail('MM_Last_Data!=0 && MM_Last_Data!=1'),
+                *fail('MM_Pos_Num<1 || MM_Pos_Num>50 || vizCount+MM_Pos_Num>vizExpected'),
+                *fail('vizPick>vizCount && MM_VisPosNum!=vizPick-vizCount'),
+                'serial=1;','WHILE (serial<=MM_Pos_Num)','MM_Get_Pose(serial);',
+                'vizCount=vizCount+1;','vizBuf[vizCount+vizOffset]=MM_Pick_Pos[serial];',
+                'serial=serial+1;','ENDWHILE','ENDWHILE',*fail('vizCount!=vizExpected'),
+                'vizFirst=false;','vizReady=true;']
+        return steps
+
     for i,n in nodes.items():
         d=n['parameters']
         kind=n['motion']
         allowed={'0','1'}
         if kind=='check_look' and '3' in n['ports'] and n['ports']['3']==n['ports'].get('1'):
             allowed.add('3')
+        if kind=='visual_move' and '2' in n['ports'] and n['ports']['2']==n['ports'].get('1'):
+            allowed.add('2')
         if any(k not in allowed for k in n['ports']):
             raise ValueError(f'步骤 {i} 含未支持的出口')
         code+=[f'S{i}:;',f'stepId={i};',*fail('GzcCellReady!=true')]
@@ -83,9 +124,21 @@ def compile_flow(graph,jobs,down=True):
         j=jobs.get(n['service'])
         if kind in ('visual_look','check_look','visual_move') and n['service'] not in services:
             raise ValueError(f'步骤 {i} 未找到拍照任务')
-        if kind=='visual_look':
+        if layout and i==graph['entry'] and (layout['prefix'] or not layout['branch']):
+            code+=fetch_viz()
+        if kind=='visual_look' and layout:
+            code+=['// Capture handled by Mech-Viz']
+        elif kind=='visual_look':
             code+=['axes=CJointT();','MM_Status=0;',f'MM_Start_Vis({j},0,3,axes);',
                    *fail('MM_Status!=1102'),f'idx{j}=1;',f'total{j}=0;']
+        elif kind=='branch_by_msg':
+            if layout:
+                code+=['IF (vizReady==false)',*fetch_viz(),'ENDIF','vizReady=false;']
+            else:
+                code+=['GzcSelectBranch();']
+            code+=fail('gzcBranch!=0 && gzcBranch!=1')+test('gzcBranch==1',goto(edge(n,1)))
+        elif kind=='vision_result_used_up':
+            code+=fail(f'pending{j}==true')+test(f'total{j}<idx{j}',goto(edge(n,1)))
         elif kind=='check_look':
             if d.get('checkCustomKey') or d.get('labels'):
                 raise ValueError('不支持自定义结果条件')
@@ -131,7 +184,11 @@ def compile_flow(graph,jobs,down=True):
             if d.get('useGlobalVariable') or d.get('approachEnabled') or d.get('departureEnabled') or any(d.get(k) for k in ('xOffset','yOffset','zOffset')):
                 raise ValueError(f'步骤 {i} 含未支持的附加变换')
             code+=['tgt=CRobT(GzcTool,GzcBase);']
-            if kind=='move':
+            if layout and i in layout['slots']:
+                if kind=='visual_move':
+                    code+=fail('holding==true')+write('grip',[0,0,0,0,1,0,0] if down else [0,0,0,1,0,0,0])
+                code+=transfer(f"vizBuf[{layout['slots'][i]}]",'tcp',True)
+            elif kind=='move':
                 if n['kind'] not in (1,2):raise ValueError('仅支持 TCP 和工件目标')
                 code+=write('raw',n['target'])
                 if n['kind']==2:
@@ -149,8 +206,12 @@ def compile_flow(graph,jobs,down=True):
                     if not ref or ref['motion']!='visual_move' or d['relative_to']!=3 or d['relativeMoveTFType']!=1 or d['pose'][:2]!=[0,0] or d.get('isEnableRotation'):
                         raise ValueError('前置移动参考无效')
                     j=jobs[ref['service']]
-                code+=fail('holding==true')+test(f'idx{j}>total{j}',goto(edge(ref,1)))
-                code+=transfer(f'buf{j}[idx{j}]','raw',True)
+                code+=fail('holding==true')
+                if layout:
+                    code+=transfer(f"vizBuf[{layout['slots'][ref['step']]}]",'raw',True)
+                else:
+                    code+=test(f'idx{j}>total{j}',goto(edge(ref,1)))
+                    code+=transfer(f'buf{j}[idx{j}]','raw',True)
                 code+=write('grip',[0,0,0,0,1,0,0] if down else [0,0,0,1,0,0,0])
                 code+=['tcp=raw;']  # 102 already returns the tool target. Keep grip for object-relative placement.
                 if kind=='relative_move':code+=['tcp.z=tcp.z+'+num(d['pose'][2]*1000)+';']
@@ -174,7 +235,7 @@ def compile_flow(graph,jobs,down=True):
                 code+=['SetDO(GzcGrip,'+('true' if grab else 'false')+');',
                        'WaitUntil('+('GzcGripped==true && GzcReleased==false' if grab else 'GzcReleased==true && GzcGripped==false')+',GzcTimeout,expired);',
                        *fail('expired==true'),'holding='+('true' if grab else 'false')+';']
-                if grab:code+=[f'idx{j}=idx{j}+1;']
+                if grab and not layout:code+=[f'idx{j}=idx{j}+1;']
         else:
             raise ValueError('不支持的指令 '+kind)
         code+=[goto(edge(n))]
@@ -248,9 +309,17 @@ def export(q):
         '// Base must coincide with robot base. Tool, pose convention, grip polarity and handshake require validation.',
         '// Verify entry conditions, empty tool, recovery, limits, interlocks and all trajectories before commissioning.',
         '// Viz SHA256 '+graph['digest']])+'\n'+text)
-    return dict(type='result',source=text,bindings=bindings,digest=graph['digest'],
+    variants={}
+    for mode in ('partial','full'):
+        try:
+            layout=viz_layout(graph,mode)
+            source,refs=compile_flow(graph,registrations,q.get('down',True),layout)
+            variants[mode]=dict(source=source,plans=layout['plans'],branch=layout['branch'])
+        except ValueError as exc:
+            variants[mode]=dict(error=str(exc))
+    return dict(type='result',source=text,variants=variants,bindings=bindings,digest=graph['digest'],
                 vendor=vendor_222(q.get('suite')),
-                steps=[dict(id=n['step'],name=n['name'],ports=n['ports'],kind=n['motion'],targetType=n.get('kind'),
+                steps=[dict(id=n['step'],name=n['name'],ports=n['ports'],kind=n['motion'],send=n.get('send'),selected=n.get('selected'),targetType=n.get('kind'),
                             waitMode=capture_mode(n['parameters']),eyeInHand=bool(n['parameters'].get('is_eye_in_hand'))) for n in graph['points']])
 
 

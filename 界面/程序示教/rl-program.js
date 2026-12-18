@@ -3,6 +3,8 @@ const {draw,rad}=scene;
 let device=null,readingVars=false;
 const names=Object.fromEntries(DATA.nodes.map(x=>[x.id,x.name])),rates={5:1,10:3,25:5,30:5,40:5,50:8,60:8,80:8,100:10};
 const defs={GzcGrip:'夹具 DO',GzcGripped:'抓取到位 DI',GzcReleased:'释放到位 DI',GzcTool:'工具坐标系',GzcBase:'工件坐标系 · 基座',GzcCellReady:'运行许可 DI'};
+const branchNode=DATA.nodes.find(n=>n.kind==='branch_by_msg');
+if(branchNode)Object.assign(defs,{GzcRouteA:'PLC · DI A',GzcRouteB:'PLC · DI B'});
 for(const ref of DATA.bindings){
  const m=ref.match(/^Gzc(Notify|Ack|DO|DI)(\d+)$/);
  if(m)defs[ref]=({Notify:'通知 DO',Ack:'应答 DI',DO:'输出 DO',DI:'输入 DI'})[m[1]]+' · '+m[2];
@@ -17,6 +19,26 @@ if(state){
  cfg=state.cfg;cfg.captures??={};vars=state.vars;fold=state.fold;
  $('rate').value=state.rate;
  for(const id of state.hidden)$(id).click();
+}
+cfg.source??='vision';cfg.scheme??='pair';cfg.signal??='manual';
+const sourceKey=()=>cfg.source==='vision'?DATA:DATA.variants?.[cfg.source];
+function syncSources(){
+ $('pickSource').value=cfg.source;
+ $('signal').value=cfg.signal;
+ $('scheme').value=cfg.scheme;
+ $('portA').value=cfg.portA??'';$('portB').value=cfg.portB??'';
+ $('labelA').textContent=cfg.scheme==='pair'?'A · 出口 0':'A · 触发';
+ $('labelB').textContent=cfg.scheme==='pair'?'B · 出口 1':'B · 选择';
+ $('route').hidden=!branchNode||cfg.signal!=='manual'||embedded||mode!=='live';
+ $('routeSettings').hidden=$('plc-config').hidden=!branchNode;
+ $('pickSource').hidden=embedded||mode!=='live';
+ if(branchNode){
+  $('plc-title').textContent=branchNode.name+' · '+branchNode.id;
+  for(let i=0;i<2;i++){
+   const dest=branchNode.ports[i]?.[0];
+   $('route').options[i+1].textContent='模拟 '+i+' → '+(names[dest]||dest);
+  }
+ }
 }
 const captureKey='gzc.rl.capture.'+DATA.project+'.'+DATA.digest;
 if(!embedded){
@@ -68,7 +90,7 @@ function build(){
   });
   put('    sampleIndex=sampleIndex+1;','ENDWHILE');
  }
- for(let line of DATA.source.split('\n')){
+ for(let line of sourceKey().source.split('\n')){
   let tag=line.match(/^\s*S(\d+):/);
   if(tag)id=+tag[1];
   if(/Failed:|Done:/.test(line))id=0;
@@ -173,9 +195,17 @@ function select(i){
  highlight();$('motion-line').textContent=fmt(i);$('instruction-meaning').hidden=false;
  const out=$('fields');out.innerHTML='';
  let title=names[id]||'程序设置',help='根据已保存的 Viz 工程连线执行。';
- if(l.key==='ip'||l.t.includes('MM_Socket')){
-  title='Vision 通信设置';help='仿真留空使用本机 Vision，填写 IP 后使用标准接口。柜内需配置通信地址。另存变量文件后，IP 和端口写入 MM_Socket。';
-  out.innerHTML=label('Vision 工控机地址',input('ip',cfg.ip,'留空使用本机 Vision'))+'<div class="fields"><div>'+label('端口',input('port',cfg.port))+'</div><div>'+label('MTime',input('timeout',cfg.timeout))+'</div></div><button id="apply">更新指令</button>';
+ const nodeInfo=DATA.nodes.find(x=>x.id===id);
+ if(nodeInfo?.kind==='branch_by_msg'){
+  title=nodeInfo.name;help='等待 PLC 选择。没有信号时不会默认走出口 0。';
+  out.innerHTML='<button id="openPLC">配置分支</button>';
+  $('openPLC').onclick=()=>$('routeSettings').click();
+ }else if(nodeInfo?.kind==='vision_result_used_up'){
+  title=nodeInfo.name;help='检查 '+names[nodeInfo.selected]+' 的本批可用点。未用尽 → '+(names[nodeInfo.ports[0]?.[0]]||'结束')+'，用尽 → '+(names[nodeInfo.ports[1]?.[0]]||'结束');
+ }else if(l.key==='ip'||l.t.includes('MM_Socket')){
+  title=cfg.source==='vision'?'Vision 通信设置':'Viz 标准接口';help='仿真留空使用本机 Vision，填写 IP 后使用标准接口。柜内需配置通信地址。另存变量文件后，IP 和端口写入 MM_Socket。';
+  if(cfg.source!=='vision')help='201 启动 Viz，按消息分支发送 203，205 获取工具位姿。'+sourceKey().plans.map((p,i)=>'出口 '+i+' · 步骤 '+p.sent.join('、')).join(' / ');
+  out.innerHTML=label('标准接口地址',input('ip',cfg.ip,cfg.source==='vision'?'留空使用本机 Vision':'填写 Viz 接口 IP'))+'<div class="fields"><div>'+label('端口',input('port',cfg.port))+'</div><div>'+label('MTime',input('timeout',cfg.timeout))+'</div></div><button id="apply">更新指令</button>';
   $('apply').onclick=()=>{let ip=$('ip').value.trim(),port=+$('port').value,timeout=+$('timeout').value;if(![port,timeout].every(x=>Number.isInteger(x)&&x>0&&x<=65535))return say('端口与超时应为有效正整数');if(change(()=>Object.assign(cfg,{ip,port,timeout})))log('已更新通信配置')};
  }else if(!l.ex&&lines.some(x=>x.id===id&&['look','read'].includes(x.key))){
 
@@ -213,13 +243,14 @@ function select(i){
   if(l.ex){out.innerHTML='<button id="remove">删除此 DO</button>';$('remove').onclick=()=>{if(change(()=>cfg.extra=cfg.extra.filter(x=>x!==l.ex)))select(selected)}}
   else $('io').open=true;
  }else if(lines.some(x=>x.id===id&&x.key==='move')){
-  help='Viz 步骤 '+id+' · 修改速度会作用于此节点的每次执行。构型由柜内示教参考点指定。';
+  help=(cfg.source==='vision'?'':nodeInfo.send?'Viz 返回 · ':'RL 生成 · ')+'Viz 步骤 '+id+' · 修改速度会作用于此节点的每次执行。构型由柜内示教参考点指定。';
   out.innerHTML=label('运动速度',choice('speed',Object.fromEntries(Object.keys(rates).map(x=>[x,'v'+x+' · 关节 '+rates[x]+'%'])),cfg.speed[id]||50))+label('参考点 robtarget',input('ref',cfg.map['GzcRef'+id]||'','GzcRef'+id))+'<button id="apply">更新指令</button>';
   $('apply').onclick=()=>{const sp=+$('speed').value,r=$('ref').value.trim();if(r&&!ident(r))return say('参考点名称无效');if(change(()=>{cfg.speed[id]=sp;cfg.map['GzcRef'+id]=r})){settings();log('步骤 '+id+' 已更新')}};
  }
  $('inspect-title').textContent=title;$('meaning-text').textContent=help;
 }
 function settings(){
+ syncSources();
  $('rules').innerHTML=['不翻肩','不翻肘','不翻腕'].map((t,i)=>label(t,choice('lock'+i,['不限制','持有工件时','整个执行过程'],cfg.locks[i]))).join('')+'<p>运动前分 32 段检查关节插值构型。直线中间路径和碰撞仍需控制柜验证。</p>';
  for(let i=0;i<3;i++)$('lock'+i).onchange=e=>{let v=+e.target.value;if(!change(()=>cfg.locks[i]=v))e.target.value=cfg.locks[i];else log('已更新关节约束')};
  $('gripper').innerHTML=label('抓取有效电平',choice('polarity',['低电平','高电平'],cfg.active))+label('反馈超时 · 秒',input('wait',cfg.wait))+'<p>单路保持型夹具 · 两路到位反馈高有效</p>';
@@ -233,6 +264,24 @@ function settings(){
  $('wait').onchange=e=>{let n=+e.target.value;if(!Number.isInteger(n)||n<1||n>600||!change(()=>cfg.wait=n))e.target.value=cfg.wait};
  $('polarity').onchange=e=>{let v=+e.target.value;if(!change(()=>cfg.active=v))e.target.value=cfg.active};
 }
+$('routeSettings').onclick=()=>{$('cab').open=true;$('plc-config').scrollIntoView({block:'nearest'})};
+for(const key of ['signal','scheme','portA','portB'])$(key).onchange=e=>{
+ const value=e.target.value.trim();
+ if(key.startsWith('port')&&value&&!/^\d{1,5}$/.test(value)){say('请填写 DI 点号');syncSources();return}
+ if(change(()=>cfg[key]=value)){$('route').value='0';select(selected)}
+ syncSources();
+};
+$('pickSource').onchange=e=>{
+ const source=e.target.value;
+ const variant=source==='vision'?DATA:DATA.variants?.[source];
+ if(!variant?.source){say(variant?.error||'请重新读取 Viz 工程');syncSources();return}
+ if(change(()=>cfg.source=source)){
+  log('取点来源 · '+$('pickSource').selectedOptions[0].textContent);
+  select(Math.max(0,lines.findIndex(l=>l.key==='ip')));
+  if(source!=='vision')$('inspector').scrollTop=0;
+ }
+ syncSources();
+};
 $('setup').onclick=()=>{$('cab').open=true;$('cab').scrollIntoView({block:'nearest'});$('inspector').scrollTop=$('cab').offsetTop-$('inspector').offsetTop};
 $('insert').onclick=()=>{
  if(running||pending||anim||modified!==null)return say('请复位后插入');
@@ -253,7 +302,7 @@ function reset(){
  if(mode==='live'){onlineRows=[];steps=[]}
  scene.setPlan(sequence());
  running=false;anim=null;continuous=false;pos=actual=-1;held=false;outputs={};scene.clear();$('tag').textContent='Viz · NB80-50/2.6';draw(DATA.start);$('state').textContent='就绪';$('run').textContent='运行仿真';$('stop').disabled=true;$('step').disabled=false;
- say(mode==='live'?(cfg.ip?'实时 Vision · 标准接口 '+cfg.ip:'实时 Vision · 运行本机工程，虚拟图像请在 Vision 中确认'):DATA.noSnapshot?'无匹配快照 · 请选择实时 Vision 或重新读取 Viz':mode==='traverse'?'遍历测试 · 逐点消耗快照':repeat>=0?'按 Viz 流程 · 重拍后从快照第 1 点开始，循环至暂停':'按 Viz 流程 · 离线快照');highlight()
+ say(mode==='live'?(cfg.source!=='vision'?'Viz 标准接口 · '+(cfg.ip||'请配置通信地址'):cfg.ip?'实时 Vision · 标准接口 '+cfg.ip:'实时 Vision · 运行本机工程，虚拟图像请在 Vision 中确认'):DATA.noSnapshot?'无匹配快照 · 请选择实时 Vision 或重新读取 Viz':mode==='traverse'?'遍历测试 · 逐点消耗快照':repeat>=0?'按 Viz 流程 · 重拍后从快照第 1 点开始，循环至暂停':'按 Viz 流程 · 离线快照');highlight()
 }
 function stop(){
  cancelAnimationFrame(frameId);
@@ -295,8 +344,8 @@ function requestNext(){
  pending=true;liveCount+=steps.length;
  onlineRows=[];steps=[];pos=-1;actual=-1;
  $('state').textContent='实时运行';
- if(!liveCount)say('正在连接 Vision，如有虚拟图像提示请在 Vision 中确认');
- tell('next',{token:++token,digest:DATA.digest,ip:cfg.ip,port:cfg.port,timeout:cfg.timeout,job:cfg.job,captures:cfg.captures,axes:scene.getJoints(),held,locks:cfg.locks});
+ if(!liveCount)say(cfg.source==='vision'?'正在连接 Vision':'等待 Viz 规划路径');
+ tell('next',{source:cfg.source,scheme:cfg.scheme,signal:branchNode?cfg.signal:'manual',route:+$('route').value,a:cfg.portA?+cfg.portA:-1,b:cfg.portB?+cfg.portB:-1,token:++token,digest:DATA.digest,ip:cfg.ip,port:cfg.port,timeout:cfg.timeout,job:cfg.job,captures:cfg.captures,axes:scene.getJoints(),held,locks:cfg.locks});
 }
 window.boardReply=m=>{
  if(m.token!==token)return;
@@ -321,6 +370,10 @@ window.boardReply=m=>{
  for(const [name,poses] of Object.entries(m.fresh||{}))fresh[name]={name,poses,time:new Date().toLocaleTimeString()};
  const resultTab=document.querySelectorAll('.program-tabs button')[1];
  if(resultTab.getAttribute('aria-pressed')==='true')resultTab.click();
+ if(m.seq[0][3]==='waiting'&&cfg.signal==='manual'){
+  stop();$('state').textContent='等待分支信号';say('请在顶部选择出口，再点单步或运行');return
+ }
+ if(m.seq[0][3]==='branch_by_msg')$('route').value='0';
  onlineRows=m.seq;
  try{mapSteps();scene.setPlan(onlineRows,scene.getJoints())}catch(e){stop();failed=true;say(e.message);tell('stop-live');return}
  if(running){advance();last=performance.now();if(running&&anim)frameId=requestAnimationFrame(tick)}
@@ -330,7 +383,8 @@ $('playMode').onchange=e=>{
  if(modified!==null||pending){e.target.value=mode;return say('请先结束编辑或复位')}
  if(DATA.noSnapshot&&next!=='live'){e.target.value=mode;return say('没有匹配的离线快照')}
  if(next==='traverse'&&!DATA.traversal?.length){e.target.value=mode;return say(DATA.traversalError||'无遍历快照')}
- mode=next;render(false);select(selected);
+ if(next!=='live'&&cfg.source!=='vision'){e.target.value=mode;return say('离线快照只用于 Vision 直取，请先切回 Vision')}
+ mode=next;syncSources();render(false);select(selected);
  document.querySelector('.program-tabs button').click();
 };
 $('restart').onclick=()=>{if(modified===null){reset();start(true)}};
@@ -385,6 +439,7 @@ function tick(now){
 function start(all){
  if(device)return;
  if(modified!==null)return say('请先结束正文编辑');
+ if(cfg.source!=='vision'&&!cfg.ip){$('endpoint').click();return say('请先设置 Viz 标准接口地址')}
  if(DATA.noSnapshot&&mode!=='live')return say('没有匹配的快照，请选择实时 Vision 或重新读取 Viz');
  if(running){stop();return}
  if(pending)return say('等待应答，或点击复位取消');

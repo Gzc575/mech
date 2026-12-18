@@ -731,13 +731,26 @@ public partial class Tool {
       return;
      }
      string host=Json.Str(msg,"ip");
+     string pathMode=Json.Str(msg,"source","vision");
+     if(pathMode!="vision"&&pathMode!="partial"&&pathMode!="full")throw new Exception("取点模式无效");
+     if(pathMode!="vision"&&host=="")throw new Exception("请设置 Viz 标准接口 IP 和端口");
+     object input=Json.Value(msg,"route");
+     if(Json.Str(msg,"signal")=="io"){
+      int a=diNumbering.Resolve((int)Json.Num(msg,"a",-1),diLength);
+      int b=diNumbering.Resolve((int)Json.Num(msg,"b",-1),diLength);
+      if(a<0||b<0||a==b)throw new Exception("请配置两个不同且有效的 IO 总表 DI 点号");
+      if(!connected||!ioHealthy||panelSnapshot==null||!SnapshotPortValid(panelSnapshot,false,a)||!SnapshotPortValid(panelSnapshot,false,b))
+       throw new Exception("IO 总表未连接或分支 DI 无有效回读，未选择出口");
+      input=(((lastDi>>a)&System.Numerics.BigInteger.One).IsZero?0:1)+(((lastDi>>b)&System.Numerics.BigInteger.One).IsZero?0:2);
+     }
      int port=(int)Json.Num(msg,"port");
      string warning=String.IsNullOrEmpty(host)?"将按登记号和工程名调用本机 Vision，可能触发相机。若使用虚拟图像，请在 Vision 中确认。仅仿真运动。":"将连接 "+host+" · "+port+" 的梅卡标准接口并触发真实拍照。请确认是专用 Vision 服务且允许拍照。仅仿真运动。";
+     if(pathMode!="vision")warning="将向 "+host+" · "+port+" 发送 Viz 标准接口规划请求，可能触发相机及工程内 IO。请确认是专用测试服务。";
      if(!session.Started&&MessageBox.Show(standardProgramWindow,warning,"实时 Vision",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)
       throw new Exception("未启动实时 Vision。");
      var options=Numbers(msg["locks"]);
      if(options.Length!=3||options.Any(x=>x<0||x>2||x!=(int)x))throw new Exception("关节约束参数无效。");
-     var req=new{graph=session.Started?null:batch["graph"],digest=batch["digest"],axes=axes,ip=host,port=port,captures=Json.Value(msg,"captures"),timeout=Json.Num(msg,"timeout"),job=msg["job"],
+     var req=new{source=pathMode,route=input,signal=Json.Str(msg,"signal"),scheme=Json.Str(msg,"scheme"),graph=session.Started?null:batch["graph"],digest=batch["digest"],axes=axes,ip=host,port=port,captures=Json.Value(msg,"captures"),timeout=Json.Num(msg,"timeout"),job=msg["job"],
       jobs=Json.Rows(batch["jobs"]).Select(j=>new{name=Json.Str(j,"name"),job=Json.Num(j,"job")}).ToArray()};
      session.Step(req,row=>{
       try{

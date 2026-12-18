@@ -238,7 +238,7 @@ body.teach-popup main{max-width:none;padding:12px}
 <main data-enter>
   <div class="mast">
     <div><h1>机器人程序</h1><p class="sub" id="controller">珞石 NB80-50/2.6 · xCore</p></div>
-    <div class="actions"><button id="full-sim">在仿真页打开</button><select id="playMode" aria-label="视觉取点模式" style="padding:7px 10px;border-radius:16px;width:auto"><option value="strict">离线快照 · 按 Viz 流程</option><option value="live">实时 Vision · 按 Viz 流程</option><option value="traverse">遍历测试</option></select><button id="step">单步仿真</button><button id="run" class="primary">运行仿真</button><button id="restart">重新运行</button><button id="stop" class="stop" disabled>停止</button></div>
+    <div class="actions"><button id="full-sim">在仿真页打开</button><select id="playMode" aria-label="视觉取点模式" style="padding:7px 10px;border-radius:16px;width:auto"><option value="strict">离线快照 · 按 Viz 流程</option><option value="live">实时 Vision · 按 Viz 流程</option><option value="traverse">遍历测试</option></select><select id="pickSource" aria-label="取点来源" style="width:auto;padding:7px 9px;border-radius:16px"><option value="vision">Vision 直取</option><option value="partial">Viz 勾选点 + RL</option><option value="full">Viz 完整路径</option></select><button id="routeSettings">PLC 分支</button><select id="route" aria-label="仿真分支信号" style="width:auto;padding:7px 9px;border-radius:16px"><option value="0">等待分支信号</option><option value="1">模拟出口 0</option><option value="2">模拟出口 1</option></select><button id="step">单步仿真</button><button id="run" class="primary">运行仿真</button><button id="restart">重新运行</button><button id="stop" class="stop" disabled>停止</button></div>
   </div>
   <div class="robot-tools">
     <span class="robot-link-state" id="robot-link-state" aria-live="polite">控制柜未连接</span>
@@ -287,7 +287,13 @@ body.teach-popup main{max-width:none;padding:12px}
         <div id="fields"></div>
 <details id="locks"><summary>全局关节约束</summary><div id="rules"></div></details>
 <details id="io"><summary>DO 与夹具控制</summary><div id="gripper"></div></details>
-<details id="cab"><summary>柜内独立运行配置</summary><p>目标为 xCore 4 和梅卡 2.2.2。请填写柜内已定义的信号及变量名，基坐标系须与 Viz 机器人基座一致。当前未核验控制柜。</p><div id="bind"></div>
+<details id="cab"><summary>柜内独立运行配置</summary><p>目标为 xCore 4 和梅卡 2.2.2。请填写柜内已定义的信号及变量名，基坐标系须与 Viz 机器人基座一致。当前未核验控制柜。</p><div id="plc-config" hidden>
+<h3 id="plc-title">PLC 分支</h3>
+<label>仿真输入<select id="signal"><option value="manual">手动给一次信号</option><option value="io">IO 总表 · 读取 DI</option></select></label>
+<label>信号定义<select id="scheme"><option value="pair">两路分别触发出口 0 / 1</option><option value="trigger">触发 + 选择（低 0，高 1）</option></select></label>
+<div class="fields"><div><label id="labelA" for="portA"></label><input id="portA" placeholder="总表 DI 点号"></div><div><label id="labelB" for="portB"></label><input id="portB" placeholder="总表 DI 点号"></div></div>
+<p>高电平有效。每轮触发后释放，保持高电平不会连走。实机使用下方柜内 DI 变量，手动信号只供仿真。</p>
+</div><div id="bind"></div>
 <label>可选 · 导入 2.2.2 var.json 的套接字选项<input type="file" id="varFile" accept=".json"></label><button id="saveVars">另存通信变量</button>
 <p id="report"></p></details>
 </section><section class="details"><h2>操作记录</h2><ul class="activity" id="log" aria-live="polite"></ul></section>

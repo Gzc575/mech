@@ -96,7 +96,7 @@ public partial class Tool {
   }
   var t=arm.tcp;
   return new{project=Path.GetFileName(project),seq=seq,noSnapshot=Json.Bool(batch,"noSnapshot"),repeat=repeat,traversal=traversal,traversalError=traversalError,start=arm.q,limits=new[]{arm.lo,arm.hi},max=arm.jointLimit,
-   vendor=Json.Value(result,"vendor"),digest=result["digest"],jobs=batch["jobs"],locks=arm.locks,source=result["source"],nodes=result["steps"],bindings=result["bindings"],
+   variants=Json.Value(result,"variants"),vendor=Json.Value(result,"vendor"),digest=result["digest"],jobs=batch["jobs"],locks=arm.locks,source=result["source"],nodes=result["steps"],bindings=result["bindings"],
    tcp=new[]{t.M11,t.M12,t.M13,0,t.M21,t.M22,t.M23,0,t.M31,t.M32,t.M33,0,t.OffsetX,t.OffsetY,t.OffsetZ,1},mesh=mesh};
  }
 }

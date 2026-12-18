@@ -9,7 +9,7 @@ import sys
 import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from vision_sim_points import flow_steps, load_graph
+from vision_sim_points import flow_steps, load_graph, viz_layout
 
 
 def tcp_pose(fields):
@@ -68,6 +68,42 @@ class Vision:
         if len(row)<2 or int(row[0])!=cmd:
             raise ValueError('Vision 应答指令不匹配')
         return row
+
+    def start_viz(self):
+        if len(self.axes)!=6 or not all(map(math.isfinite,self.axes)):
+            raise ValueError('缺少 Viz 规划起始六轴')
+        ack=self.exchange(201,2,*(format(math.degrees(q),'.3f') for q in self.axes))
+        if int(ack[1])!=2103:
+            raise ValueError('Viz 启动失败 '+ack[1])
+
+    def plan(self,layout,port,first):
+        plan=layout['plans'][port]
+        offset=0 if first else layout['prefix']
+        expected=plan['sent'][offset:]
+        if layout['branch'] is not None:
+            ack=self.exchange(203,layout['branch'],port+1)
+            if int(ack[1])!=2105:
+                raise ValueError('Viz 分支应答失败 '+ack[1])
+        poses=[]
+        for _ in range(128):
+            row=self.exchange(205,2)
+            if int(row[1])!=2100 or len(row)<5:
+                raise ValueError('Viz 取路径失败 '+row[1])
+            last,count,pick=map(int,row[2:5])
+            if (last not in (0,1) or not 1<=count<=50 or len(row)!=5+8*count
+                    or len(poses)+count>len(expected)):
+                raise ValueError('205 路径点数量或分包格式与发送配置不符')
+            remaining=plan['pick']-offset-len(poses)
+            if remaining>0 and pick!=remaining:
+                raise ValueError('205 视觉移动序号与工程不符')
+            for i in range(5,len(row),8):
+                poses.append(tcp_pose(row[i:i+6]))
+            if last:
+                if len(poses)!=len(expected):
+                    raise ValueError(f'205 路径不完整，期望 {len(expected)} 点，收到 {len(poses)} 点')
+                self.fresh={'Viz':poses}
+                return dict(zip(expected,poses))
+        raise ValueError('205 分包未结束')
 
     def trigger(self, service):
         q=self.axes
@@ -353,12 +389,19 @@ def serve():
             graph=q.get('graph') or load_graph(q['project'])
             if q['digest']!=graph['digest']:
                 raise ValueError('Viz 已改变，请重新读取')
+            source=q.get('source','vision')
+            if source!='vision' and not q['ip']:
+                raise ValueError('请先配置 Viz 标准接口 IP 和端口')
             session=Vision(q) if q['ip'] else LocalVision(q)
+            session.layout=None if source=='vision' else viz_layout(graph,source)
             session.options=q.get("captures") or {}
             flow=flow_steps(graph,[],'live',session)
         if 'workflow' in graph and hashlib.sha256(Path(graph['workflow']).read_bytes()).hexdigest()!=graph['digest']:
             raise ValueError('Viz 已改变，请重新读取')
         session.axes=q['axes']
+        session.signal=q.get('signal','manual')
+        session.scheme=q.get('scheme','pair')
+        session.route=q.get('route',0)
         try:
             if isinstance(session,LocalVision):
                 session.received=''

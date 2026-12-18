@@ -12,7 +12,7 @@ function rlModules(data,raw,missing,cfg){
  const fetchJobs=new Map();
  for(const r of raw){
   const job=r.t.match(/^\s*idx(\d+)=1;/);
-  if(job)fetchJobs.set(+job[1],cfg.job[job[1]]);
+  if(job&&(!cfg.source||cfg.source==="vision"))fetchJobs.set(+job[1],cfg.job[job[1]]);
  }
  const groups=new Map(data.nodes.map(n=>[n.id,[]]));
  let before=true;
@@ -39,7 +39,10 @@ function rlModules(data,raw,missing,cfg){
  for(const v of ['int cycleStep','bool pathOK','bool gripOK','bool socketReady'])emit(init,'GLOBAL VAR '+v+';');
  for(const j of fetchJobs.keys())emit(init,'GLOBAL VAR bool pending'+j+';');
  emit(init,'GLOBAL VAR bool readOK;');
+ const hasBranch=data.nodes.some(n=>n.kind==='branch_by_msg');
+ if(hasBranch)emit(init,'GLOBAL VAR bool routeLatched;');
  emit(init,'GLOBAL PROC GzcInit()');
+ if(hasBranch)line(init,'routeLatched=false;');
  for(const j of fetchJobs.keys())line(init,'pending'+j+'=false;');
  for(const t of ['socketReady=false;','cycleStep=0;','stepId=-1;'])line(init,t);
  let started=false;
@@ -172,6 +175,21 @@ function rlModules(data,raw,missing,cfg){
   emit(f,'GLOBAL PROC '+name+'()');line(f,'gripOK=false;');
   for(const t of block)line(f,t==='GOTO Failed;'?'RETURN;':t);
   line(f,'gripOK=true;');emit(f,'ENDPROC');
+ }
+ if(data.nodes.some(n=>n.kind==='branch_by_msg')){
+  const f='IO.mod',a=cfg.map.GzcRouteA||'GzcRouteA',b=cfg.map.GzcRouteB||'GzcRouteB';
+  const pair=cfg.scheme!=='trigger';
+  const ready=pair?a+'==true || '+b+'==true':a+'==true';
+  const released=pair?a+'==false && '+b+'==false':a+'==false';
+  emit(f,'GLOBAL PROC GzcSelectBranch()');
+  const commands=['gzcBranch=-1;','IF (routeLatched==true)','WaitUntil('+released+');','routeLatched=false;','ENDIF',
+    'WaitUntil('+ready+');'];
+  commands.push('IF ('+(cfg.map.GzcCellReady||'GzcCellReady')+'!=true)','RETURN;','ENDIF');
+  if(pair)commands.push('IF ('+a+'=='+b+')','RETURN;','ENDIF');
+  else commands.push('IF ('+a+'!=true)','RETURN;','ENDIF');
+  commands.push('IF ('+b+'==true)','gzcBranch=1;','ELSE','gzcBranch=0;','ENDIF','routeLatched=true;');
+  for(const t of commands)line(f,t);
+  emit(f,'ENDPROC');
  }
  const f='Error.mod';
  emit(f,'GLOBAL PROC GzcFinish()');
