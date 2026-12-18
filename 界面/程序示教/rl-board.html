@@ -244,7 +244,7 @@ body.teach-popup main{max-width:none;padding:12px}
     <span class="robot-link-state" id="robot-link-state" aria-live="polite">控制柜未连接</span>
     <div class="robot-modes" aria-label="运行模式"><button id="sim-mode" aria-pressed="true">仿真</button><button id="real-mode" aria-pressed="false">实机</button></div>
     <button id="reloadViz">重新读取 Viz</button><button id="applyViz" title="仅更新 Viz 显示姿态，不写工程文件">更新到 Viz</button><button id="desktop-read">示教工具</button><button id="desktop-draft" hidden>同步草稿</button><button id="robot-arm" hidden disabled>解锁执行</button><button id="robot-deploy" hidden disabled>上传并核验</button><button id="robot-stop" hidden disabled>停止实机程序</button><button id="robot-step" disabled hidden>实机单步</button><button id="robot-run" disabled hidden>运行机器人</button><span id="desktop-notice" class="robot-link-state" role="status"></span>
-  <button id="setup">柜内配置</button><button id="save-project" title="保存模型、程序、点位、通信配置与已导入的变量副本，供另一台电脑离线打开">保存工程</button><button id="export" title="生成包含任务、点位和变量的 2.2.2 工程 ZIP">导出 RL 工程</button><span id="missing"></span></div>
+  <button id="setup">柜内配置</button><button id="save-project" title="保存模型、程序、点位、通信配置与已导入的变量副本，供另一台电脑离线打开">保存工程</button><select id="cabRun" aria-label="柜内运行方式" title="写入导出程序，切换后需重新导入并核对" style="width:auto;padding:7px 9px;border-radius:16px"><option value="step">实机 · 流程单步</option><option value="cycle">实机 · 单循环</option><option value="flow">实机 · 连续运行</option></select><button id="export" title="生成包含任务、点位和变量的 2.2.2 工程 ZIP">导出 RL 工程</button><span id="missing"></span></div>
   <div class="app">
 
 

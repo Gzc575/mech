@@ -20,6 +20,16 @@ if(state){
  $('rate').value=state.rate;
  for(const id of state.hidden)$(id).click();
 }
+const runNames={step:'流程单步',cycle:'单循环',flow:'连续运行'};
+if(!Object.hasOwn(runNames,cfg.cabRun))cfg.cabRun='step';
+$('cabRun').onchange=e=>{
+ const v=e.target.value;
+ if(change(()=>cfg.cabRun=v)){
+  select(0);
+  say((v==='step'?'每个 Viz 步骤完成后暂停':v==='cycle'?'确认放料后暂停，再启动时继续原流程':'按工程分支持续执行')+' · 请重新导出并核对柜内程序');
+ }
+ $('cabRun').value=cfg.cabRun;
+};
 cfg.source??='vision';cfg.scheme??='pair';cfg.signal??='manual';
 const sourceKey=()=>cfg.source==='vision'?DATA:DATA.variants?.[cfg.source];
 function syncSources(){
@@ -70,6 +80,7 @@ function missing(){
  if(!DATA.vendor)m.push('厂家 2.2.2 接口');
  const used=Object.values(cfg.map).filter(Boolean).map(v=>v.toLowerCase());
  if(new Set(used).size!==used.length||cfg.extra.some(x=>used.includes(x.name.toLowerCase())))m.push('信号或参考点重名');
+ if(cfg.cabRun==='cycle'&&!DATA.nodes.some(n=>n.release))m.push('未识别到放料步骤，无法单循环');
  if(review)m.unshift(review);
  return m;
 }
@@ -153,6 +164,7 @@ function mapSteps(){
  }
 }
 function render(keep=true){
+ $('cabRun').value=cfg.cabRun;
  lines=build();
  if(!keep)onlineRows=[];
  mapSteps();
@@ -508,7 +520,7 @@ function projectFiles(){
    'Task_List/MM_Module.mod':vendorBytes(DATA,'Task_List/MM_Module.mod'),
    'Points_List/point.json':vendorBytes(DATA,'Points_List/point.json'),
    'Variables_List/var.json':JSON.stringify(v,null,2),
-   'GZC/review.txt':['ROKAE · Mech-Mind 2.2.2 · '+DATA.project,locked?'仅离线审核。main 入口 RETURN 已锁定。':'待柜内编译验证，未下发。',
+   'GZC/review.txt':['柜内运行方式 · '+runNames[cfg.cabRun],'ROKAE · Mech-Mind 2.2.2 · '+DATA.project,locked?'仅离线审核。main 入口 RETURN 已锁定。':'待柜内编译验证，未下发。',
     ...unresolved.map(t=>'待核对 · '+t),
     '柜内 101 等待 1102 应答。曝光后继续需在 Vision 标准接口开启拍照完成再返回 1102。该选项全局生效。本机等待超时不覆盖柜内通信超时。',
     '核对 xCore 版本、原生任务导入结构、TCP、基座和参考构型、联锁与轨迹。点位表为厂家通信缓存，固定位置在 Motion.mod。参考构型须由现场示教。',
@@ -525,13 +537,14 @@ function projectFiles(){
 $('export').onclick=()=>{
  try{
   const {files,locked}=projectFiles();
-  save(DATA.project+'-RL-2.2.2'+(locked?'-审核':'')+'.zip',rlZip(files));
+  save(DATA.project+'-RL-2.2.2-'+runNames[cfg.cabRun]+(locked?'-审核':'')+'.zip',rlZip(files));
   say(locked?'已请求导出审核工程 · 入口锁定，详见 GZC/review.txt':'已请求导出 RL 工程 · 待柜内编译验证，未下发');
  }catch(error){say('未导出 · '+error.message)}
 };
 function leaveBoard(op){stop();if(mode==='live')reset();tell(op)}
 function deviceLock(on){
  document.body.classList.toggle('device-mode',on);
+ $('cabRun').disabled=on;
  for(const id of ['fields','locks','io','cab','setup','edit-source','undo','insert','desktop-read','reloadViz','applyViz'])$(id).inert=on;
  $('sim-mode').setAttribute('aria-pressed',String(!on));
  $('real-mode').setAttribute('aria-pressed',String(on));
@@ -564,7 +577,7 @@ $('real-mode').onclick=async()=>{
    }
   }
  }catch(e){reason=e.message}
- if(current===device)tell('device',{enabled:true,hashes,reason});
+ if(current===device)tell('device',{enabled:true,hashes,reason,cabRun:cfg.cabRun});
 };
 window.deviceAxes=q=>{
  if(!device)return;

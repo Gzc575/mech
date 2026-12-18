@@ -30,6 +30,9 @@ function rlModules(data,raw,missing,cfg){
   top('    // OFFLINE ONLY - see GZC/review.txt');
   top('    RETURN;');
  }
+ const runMode=cfg.cabRun||'step';
+ if(!['step','cycle','flow'].includes(runMode))throw Error('未知柜内运行方式');
+ top('    // GZC execution: '+runMode);
  top('    GzcInit();',{key:'ip',id:0});
  top('    WHILE (stepId>0)');
  top('        cycleStep=stepId;');
@@ -128,6 +131,10 @@ function rlModules(data,raw,missing,cfg){
      const next=+dest.slice(1);
      if(!groups.has(next))throw Error('缺少目标 '+next);
      put('stepId='+next+';');
+     if(runMode==='cycle'&&n.release){
+      if(!rows.some(l=>l.key==='grip'))throw Error('缺少释放确认 '+id);
+      put('Pause;');
+     }
     }
     put('RETURN;');continue;
    }
@@ -139,6 +146,13 @@ function rlModules(data,raw,missing,cfg){
    put(t,r);
   }
   emit(file,'ENDPROC');
+ }
+ // Pause only after the complete node, including motion and any gripper handshake.
+ // Failed nodes leave stepId negative and go directly to GzcFinish.
+ if(runMode==='step'){
+  top('        IF (stepId>0)');
+  top('            Pause;');
+  top('        ENDIF');
  }
  top('    ENDWHILE');
  top('    GzcFinish();');

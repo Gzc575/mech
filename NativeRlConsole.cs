@@ -139,7 +139,8 @@ public partial class Tool {
    result.Text="预览暂停行  "+(stops.Count==0?"无":String.Join("、",stops.OrderBy(x=>x)));
   }));
   local.Children.Add(SLButton("回到光标",()=>{next=-1;preview=false;details.Visibility=Visibility.Collapsed;}));
-  string checkedKey="",lastStatus="";
+  string checkedKey="",lastStatus="",prepared="";
+  Func<string> modeLabel=()=>boardRunMode=="step"?"流程单步":boardRunMode=="cycle"?"单循环":"连续运行";
   Func<bool> onBoard=()=>boardControls!=null&&device.Parent==boardControls;
   Func<bool> matched=()=>onBoard()&&String.IsNullOrEmpty(boardLock)&&bound!=""&&bound==key()&&checkedKey==bound&&session==controlSession&&online();
   projects.SelectionChanged+=(s,e)=>checkedKey="";
@@ -151,10 +152,12 @@ public partial class Tool {
     if(String.IsNullOrEmpty(zip))return;
     CompareRlExport(zip,boardHashes);
     if(!onBoard()||!online()||current!=controlSession||target!=bound||target!=key())throw new IOException("任务或连接已变化。");
-    checkedKey=target;result.Text="导出文件一致 · SDK 无法核验柜内实时正文";
+    prepared="";checkedKey=target;result.Text="导出文件一致 · SDK 无法核验柜内实时正文";
    }catch(Exception ex){result.Text=ex.GetBaseException().Message;}
   });
   verify.ToolTip="比对控制柜导出的 ZIP 与本页生成的模块、点位和变量。不能直接读取柜内正文。";
+  int quickEpoch=-1;
+  DateTime quickExpiry=DateTime.MinValue;
   Action<string> request=op=>{
    try{
     if(!available()||!connected()||session!=controlSession||outstanding){result.Text="请先连接珞石 xCore，等待新状态。";return;}
@@ -163,15 +166,17 @@ public partial class Tool {
     string current=session,project=Json.Str(choice(),"project"),task=Json.Str(choice(),"task");
     string filePath="",sha="",identity=Json.Str(controlLatestState,"identity");
     int rate=(int)speed.Value;
-    bool repeat=loop.IsChecked==true;
+    bool repeat=!fromBoard&&loop.IsChecked==true;
+    string plan=fromBoard?boardRunMode:"";
+    if(fromBoard&&op=="run"&&prepared!=bound)throw new Exception("请先回 Main 检查工程。");
     string warning="";
-    if(op=="open")warning="SDK 初始化可能重置运动。请确认设备已停稳、现场允许接入。";
+    if(op=="open"&&quickEpoch<0)warning="SDK 初始化可能重置运动。请确认设备已停稳、现场允许接入。";
     if(op=="close")warning="断开 SDK 不会停止运行中的机器人。";
     if(op=="load")warning="切换到 RL 控制并仅加载所选任务。确认没有其他控制端操作。";
     if(op=="main")warning="将程序指针复位到 Main。";
     if(op=="run"&&!fromBoard&&file.Length>0&&RlNorm(saved())!=RlNorm(editor.Text))throw new InvalidOperationException("当前草稿尚未保存，请先另存并核对柜内版本。");
     if(op=="run")warning="实体机器人将执行柜内程序，编辑区不会自动上传。\n"+
-      (repeat?"连续循环":"单次运行")+" · "+rate+"%（运行期间滑块实时调速上限）。请确认程序、工具、路径、人员隔离和现场联锁。";
+      (fromBoard?modeLabel()+(plan=="step"?" · 在下一步骤边界暂停，可能包含夹具动作":plan=="cycle"?" · 在下一次释放确认后暂停":" · 按工程分支持续执行"):repeat?"连续循环":"单次运行")+" · "+rate+"%（运行期间滑块实时调速上限）。请确认程序、工具、路径、人员隔离和现场联锁。";
     if(fromBoard&&op=="run")warning+="\n仅比对了所选文件。请确认该文件刚从当前柜内任务导出，程序未变更且已通过现场验证。";
     if(op=="module"||op=="package"){
      if(op=="module"){
@@ -191,18 +196,38 @@ public partial class Tool {
     }
     if(warning.Length>0&&MessageBox.Show(identity+"\n"+(op=="open"||op=="package"?"":project+" / "+task+"\n")+warning,
      "确认现场操作",MessageBoxButton.OKCancel,MessageBoxImage.Warning,MessageBoxResult.Cancel)!=MessageBoxResult.OK)return;
-    if(fromBoard!=onBoard()||(fromBoard&&op=="run"&&!matched())||project!=Json.Str(choice(),"project")||task!=Json.Str(choice(),"task"))
+    if((fromBoard&&plan!=boardRunMode)||fromBoard!=onBoard()||(fromBoard&&op=="run"&&!matched())||project!=Json.Str(choice(),"project")||task!=Json.Str(choice(),"task"))
      throw new Exception("模式或任务已变化，请重新核对。");
     if(current!=controlSession||!connected()||!available())throw new Exception("连接已变化，请重新确认。");
     if(op=="rate"&&(ceiling<rate||bound!=key()||!Json.Bool(controlLatestState,"running")||Json.Bool(controlLatestState,"alarm",true)))return;
-    if(op!="rate"&&op!="run"&&op!="pause")checkedKey="";
+    if(op!="rate"&&op!="run"&&op!="pause"){
+     prepared="";
+     if(op!="main")checkedKey="";
+    }
     pendingOp=op;pendingKey=key();result.Text="";
     if(op=="load"||op=="module"||op=="package"||op=="close")bound="";
-    send(new{action="program_online_rl",session=current,op=op,project=project,task=task,rate=rate,loop=repeat,
+    send(new{action="program_online_rl",session=current,op=op,project=project,task=task,rate=rate,loop=repeat,plan=plan,
       path=filePath,sha=sha,confirm=true,at=(DateTime.UtcNow-new DateTime(1970,1,1)).TotalSeconds},"正在请求珞石控制器…");
     outstanding=!available();
    }catch(Exception e){result.Text=e.GetBaseException().Message;}
   };
+  var quick=SLButton("连接并读取任务",()=>{
+   try{
+    if(!onBoard()||controlBusy||controlConnected||!CanConnectStandardSavedRobot("rokae_xcore"))return;
+    bool visible=controlWindow!=null&&controlWindow.IsVisible;
+    ShowRobotControl();
+    if(!visible)controlWindow.Hide();
+    StationControlProfile();
+    if(controlAdapter!="rokae_xcore"||controlHost.Text.Trim()!=Json.Str(stationRobotProfile,"host"))
+     throw new InvalidOperationException("连接参数已变化，请打开连接设置核对。");
+    string address=controlHost.Text.Trim()+":"+controlPort.Text.Trim();
+    if(MessageBox.Show(address+"\n将连接控制柜并接入 SDK 读取任务。SDK 初始化可能重置运动，请确认已停稳并允许接入。","连接珞石",MessageBoxButton.OKCancel,MessageBoxImage.Warning,MessageBoxResult.Cancel)!=MessageBoxResult.OK)return;
+    if(!onBoard()||controlBusy||controlConnected||controlAdapter!="rokae_xcore"||address!=controlHost.Text.Trim()+":"+controlPort.Text.Trim())return;
+    ControlConnect();quickEpoch=controlEpoch;quickExpiry=DateTime.UtcNow.AddSeconds(8);
+   }catch(Exception ex){result.Text=ex.GetBaseException().Message;}
+  });
+  quick.HorizontalAlignment=HorizontalAlignment.Left;quick.Visibility=Visibility.Collapsed;
+  device.Children.Insert(0,quick);
   var connect=SLButton("接入 SDK",()=>request(online()?"close":"open"));
   conn.Children.Add(connect);conn.Children.Add(projects);
   conn.Children.Add(SLButton("刷新任务",()=>request("list")));
@@ -217,7 +242,7 @@ public partial class Tool {
   follow.Checked+=(s,e)=>{preview=false;lastPointer="";};
   follow.Unchecked+=(s,e)=>details.Visibility=Visibility.Collapsed;
   dockRl=host=>{
-   queued=false;checkedKey="";lastStatus="";follow.IsChecked=false;
+   quickEpoch=-1;queued=false;prepared="";checkedKey="";lastStatus="";follow.IsChecked=false;
    var dest=host??panel;
    if(device.Parent==dest)return;
    ((Panel)device.Parent).Children.Remove(device);dest.Children.Add(device);
@@ -248,7 +273,19 @@ public partial class Tool {
    conn.Visibility=controlConnected?Visibility.Visible:Visibility.Collapsed;
    foreach(UIElement item in conn.Children)item.Visibility=sdk||item==connect?Visibility.Visible:Visibility.Collapsed;
    bool board=onBoard();
+   quick.Visibility=board&&!controlConnected&&!controlBusy&&CanConnectStandardSavedRobot("rokae_xcore")?Visibility.Visible:Visibility.Collapsed;
+   if(quickEpoch>=0){
+    if(!board||quickEpoch!=controlEpoch||DateTime.UtcNow>quickExpiry||sdk)quickEpoch=-1;
+    else if(ready&&available()&&!controlBusy){
+     try{
+      if(Json.Value(controlLatestState,"running") is bool&&!Json.Bool(controlLatestState,"running")&&!Json.Bool(controlLatestState,"alarm",true))request("open");
+      else result.Text="未接入 SDK，请核对运行和报警状态。";
+     }finally{quickEpoch=-1;}
+    }
+   }
    if(device.Parent!=panel)upload.Visibility=Visibility.Collapsed;
+   package.Content=board?"同步工程":"导入工程";
+   package.ToolTip=board?"核对本页导出包后导入新副本，不覆盖、不启动":null;
    if(device.Parent!=panel&&!board)package.Visibility=Visibility.Collapsed;
    verify.Visibility=board&&sdk?Visibility.Visible:Visibility.Collapsed;
    info.Visibility=board?Visibility.Collapsed:Visibility.Visible;
@@ -260,10 +297,15 @@ public partial class Tool {
    upload.IsEnabled=idle&&file.Length>0&&choice()!=null;package.IsEnabled=idle&&(!board||String.IsNullOrEmpty(boardLock));
    load.IsEnabled=idle&&choice()!=null;
    main.IsEnabled=idle&&choice()!=null&&bound==key();
-   run.Content=loop.IsChecked==true?"循环运行":"运行一次";
+   loop.Visibility=board?Visibility.Collapsed:Visibility.Visible;
+   if(board)loop.IsChecked=false;
+   run.Content=board?(boardRunMode=="step"?"下一步":boardRunMode=="cycle"?"运行单循环":"连续运行"):loop.IsChecked==true?"循环运行":"运行一次";
    verify.IsEnabled=main.IsEnabled&&String.IsNullOrEmpty(boardLock);
+   if(board)main.IsEnabled=main.IsEnabled&&matched();
+   main.Content=board?"回 Main 并检查":"回 Main";
+   if(board&&!matched()&&pendingOp!="main")prepared="";
    run.ToolTip=board&&!matched()?"请先加载任务并比对柜内导出包。":null;
-   run.IsEnabled=main.IsEnabled&&Json.Bool(controlLatestState,"servo")&&(!board||matched());
+   run.IsEnabled=main.IsEnabled&&Json.Bool(controlLatestState,"servo")&&(!board||(matched()&&prepared==bound&&Json.Bool(RlSample(),"automatic")));
    bool running=ready&&sdk&&Json.Bool(controlLatestState,"running");
    if(!ready||!sdk||Json.Bool(controlLatestState,"alarm",true)||choice()==null||key()!=bound){ceiling=0;queued=false;}
    if(!running)queued=false;
@@ -320,7 +362,12 @@ public partial class Tool {
     bool aligned=same&&pointer!=null&&Json.Str(pointer,"task")==Json.Str(choice(),"task");
     string hint=!ready?"显示本地程序，未上传。请先连接珞石控制柜。":!sdk?"选择接入 SDK 读取任务和六轴状态。":
       !String.IsNullOrEmpty(boardLock)?boardLock:same?"导出文件一致 · 柜内正文未实时读回":"请加载任务并比对柜内导出包。";
-    if(pointer!=null)hint+="  "+Json.Str(pointer,"task")+" · "+Json.Str(pointer,"file")+" L"+Json.Num(pointer,"line");
+    if(ready&&sdk){
+     stateLabel+=" · "+modeLabel()+" · "+(Json.Value(sample,"automatic") is bool?(Json.Bool(sample,"automatic")?"自动":"非自动"):"模式未知")+" · 伺服"+RokaeFlag(controlLatestState,"servo","开","关");
+     if(same&&prepared!=bound)hint="请回 Main 并检查柜内工程";
+    }
+    if(pointer!=null&&Json.Num(pointer,"next")>0)hint+=" · 前瞻 "+Json.Str(pointer,"ahead")+" L"+Json.Num(pointer,"next");
+    if(pointer!=null)hint+=" · 执行 "+Json.Str(pointer,"task")+" · "+Json.Str(pointer,"file")+" L"+Json.Num(pointer,"line");
     if(sample!=null&&!String.IsNullOrEmpty(Json.Str(sample,"issue")))hint+=" "+Json.Str(sample,"issue");
     var message=new{kind="rl-device",state=stateLabel,detail=hint,@checked=aligned,running=running,
      pointer=aligned?new{file=Path.GetFileName(Json.Str(pointer,"file")),line=Json.Num(pointer,"line")}:null};
@@ -357,6 +404,7 @@ public partial class Tool {
    if(pendingOp=="run"){ceiling=(int)Json.Num(response,"ceiling");queued=false;}
    if(pendingOp=="pause"){ceiling=0;queued=false;}
    if(pendingOp=="load")bound=pendingKey;
+   if(pendingOp=="main"&&pendingKey==bound&&Json.Bool(response,"prepared"))prepared=bound;
    if(pendingOp=="close"||pendingOp=="open"||pendingOp=="list"){
     projects.Items.Clear();
     foreach(var item in Json.Rows(Json.Value(response,"items")))

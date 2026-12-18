@@ -44,6 +44,37 @@ class Offline(unittest.TestCase):
         self.robot.last=(0,self.robot.last[1])
         self.assertNotIn('pointer',self.command('sample'))
 
+    def test_board_modes(self):
+        self.sdk.LogInfoLevel=Obj(error=2)
+        self.robot.call=lambda method,*args: [] if method=='queryControllerLog' else self.call(method,*args)
+        for plan in ('step','cycle','flow'):
+            self.command('load')
+            with self.assertRaises(ValueError):
+                self.command('run',plan=plan)
+            self.assertTrue(self.command('main',plan=plan)['prepared'])
+            with self.assertRaises(ValueError):
+                self.command('run',plan=plan,loop=True)
+            with self.assertRaises(ValueError):
+                self.command('run',plan='cycle' if plan=='step' else 'step')
+            self.command('run',plan=plan)
+            self.assertIn(('setProjectRunningOpt',(0.1,False)),self.calls)
+            self.assertEqual(self.calls[-1],('runProject',()))
+            self.command('pause')
+            self.assertEqual(self.calls[-1],('pauseProject',()))
+            self.command('run',plan=plan)
+            self.assertEqual(self.calls[-1],('runProject',()))
+
+    def test_compile_fault(self):
+        self.sdk.LogInfoLevel=Obj(error=2)
+        batches=iter([[],[Obj(timestamp='now',id=4,content='syntax error')]])
+        self.robot.call=lambda method,*args: next(batches) if method=='queryControllerLog' else self.call(method,*args)
+        self.command('load')
+        with self.assertRaisesRegex(ValueError,'syntax error'):
+            self.command('main',plan='step')
+        with self.assertRaises(ValueError):
+            self.command('run',plan='step')
+        self.assertNotIn(('runProject',()),self.calls)
+
     def test_bound(self):
         with self.assertRaises(ValueError): self.command('run')
         self.command('load')

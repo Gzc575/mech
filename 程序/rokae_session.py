@@ -20,6 +20,7 @@ class Session:
         self.last = None
         self.speed_run = None
         self.issue = ''
+        self.prepared = None
         try:
             self.call('setEventWatcher', sdk.Event.rlExecution, self.event)
         except Exception as exc:
@@ -45,6 +46,10 @@ class Session:
 
     def state(self):
         out = dict(issue=self.issue)
+        try:
+            out['automatic']=self.call('operateMode')==self.sdk.OperateMode.automatic
+        except Exception as exc:
+            out['issue']+=' 模式读取失败 '+str(exc)
         if self.speed_run and self.call('operationState') != self.sdk.OperationState.rlProgram:
             self.speed_run = None
         last = self.last
@@ -94,6 +99,11 @@ class Session:
         project,task = q.get('project',''),q.get('task','')
         if op!='package' and dict(project=project,task=task) not in self.projects():
             raise ValueError('工程或任务已变化，请刷新')
+        plan=q.get('plan','')
+        if plan not in ('','step','cycle','flow'):
+            raise ValueError('未知柜内运行方式')
+        if op!='run':
+            self.prepared=None
         if op in ('module','package'):
             self.bound = None
             return self.upload(q,project,task)
@@ -107,10 +117,23 @@ class Session:
             self.bound = None
             raise ValueError('请在本次会话加载目标任务并确认当前工程')
         if op=='main':
+            def faults():
+                return [(str(x.timestamp),str(x.id),str(x.content)) for x in
+                        self.call('queryControllerLog',20,{self.sdk.LogInfoLevel.error})]
+            before=faults() if plan else []
             self.call('ppToMain')
+            if plan:
+                errors=[row for row in faults() if row not in before]
+                if errors:
+                    raise ValueError('回 Main 期间控制柜报错 · '+errors[0][2])
+                self.prepared=(project,task,plan)
+                self.last=None
+                return dict(prepared=True,message='回 Main 完成，未读到新增错误，请核对柜内指针')
             self.last = None
             return dict(message='已请求回到 Main，请核对编译日志')
         rate, loop = q['rate'],q['loop']
+        if plan and (loop is not False or self.prepared!=(project,task,plan)):
+            raise ValueError('请重新核对运行方式并回 Main，禁止外层重复启动')
         if type(rate) is not int or not 1<=rate<=100 or type(loop) is not bool:
             raise ValueError('速度应为 1 至 100 的整数')
         if self.call('operateMode') != self.sdk.OperateMode.automatic or self.call('powerState') != self.sdk.PowerState.on:

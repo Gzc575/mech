@@ -319,7 +319,7 @@ def export(q):
             variants[mode]=dict(error=str(exc))
     return dict(type='result',source=text,variants=variants,bindings=bindings,digest=graph['digest'],
                 vendor=vendor_222(q.get('suite')),
-                steps=[dict(id=n['step'],name=n['name'],ports=n['ports'],kind=n['motion'],send=n.get('send'),selected=n.get('selected'),targetType=n.get('kind'),
+                steps=[dict(id=n['step'],name=n['name'],ports=n['ports'],release=not n['skipped'] and n['motion'] in ('move','relative_move') and n['parameters'].get('pick_place')==2,kind=n['motion'],send=n.get('send'),selected=n.get('selected'),targetType=n.get('kind'),
                             waitMode=capture_mode(n['parameters']),eyeInHand=bool(n['parameters'].get('is_eye_in_hand'))) for n in graph['points']])
 
 

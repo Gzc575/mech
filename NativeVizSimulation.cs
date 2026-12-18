@@ -681,12 +681,14 @@ public partial class Tool {
    }
    boardHashes=Json.Value(msg,"hashes") as Dictionary<string,object>;
    boardLock=Json.Str(msg,"reason");
+   boardRunMode=Json.Str(msg,"cabRun");
+   if(boardRunMode!="step"&&boardRunMode!="cycle"&&boardRunMode!="flow")boardLock="请重新生成带运行方式的 RL 工程。";
    if(boardHashes==null||!boardHashes.ContainsKey("Task_List/main.mod"))
     if(String.IsNullOrEmpty(boardLock))boardLock="当前程序未生成可核对的工程。";
    var bar=new StackPanel();
    var top=new WrapPanel();
    top.Children.Add(SLButton("连接设置",()=>ShowStandardRobotConnection("rokae_xcore")));
-   var note=SLText("实机 · "+(String.IsNullOrEmpty(boardLock)?"加载任务后比对柜内导出包。":boardLock)+" 切换模式不会停止机器人。");
+   var note=SLText((boardRunMode=="step"?"流程单步 · 每个 Viz 步骤后暂停":boardRunMode=="cycle"?"单循环 · 成功放料后暂停":"连续运行 · 按工程分支执行")+"   "+(String.IsNullOrEmpty(boardLock)?"加载任务后比对柜内导出包。":boardLock)+" 切换模式不会停止机器人。");
    note.VerticalAlignment=VerticalAlignment.Center;note.TextWrapping=TextWrapping.Wrap;
    top.Children.Add(note);bar.Children.Add(top);
    boardControls=bar;

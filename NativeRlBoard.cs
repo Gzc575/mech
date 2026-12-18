@@ -10,7 +10,7 @@ public partial class Tool {
  bool boardActive;
  StackPanel boardControls;
  Dictionary<string,object> boardHashes;
- string boardLock;
+ string boardLock,boardRunMode;
  Action leaveDevice;
 
  Action<Dictionary<string,object>> boardEvent;
