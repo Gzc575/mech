@@ -40,9 +40,12 @@ class ThicknessApp {
     double Scale {get{return Get<ComboBox>("Units").SelectedIndex==0?1:1000;}}
     void Note(string msg){Get<TextBlock>("Status").Text=msg;}
     void State(){
-        Btn("Open").IsEnabled=!busy&&pending==0&&verifyOriginal==null;
+        Btn("Open").IsEnabled=!historyMode&&!busy&&pending==0&&verifyOriginal==null;
         Get<DockPanel>("Options").IsEnabled=!busy&&loaded&&pending==0;
         bool idle=!busy&&pending==0;
+        Btn("History").IsEnabled=idle&&loaded&&!historyMode&&canApplyOriginal;
+        Get<DockPanel>("Versions").IsEnabled=idle;
+        Btn("Restore").IsEnabled=restoreKey!=null&&idle;
         Btn("Preview").IsEnabled=Btn("Clear").IsEnabled=loaded&&idle&&groups.Count>0;
         Btn("Save").IsEnabled=ready&&idle;
         Btn("Apply").IsEnabled=canApplyOriginal&&ready&&idle;
@@ -167,7 +170,7 @@ class ThicknessApp {
         return res;
     }
     async Task Pick(Point p,bool preview){
-        if(!loaded||busy||closed||Get<RadioButton>("PanMode").IsChecked==true)return;
+        if(historyMode||!loaded||busy||closed||Get<RadioButton>("PanMode").IsChecked==true)return;
         int stamp=revision;
         bool append=Get<RadioButton>("AppendMode").IsChecked==true||(Keyboard.Modifiers&ModifierKeys.Control)!=0;
         var o=camera.Position+Offset(p);var d=camera.LookDirection;d.Normalize();
@@ -351,7 +354,13 @@ class ThicknessApp {
             var dlg=new OpenFileDialog{Filter="STL 模型|*.stl"};
             if(dlg.ShowDialog()==true)Open(dlg.FileName);
         };
-        win.Drop+=(s,e)=>{var files=e.Data.GetData(DataFormats.FileDrop) as string[];if(verifyOriginal==null&&files!=null&&files.Length==1)Open(files[0]);};
+        win.Drop+=(s,e)=>{var files=e.Data.GetData(DataFormats.FileDrop) as string[];if(!historyMode&&verifyOriginal==null&&files!=null&&files.Length==1)Open(files[0]);};
+        Btn("History").Click+=async(s,e)=>await ShowHistory();
+        Btn("Back").Click+=(s,e)=>LeaveHistory();
+        Btn("UndoLast").Click+=(s,e)=>VersionList.SelectedIndex=undoIndex;
+        Btn("First").Click+=(s,e)=>VersionList.SelectedIndex=keys.Length-1;
+        VersionList.SelectionChanged+=async(s,e)=>{if(historyMode&&!busy&&VersionList.SelectedIndex>=0)await InspectVersion(VersionList.SelectedIndex);};
+        Btn("Restore").Click+=async(s,e)=>await ApplyOriginal(true);
         Btn("Apply").Click+=async(s,e)=>await ApplyOriginal();
         Btn("Save").Click+=(s,e)=>Save();
         Btn("Preview").Click+=async(s,e)=>await Query("preview");
@@ -385,18 +394,76 @@ class ThicknessApp {
     Action<string> applied;
     Func<Task> verifyOriginal;
     Func<MeshGeometry3D,MeshGeometry3D,string> refreshed;
+    bool historyMode;
+    string[] keys,kinds;
+    int undoIndex;
+    string restoreKey;
+    Geometry3D currentGeometry;
+    string currentNote;
+    ListBox VersionList {get{return Get<ListBox>("VersionList");}}
+    void HistoryLayout(bool visible){
+        historyMode=visible;
+        Get<DockPanel>("Versions").Visibility=visible?Visibility.Visible:Visibility.Collapsed;
+        Get<DockPanel>("Options").Visibility=Get<WrapPanel>("PointerTools").Visibility=visible?Visibility.Collapsed:Visibility.Visible;
+        Get<Viewport3D>("Highlight").Visibility=visible||Get<CheckBox>("ShowOriginal").IsChecked==true?Visibility.Hidden:Visibility.Visible;
+        Get<TextBlock>("PointerHelp").Text=visible?"历史预览 · 拖动旋转 · 中键平移 · 滚轮缩放":"单击选面 · 拖动旋转 · 中键平移 · 滚轮缩放";
+    }
+    void LeaveHistory(){
+        body.Geometry=currentGeometry;currentGeometry=null;restoreKey=null;
+        HistoryLayout(false);Note(currentNote);State();
+    }
+    async Task ShowHistory(){
+        if(!loaded||busy||pending!=0||!canApplyOriginal)return;
+        busy=true;HideHover();State();await gate.WaitAsync();
+        try{
+            var r=await Request(new{op="history",scale=Scale});
+            if(closed)return;
+            keys=json.ConvertToType<string[]>(r["keys"]);
+            kinds=json.ConvertToType<string[]>(r["kinds"]);
+            undoIndex=(int)r["undo"];
+            if(keys.Length==0){Note("此 STL 暂无备份。应用到原位置后会自动保留历史。");return;}
+            currentGeometry=body.Geometry;currentNote=Get<TextBlock>("Status").Text;
+            VersionList.Items.Clear();
+            for(int i=0;i<keys.Length;i++){
+                string k=keys[i];
+                string date=k.Substring(0,4)+"-"+k.Substring(4,2)+"-"+k.Substring(6,2)+"  "+k.Substring(9,2)+":"+k.Substring(11,2)+":"+k.Substring(13,2);
+                VersionList.Items.Add(new ListBoxItem{Content=date+"  ·  "+kinds[i],ToolTip=k,Padding=new Thickness(4,8,2,8)});
+            }
+            Btn("UndoLast").IsEnabled=undoIndex>=0;
+            Get<TextBlock>("VersionInfo").Text="最早备份为当前目录保留的最早版本。旧版按文件名匹配，请核对形状。";
+            HistoryLayout(true);Note("正在显示当前模型，请选择历史版本");
+        }catch(Exception ex){Note(ex.Message);}
+        finally{gate.Release();busy=false;State();}
+    }
+    async Task InspectVersion(int index){
+        busy=true;restoreKey=null;State();await gate.WaitAsync();
+        var info=Get<TextBlock>("VersionInfo");
+        try{
+            body.Geometry=null;info.Text="正在读取历史版本…";Note(info.Text);
+            string key=keys[index];
+            var r=await Request(new{op="inspect",key,scale=Scale});
+            if(closed)return;
+            body.Geometry=await Task.Run(()=>ReadGeometry());
+            bool same=(bool)r["same"];
+            if(!same)restoreKey=key;
+            info.Text=same?"此版本与当前文件一致。":kinds[index]=="旧版"?"旧版仅按同名文件匹配，无法验证原始校验值，请仔细核对。":"已核对备份内容。确认后替换原 STL。";
+            Note("历史预览 · "+key+" · 尚未修改原文件");
+        }catch(Exception ex){info.Text=ex.Message;Note(ex.Message);}
+        finally{gate.Release();busy=false;State();}
+    }
     bool applying;
-    async Task ApplyOriginal(){
-        if(!canApplyOriginal||!ready||busy||pending!=0)return;
-        if(MessageBox.Show(win,"将先备份再替换原 STL，引用该文件的所有物体都会受影响。继续吗？\n"+path,
-            "应用到原位置",MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
+    async Task ApplyOriginal(bool restore=false){
+        if(!canApplyOriginal||restore!=historyMode||(restore?restoreKey==null:!ready)||busy||pending!=0)return;
+        if(MessageBox.Show(win,(restore?"恢复 "+restoreKey+"，清空当前选面。\n":"")+"将先备份再替换原 STL，引用该文件的所有物体都会受影响。继续吗？\n"+path,
+            restore?"恢复历史版本":"应用到原位置",MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
         applying=busy=true;State();await gate.WaitAsync();Note("正在备份并更新原 STL…");
-        var originalMesh=body.Geometry as MeshGeometry3D;
+        var originalMesh=(restore?currentGeometry:body.Geometry) as MeshGeometry3D;
         string backup;
         try{
             if(verifyOriginal!=null)await verifyOriginal();
-            var result=await Request(new{op="apply",path,scale=Scale});
+            var result=await Request(new{op=restore?"restore":"apply",key=restoreKey,path,scale=Scale});
             backup=(string)result["backup"];
+            if(restore)LeaveHistory();
             ready=false;
         }catch(Exception e){Note(e.Message);return;}
         finally{gate.Release();applying=busy=false;State();}
@@ -421,6 +488,7 @@ class ThicknessApp {
         tool.refreshed=refreshed;
         tool.Setup();
         if(!canApplyOriginal){
+            tool.Btn("History").Visibility=Visibility.Collapsed;
             tool.Btn("Apply").Visibility=Visibility.Collapsed;
             var scope=tool.Get<TextBlock>("ApplyScope");
             scope.Text="当前物体来自 Viz 定位缓存。请另存加厚副本；替换 Viz 模型请从原 STL 操作。";

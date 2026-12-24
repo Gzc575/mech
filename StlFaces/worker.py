@@ -148,18 +148,87 @@ def preview(amount,reverse):
     write_view(added)
     return dict(open=remains)
 
-def apply_original(path):
-    import os, tempfile, uuid
+def backup_root():
+    root=src.parent/'GZC_STL_backup'
+    if root.resolve()!=src.parent.resolve()/root.name:raise ValueError('备份目录指向外部位置')
+    return root
+
+def versions():
+    import re
+    root=backup_root()
+    rows=[]
+    if not root.is_dir():return rows
+    for folder in root.iterdir():
+        key=folder.name
+        if not re.fullmatch('[0-9]{8}_[0-9]{6}_[a-f0-9]{8}',key):continue
+        file=folder/(src.name+'.bak')
+        if not file.is_file() or file.resolve()!=root.resolve()/key/file.name:continue
+        meta=folder/'history.json'
+        row=dict(key=key,kind='旧版',order=0)
+        if meta.exists():
+            try:
+                info=json.loads(meta.read_text(encoding='utf8'))
+                if info['kind'] not in ('加厚前','恢复前'):raise ValueError()
+                row.update(kind=info['kind'],order=int(info['order']),before=info['before'],after=info['after'])
+            except (ValueError,KeyError,TypeError):
+                row['kind']='记录损坏'
+        rows.append(row)
+    return sorted(rows,key=lambda r:(r['order'],r['key']),reverse=True)
+
+def history():
+    rows=versions()
+    undo=next((i for i,r in enumerate(rows) if r['kind']=='加厚前' and r['after']==fingerprint),-1)
+    if rows and rows[0]['kind']=='旧版':undo=0
+    return dict(keys=[r['key'] for r in rows],kinds=[r['kind'] for r in rows],undo=undo)
+
+selected=None
+
+def inspect_version(key):
+    global selected
+    selected=None
+    row=next((r for r in versions() if r['key']==key),None)
+    if not row or row['kind']=='记录损坏':raise ValueError('该版本缺失或记录损坏')
+    file=backup_root()/key/(src.name+'.bak')
+    target=here/'restore.stl'
+    shutil.copyfile(file,target)
+    model,digest=load_stl(target,'m')
+    if digest!=row.get('before',digest) or source_hash(file)!=digest:
+        raise ValueError('备份内容已变化，无法恢复')
+    points=np.asarray(model.vertices)[np.asarray(model.triangles)].astype('f4')
+    if not np.isfinite(points).all() or not np.ptp(points.reshape(-1,3),axis=0).max()>0:
+        raise ValueError('历史网格无效')
+    write_display(points)
+    selected=(key,digest)
+    return dict(same=digest==fingerprint)
+
+def apply_original(path,restore=None):
+    import os, tempfile, uuid, time
     from datetime import datetime
-    global preview_hash
-    if not preview_hash or Path(path)!=src or src.is_symlink() or source_hash(src)!=fingerprint:
-        raise ValueError('原文件已变化或预览已失效，请重新打开')
-    output=here/'copy.stl'
-    backup=src.parent/'GZC_STL_backup'/(datetime.now().strftime('%Y%m%d_%H%M%S_')+uuid.uuid4().hex[:8])/(src.name+'.bak')
+    global preview_hash, selected
+    if Path(path)!=src or src.is_symlink() or source_hash(src)!=fingerprint:
+        raise ValueError('原文件已变化，请重新打开')
+    if restore is not None:
+        if not selected or selected[0]!=restore:raise ValueError('请先预览要恢复的版本')
+        expected=selected[1]
+        if source_hash(backup_root()/restore/(src.name+'.bak'))!=expected:
+            raise ValueError('备份已变化，请重新预览')
+        output=here/'restore.stl'
+    else:
+        expected=preview_hash
+        output=here/'copy.stl'
+    if not expected or source_hash(output)!=expected:raise ValueError('预览失效，请重新预览')
+    key=datetime.now().strftime('%Y%m%d_%H%M%S_')+uuid.uuid4().hex[:8]
+    backup=backup_root()/key/(src.name+'.bak')
     backup.parent.mkdir(parents=True,exist_ok=False)
-    with src.open('rb') as old, backup.open('xb') as dest:
+    saved=backup.with_suffix('.pending')
+    with src.open('rb') as old, saved.open('xb') as dest:
         shutil.copyfileobj(old,dest)
-    if source_hash(backup)!=fingerprint:raise ValueError('备份校验失败，未更新原文件')
+        dest.flush()
+        os.fsync(dest.fileno())
+    if source_hash(saved)!=fingerprint:raise ValueError('备份校验失败，未更新原文件')
+    meta=dict(before=fingerprint,after=expected,order=time.time_ns(),kind='恢复前' if restore else '加厚前')
+    (backup.parent/'history.json').write_text(json.dumps(meta),encoding='utf8')
+    saved.rename(backup)
     staged=None
     try:
         with tempfile.NamedTemporaryFile(dir=src.parent,delete=False,suffix='.tmp') as stage:
@@ -167,9 +236,10 @@ def apply_original(path):
             with output.open('rb') as data:shutil.copyfileobj(data,stage)
             stage.flush()
             os.fsync(stage.fileno())
-        if source_hash(staged)!=preview_hash or source_hash(src)!=fingerprint:
+        if source_hash(staged)!=expected or source_hash(src)!=fingerprint:
             raise ValueError('模型已变化，未更新原文件')
         os.replace(staged,src)
+        selected=None
         preview_hash=None
         return dict(backup=str(backup))
     finally:
@@ -178,11 +248,15 @@ def apply_original(path):
 preview_hash=None
 
 def dispatch(q):
-    global scale, groups, preview_hash
+    global scale, groups, preview_hash, selected
     op=q['op']
     if op in ('load','preview','clear','view'):preview_hash=None
+    if op=='load':selected=None
     scale=q['scale']
     if op in ('load','view'):return load(q['path'],op=='view')
+    if op=='history':return history()
+    if op=='inspect':return inspect_version(q['key'])
+    if op=='restore':return apply_original(q['path'],q['key'])
     if op=='apply':return apply_original(q['path'])
     if op=='clear':
         face_ids.fill(-1)

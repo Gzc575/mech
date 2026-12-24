@@ -11,11 +11,28 @@
 <DockPanel Margin="20" Background="#F1F5FA">
 <DockPanel DockPanel.Dock="Top" Margin="0,0,0,16">
 <Button x:Name="Open" DockPanel.Dock="Right" Content="打开 STL…" Background="#156BCD" Foreground="White"/>
+<Button x:Name="History" DockPanel.Dock="Right" Content="加厚历史" Margin="0,0,8,0"/>
 <TextBlock Text="选面加厚" FontSize="24" FontWeight="Bold" VerticalAlignment="Center" Margin="0,0,20,0"/>
 <TextBlock x:Name="FileName" Foreground="#537089" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"/>
 </DockPanel>
 <TextBlock DockPanel.Dock="Bottom" x:Name="Status" TextTrimming="CharacterEllipsis" Margin="4,14,0,0" Text="打开文件或将 STL 拖入窗口" Foreground="#305474"/>
 <Border DockPanel.Dock="Right" Background="White" Width="290" CornerRadius="16" Margin="14,0,0,0" Padding="18">
+<Grid>
+<DockPanel x:Name="Versions" Visibility="Collapsed">
+<StackPanel DockPanel.Dock="Top">
+<TextBlock Text="加厚历史" FontSize="17" FontWeight="Bold"/>
+<TextBlock Text="选择版本预览。恢复时会备份当前文件，并清空当前选面。" Margin="0,8,0,12" Foreground="#536E84"/>
+<UniformGrid Columns="2" Margin="0,0,0,10">
+<Button x:Name="UndoLast" Content="撤销上次" Padding="4,0" Margin="0,0,4,0"/>
+<Button x:Name="First" Content="最早备份" Padding="4,0"/>
+</UniformGrid></StackPanel>
+<StackPanel DockPanel.Dock="Bottom">
+<TextBlock x:Name="VersionInfo" Margin="0,12" Foreground="#536E84"/>
+<Button x:Name="Restore" Content="确认恢复此版本" Background="#156BCD" Foreground="White"/>
+<Button x:Name="Back" Content="返回当前模型" Margin="0,8,0,0"/>
+</StackPanel>
+<ListBox x:Name="VersionList" FontSize="13" BorderThickness="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled"/>
+</DockPanel>
 <DockPanel x:Name="Options"><StackPanel DockPanel.Dock="Top">
 <TextBlock Text="模型尺寸" FontWeight="Bold" FontSize="17"/>
 <DockPanel Margin="0,14,0,8"><TextBlock Text="STL 原始单位" VerticalAlignment="Center"/><ComboBox x:Name="Units" SelectedIndex="0" Width="104" Height="32" HorizontalAlignment="Right"><ComboBoxItem Content="毫米 mm"/><ComboBoxItem Content="米 m"/></ComboBox></DockPanel>
@@ -34,10 +51,10 @@
 </StackPanel>
 <ScrollViewer x:Name="Scroll" VerticalScrollBarVisibility="Auto" Margin="0,6,0,0">
 <StackPanel><TextBlock x:Name="Empty" Margin="0,14" Text="点击平面，自动选中连通的共面三角片。" Foreground="#536E84"/><StackPanel x:Name="Rows"/></StackPanel>
-</ScrollViewer></DockPanel></Border>
+</ScrollViewer></DockPanel></Grid></Border>
 <Border CornerRadius="16" Background="#DFEAF4"><Grid>
 <Grid x:Name="Pad" Background="Transparent"><Viewport3D x:Name="View" IsHitTestVisible="False"/><Viewport3D x:Name="Highlight" IsHitTestVisible="False"/></Grid>
-<WrapPanel HorizontalAlignment="Right" VerticalAlignment="Top" Margin="12" Background="#EAF9FCFF">
+<WrapPanel x:Name="PointerTools" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="12" Background="#EAF9FCFF">
  <RadioButton x:Name="PickMode" GroupName="ThicknessPointer" Content="选面" IsChecked="True" Margin="9,8,6,8"/>
  <RadioButton x:Name="AppendMode" GroupName="ThicknessPointer" Content="追加 / 移除" Margin="6,8"/>
  <RadioButton x:Name="PanMode" GroupName="ThicknessPointer" Content="平移" Margin="6,8"/>
