@@ -42,7 +42,7 @@ class WorkstationPanel:
             future.cancel();raise
 
     @staticmethod
-    def discover(suite, numbering, plc_config=None):
+    def discover(suite, numbering, plc_config=None, strict_plc=False):
         if not numbering.get('robot_ip'):return None
         sys.path.insert(0, str(Path(suite) / 'Communication Component/src'))
         from unified_service.caller import HubCaller, ServiceCaller
@@ -76,10 +76,10 @@ class WorkstationPanel:
             robot_online=bool((sources.get('robot') or {}).get('online'))
             plc_online=bool((sources.get('plc') or {}).get('plc_connected') and (sources.get('plc') or {}).get('fresh'))
             name_differs=numbering.get('configured_service',numbering['plc_service'])!=numbering['plc_service']
-            if name_differs:
+            if name_differs or strict_plc:
                 def verify(state_plc, client_hub=hub, service_host=hub_host):
                     return WorkstationPanel.verify_plc_route(
-                        client_hub,ServiceCaller,service_host,state_plc,numbering,plc_config)
+                        client_hub,ServiceCaller,service_host,state_plc,numbering,plc_config,strict_config=strict_plc)
                 keys=('virtual','count','source','from')
                 for kind in ('di','do'):
                     saved=numbering['segments'][kind]
@@ -100,7 +100,7 @@ class WorkstationPanel:
         return None
 
     @staticmethod
-    def verify_plc_route(hub, service_caller, hub_host, source, numbering, expected):
+    def verify_plc_route(hub, service_caller, hub_host, source, numbering, expected, strict_config=False):
         """Prove an alias from the router to the registered service and its physical PLC."""
         if not expected or source.get('service')!=numbering.get('plc_service'):
             return False
@@ -120,6 +120,10 @@ class WorkstationPanel:
                 return False
             plc=service_caller(address=host(route_host)+':'+route_port)
             status=json.loads(WorkstationPanel.bounded_call(plc,'getPlcStatus',{}).decode())
+            if strict_config:
+                from station_io_config import verify_plc_sample
+                verify_plc_sample(status, expected)
+                return True
             kind=expected.get('plc_type')
             return (status.get('connected') is True and status.get('plc_type')==kind
                     and status.get('ip')==(expected.get(kind) or {}).get('ip'))

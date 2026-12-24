@@ -8,6 +8,23 @@ from face_source import source_hash, load_stl
 def write_view(tri):
     np.asarray(tri,dtype='<f4').tofile(here/'view.bin')
 
+def write_display(tri):
+    if len(tri)<=150000:
+        write_view(tri)
+        return
+    lo=tri.min((0,1))
+    size=float(max(tri.max((0,1))-lo))
+    grid=160
+    while True:
+        cells=np.rint((tri-lo)*(grid/size)).astype(np.int32)
+        ids=cells[:,:,0]+(grid+1)*(cells[:,:,1]+(grid+1)*cells[:,:,2])
+        keep=(ids[:,0]!=ids[:,1])&(ids[:,0]!=ids[:,2])&(ids[:,1]!=ids[:,2])
+        if keep.sum()<180000 or grid<=20:break
+        grid//=2
+    view=cells[keep].astype('f4')*(size/grid)+lo
+    if not len(view):raise ValueError('模型跨度过大，请拆分后打开')
+    write_view(view)
+
 def load(path, view_only=False):
     global cache, face_ids, planes, reach, src, fingerprint, raw, mesh, tri, ray, groups, scale, large
     src=Path(path)
@@ -48,19 +65,8 @@ def load(path, view_only=False):
         ray=o3d.t.geometry.RaycastingScene()
         ray.add_triangles(o3d.core.Tensor(tri.reshape(-1,3)),o3d.core.Tensor(np.arange(tri.size//3,dtype='uint32').reshape(-1,3)))
         ray.cast_rays(o3d.core.Tensor([[0.,0.,0.,0.,0.,1.]],dtype=o3d.core.Dtype.Float32))
-    if len(tri)>150000:
-        # Compact display only. Preserve all original triangles for ray hits.
-        grid=160
-        while True:
-            cells=np.rint((tri-lo)*(grid/size)).astype(np.int32)
-            ids=cells[:,:,0]+(grid+1)*(cells[:,:,1]+(grid+1)*cells[:,:,2])
-            keep=(ids[:,0]!=ids[:,1])&(ids[:,0]!=ids[:,2])&(ids[:,1]!=ids[:,2])
-            if keep.sum()<180000 or grid<=20: break
-            grid//=2
-        view=cells[keep].astype('f4')*(size/grid)+lo
-        if not len(view):raise ValueError('模型跨度过大，请拆分后打开')
-        write_view(view)
-    else:write_view(tri)
+    # Reduce display geometry only; precise picking still uses all triangles.
+    write_display(tri)
     if source_hash(src)!=fingerprint:raise ValueError('文件已变化，请重开')
     return dict(count=len(tri),bounds=[*lo.tolist(),*hi.tolist()],large=large)
 
@@ -73,11 +79,13 @@ def pick(origin,direction):
     a,b,c=tri[seed].astype(float)
     n=np.cross(b-a,c-a)
     n/=np.linalg.norm(n)
-    tol=min(.025/scale,float(np.ptp(tri[seed],axis=0).max())*.001)
+    # Use physical tolerance so tiny facets do not fragment an otherwise planar sheet.
+    tol=.02/scale
     # Bound normal deviation from the original 0.99999 cosine test.
     axis=np.argmax(abs(n))
     mask=np.abs(planes[axis]-n[axis])<.00448
     mask &= np.abs(planes[3]-np.dot(a-pivot,n)) < reach*.00448+tol
+    mask &= face_ids<0
     ids=np.flatnonzero(mask)
     ids=ids[(n@planes[:3,ids])>.999989]
     t=tri[ids].astype(float)
@@ -92,7 +100,7 @@ def pick(origin,direction):
     key=int(group.min())
     cache[key]=group
     face_ids[group]=key
-    write_view(tri[group])
+    write_display(tri[group])
     return key
 
 def compact(t):
@@ -191,8 +199,8 @@ def dispatch(q):
         before=len(cache)
         key=pick(q['origin'],q['direction'])
         if len(cache)==before and key not in q['known']:
-            write_view(tri[cache[key]])
-        return dict(key=key)
+            write_display(tri[cache[key]])
+        return dict(key=key,triangles=len(cache[key]))
     raise ValueError('未知动作')
 
 if __name__=='__main__':

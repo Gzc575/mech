@@ -9,7 +9,26 @@ using System.Windows.Controls;
 namespace MechMindExportTool {
 public partial class Tool {
     TextBlock stationIoCardStatus,stationIoMappingStatus;
-    Button ioConnectionDetails,ioConfigButton;
+    Button ioConnectionDetails,ioConfigButton,stationMainPlcConnect;
+    TextBlock stationMainPlcStatus;
+    StackPanel BuildStationMainPlc(){
+        var body=new StackPanel();
+        body.Children.Add(SLText("PLC 连接",true));
+        stationMainPlcStatus=SLText("从 Mech-Center 读取 PLC，或使用本机保存的直连配置。");
+        stationMainPlcStatus.TextWrapping=TextWrapping.Wrap;
+        body.Children.Add(stationMainPlcStatus);
+        var actions=new WrapPanel();
+        stationMainPlcConnect=SLButton("连接方案 PLC",()=>I<Button>("Connect").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)),true);
+        actions.Children.Add(SLButton("读取 Mech-Center",ShowCenterPlcPicker,true));
+        actions.Children.Add(SLButton("PLC 直连 / 控制",ShowDirectPlcEntry));
+        actions.Children.Add(SLButton("查看 IO 总表",OpenActivePlcControls));
+        actions.Children.Add(stationMainPlcConnect);
+        actions.Children.Add(SLButton("连接配置",OpenIoConfiguration));
+        actions.Children.Add(SLButton("连接详情",ShowStationDiagnostics));
+        body.Children.Add(actions);
+        RefreshStationIoCard();
+        return body;
+    }
     string stationIoRepairPath="";
     string ioReadOnlyReason="";
     string stationIoDeviceHint="";
@@ -71,7 +90,7 @@ public partial class Tool {
         bool hasRoot=StationIoRoot.Length>0;
         bool needsConfiguration=StationIoNeedsConfiguration();
         if(ioConfigButton!=null)ioConfigButton.Visibility=main&&hasRoot&&!needsConfiguration?Visibility.Visible:Visibility.Collapsed;
-        connect.Content=connectionIoPending?"正在连接 IO…":!needsConfiguration?"连接 IO":
+        connect.Content=connectionIoPending?"正在连接 IO…":!needsConfiguration?"连接方案 PLC":
             hasRoot?"配置并连接":"选择方案";
         string mapping=I<TextBox>("MappingPath").Text;
         var mappingText=!hasRoot?"":mapping.Length==0?"映射 · 待连接或核对":"映射 · "+Path.GetFileName(mapping);
@@ -79,8 +98,23 @@ public partial class Tool {
         connect.Visibility=!connected&&main?Visibility.Visible:Visibility.Collapsed;
         connect.IsEnabled=!connectionIoPending&&!directBusy&&!directConnected&&pendingIoConfiguration==null;
         I<Button>("Disconnect").Visibility=connected&&main?Visibility.Visible:Visibility.Collapsed;
-        ioConnectionDetails.Visibility=main&&(ioReadOnly||connectionIoError.Length>0||connected&&!ioHealthy)
+        ioConnectionDetails.Visibility=main&&(hasRoot||ioReadOnly||connectionIoError.Length>0||connected&&!ioHealthy)
             ?Visibility.Visible:Visibility.Collapsed;
+        if(stationMainPlcStatus!=null){
+            stationMainPlcConnect.Content=connect.Content;
+            stationMainPlcConnect.Visibility=hasRoot?Visibility.Visible:Visibility.Collapsed;
+            stationMainPlcConnect.IsEnabled=connect.IsEnabled&&!connected&&!BoardHasDevice;
+            string live=connectionIoPending?"正在核对":
+                connected?(ioHealthy?(ioReadOnly?"已连接 · 只读":"已连接"):"读回已失效"):
+                connectionIoError.Length>0?connectionIoError:"未连接";
+            string summary=(hasRoot?stationIoCardStatus.Text:"Mech-Center / 已保存的 PLC 配置")+" · "+live;
+            if(connected&&ioHealthy){
+                var source=I<TextBlock>("Connection").Text;
+                if(source.Length>0)summary=source+(ioReadOnly?" · 只读":"");
+            }
+            if(directConnected)summary="PLC / 设备直连已有会话，可进入 IO 页查看。";
+            if(stationMainPlcStatus.Text!=summary)stationMainPlcStatus.Text=summary;
+        }
         if(!ioSwitching&&ioSourceChoice!=null)RefreshIoSelectorLock();
         // Leave the configured scheme and address visible even when live readback drops.
     }
@@ -126,7 +160,8 @@ public partial class Tool {
                     new[]{"di_tag","do_tag","heartbeat_tag"}.All(key=>Json.Str(details,key).Trim().Length>0):
                     type=="siemens"&&new[]{"rack","slot","db_number","di_start_byte","di_length","do_start_byte","do_length",
                         "heartbeat_byte","heartbeat_bit"}.All(key=>details.ContainsKey(key)));
-                stationIoCardStatus.Text=valid?(type=="ab"?"Allen-Bradley":"Siemens")+" · "+ip:"PLC 配置字段缺失 · 请打开修复";
+                stationIoCardStatus.Text=valid?"Viz 方案 PLC · "+(type=="ab"?"Allen-Bradley":"Siemens")+" · "+ip:"PLC 配置字段缺失 · 请打开修复";
+                stationIoCardStatus.ToolTip=path;
                 if(!valid)stationIoRepairPath=path;
             }
         }catch(Exception error){
@@ -151,6 +186,19 @@ public partial class Tool {
         }catch(IOException){return false;}
         catch(ArgumentException){return false;}
         catch(InvalidOperationException){return false;}
+    }
+
+    void ConnectStationPlc(string path,bool reuse){
+        if(connected||connectionIoPending||BoardHasDevice||directConnected||directBusy||pendingIoConfiguration!=null)
+            throw new InvalidOperationException("请先结束或断开当前 IO 会话。");
+        string root=StationIoRoot;
+        if(root.Length==0||StationIoNeedsConfiguration()||!File.Exists(path))
+            throw new InvalidOperationException("请先核对当前方案的 PLC 配置。");
+        EnsureIo();
+        ConnectionIoBegin();
+        Send(ConfigCommand("connect",path,reuse?root:null));
+        SaveLocalIoConfiguration();
+        Message(reuse?"正在核对并复用当前方案 PLC 服务…":"正在使用已保存的 PLC 参数连接…");
     }
 
     async Task<Dictionary<string,object>> StationIoRequest(string root,string action,object config=null,object rows=null,string revision=null){
@@ -293,6 +341,26 @@ public partial class Tool {
             status.Text=Json.Str(result,"message");
         };
         controls.Children.Add(SLButton("保存配置",async()=>await perform(save),true));
+        controls.Children.Add(SLButton("核对方案 PLC",async()=>await perform(async()=>{
+            saveHub();
+            var result=await StationIoRequest(root,"status_native");
+            status.Text=Json.Str(result,"message");
+        })));
+        controls.Children.Add(SLButton("启动方案 PLC 服务",async()=>await perform(async()=>{
+            if(connected||connectionIoPending||BoardHasDevice||directConnected||directBusy)
+                throw new InvalidOperationException("请先结束或断开当前 IO 会话。");
+            if(MessageBox.Show(dialog,"将按当前 Viz 方案已保存的参数启动 Mech-Center PLC 服务。服务可能建立实际连接并执行已配置的心跳。","启动方案 PLC 服务",MessageBoxButton.OKCancel,MessageBoxImage.Warning,MessageBoxResult.Cancel)!=MessageBoxResult.OK)return;
+            saveHub();
+            var result=await StationIoRequest(root,"start_native");
+            status.Text=Json.Str(result,"message")+"。可返回主控点击「连接方案 PLC」。";
+        })));
+        controls.Children.Add(SLButton("按保存参数连接",async()=>await perform(async()=>{
+            if(MessageBox.Show(dialog,"将使用当前已保存的 PLC 参数，现场服务不可复用时会建立直连并沿用原配置心跳。","按保存参数连接",MessageBoxButton.OKCancel,MessageBoxImage.Warning,MessageBoxResult.Cancel)!=MessageBoxResult.OK)return;
+            saveHub();
+            ConnectStationPlc(I<TextBox>("ConfigPath").Text,false);
+            await StationWait(()=>connected&&ioHealthy||connectionIoError.Length>0,18);
+            status.Text=connected&&ioHealthy?"PLC 已读回":"PLC 未读回 · "+I<TextBlock>("Message").Text;
+        })));
         controls.Children.Add(SLButton("测试连接",async()=>await perform(async()=>{
             var result=await StationIoRequest(root,"test",draft());
             status.Text=Json.Str(result,"message");

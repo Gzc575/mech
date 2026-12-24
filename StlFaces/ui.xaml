@@ -26,16 +26,25 @@
 </StackPanel>
 <StackPanel DockPanel.Dock="Bottom" Margin="0,10,0,0">
 <CheckBox x:Name="Reverse" Content="反转薄片方向" VerticalContentAlignment="Center"/>
+<CheckBox x:Name="ShowOriginal" Content="查看加厚前原件" Margin="0,9,0,0" VerticalContentAlignment="Center"/>
 <Button x:Name="Preview" Content="预览加厚" Background="#156BCD" Foreground="White" Margin="0,20,0,10"/>
 <Button x:Name="Apply" Content="应用到原位置" Margin="0,0,0,10"/>
 <Button x:Name="Save" Content="另存 STL 副本…"/>
+<TextBlock x:Name="ApplyScope" Foreground="#536E84" FontSize="12" Margin="0,7,0,0" Visibility="Collapsed"/>
 </StackPanel>
 <ScrollViewer x:Name="Scroll" VerticalScrollBarVisibility="Auto" Margin="0,6,0,0">
-<StackPanel><TextBlock x:Name="Empty" Margin="0,14" Text="左键新建组，Ctrl + 左键追加面" Foreground="#536E84"/><StackPanel x:Name="Rows"/></StackPanel>
+<StackPanel><TextBlock x:Name="Empty" Margin="0,14" Text="点击平面，自动选中连通的共面三角片。" Foreground="#536E84"/><StackPanel x:Name="Rows"/></StackPanel>
 </ScrollViewer></DockPanel></Border>
 <Border CornerRadius="16" Background="#DFEAF4"><Grid>
 <Grid x:Name="Pad" Background="Transparent"><Viewport3D x:Name="View" IsHitTestVisible="False"/><Viewport3D x:Name="Highlight" IsHitTestVisible="False"/></Grid>
-<Button x:Name="Fit" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="12" Content="适应画面" Height="34" Background="White"/>
-<Border IsHitTestVisible="False" HorizontalAlignment="Center" VerticalAlignment="Bottom" Background="#DCF9FCFF" CornerRadius="12" Margin="10" Padding="14,7"><TextBlock FontSize="12" Text="左键新建或选组  ·  Ctrl + 左键增减面  ·  拖动旋转  ·  右键平移"/></Border>
+<WrapPanel HorizontalAlignment="Right" VerticalAlignment="Top" Margin="12" Background="#EAF9FCFF">
+ <RadioButton x:Name="PickMode" GroupName="ThicknessPointer" Content="选面" IsChecked="True" Margin="9,8,6,8"/>
+ <RadioButton x:Name="AppendMode" GroupName="ThicknessPointer" Content="追加 / 移除" Margin="6,8"/>
+ <RadioButton x:Name="PanMode" GroupName="ThicknessPointer" Content="平移" Margin="6,8"/>
+ <Button x:Name="Front" Content="正视" FontSize="12" Height="32" Padding="7,0"/>
+ <Button x:Name="Top" Content="俯视" FontSize="12" Height="32" Padding="7,0"/>
+ <Button x:Name="Fit" Content="适应" FontSize="12" Height="32" Padding="7,0"/>
+</WrapPanel>
+<Border IsHitTestVisible="False" HorizontalAlignment="Center" VerticalAlignment="Bottom" Background="#DCF9FCFF" CornerRadius="12" Margin="10" Padding="14,7"><TextBlock x:Name="PointerHelp" FontSize="12" Text="单击一片平面 · 左键拖动旋转 · 中键 / 右键平移 · 滚轮缩放"/></Border>
 </Grid></Border>
 </DockPanel></Window>

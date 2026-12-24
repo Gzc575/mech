@@ -72,6 +72,35 @@ class PerFaceDepth(unittest.TestCase):
             tool.dispatch(request)
         self.assertFalse((tool.here/'copy.stl').exists())
 
+    def test_tiny_triangles_share_connected_plane_without_nearby_layer(self):
+        tool.scale = 1
+        vertices = [
+            [0,0,0], [.001,0,0], [0,.001,0], [.001,.001,.000002],
+            [0,0,.00008], [.001,0,.00008], [0,.001,.00008],
+        ]
+        mesh = tool.mesh_of(vertices, [[0,1,2],[1,3,2],[4,5,6]])
+        mesh.compute_triangle_normals()
+        self.assertTrue(tool.o3d.io.write_triangle_mesh(str(self.src),mesh))
+        tool.load(self.src)
+        key = tool.pick([.0002,.0002,-.01],[0,0,1])
+        self.assertEqual(len(tool.cache[key]),2)
+
+    def test_one_pick_selects_dense_tessellated_sheet(self):
+        tool.scale = 1000
+        n = 60
+        vertices = [[x*.001,y*.001,0] for y in range(n+1) for x in range(n+1)]
+        faces = []
+        for y in range(n):
+            for x in range(n):
+                a = y*(n+1)+x
+                faces.extend([[a,a+1,a+n+1],[a+1,a+n+2,a+n+1]])
+        mesh = tool.mesh_of(vertices, faces)
+        mesh.compute_triangle_normals()
+        self.assertTrue(tool.o3d.io.write_triangle_mesh(str(self.src),mesh))
+        tool.load(self.src)
+        picked = tool.dispatch(dict(op='pick',scale=1000,origin=[.0205,.0205,.1],direction=[0,0,-1],known=[]))
+        self.assertEqual(picked['triangles'], 2*n*n)
+
 
 if __name__ == '__main__':
     unittest.main()

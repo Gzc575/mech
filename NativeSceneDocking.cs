@@ -37,6 +37,13 @@ public partial class Tool {
  void ResetSceneLayout(){foreach(var pane in scenePanes)WorkspaceReleasePane("scene_"+pane.Key);if(sceneFocus)ToggleSceneFocus();foreach(var p in scenePanes.ToArray())if(p.FloatWindow!=null)p.FloatWindow.Close();foreach(var p in scenePanes)p.Slot.Children.Remove(p.Frame);for(int i=0;i<scenePanes.Count;i++){scenePanes[i].Slot=sceneDefaultSlots[i];sceneDefaultSlots[i].Children.Clear();sceneDefaultSlots[i].Children.Add(scenePanes[i].Frame);}ResetInlinePaneSizes("scene_");sceneDockGrid.ColumnDefinitions[0].Width=new GridLength(1,GridUnitType.Star);sceneDockGrid.ColumnDefinitions[2].Width=new GridLength(300);sceneSideGrid.RowDefinitions[0].Height=new GridLength(.85,GridUnitType.Star);sceneSideGrid.RowDefinitions[2].Height=new GridLength(1.15,GridUnitType.Star);ApplySceneWorkspaceLayout();SaveSceneLayout();}
  void SaveSceneLayout(){if(sceneDockGrid==null||sceneFocus)return;try{Directory.CreateDirectory(settingsFolder);File.WriteAllText(Path.Combine(settingsFolder,"scene_layout.json"),Json.Write(new{main=sceneDockGrid.ColumnDefinitions[0].ActualWidth,side=sceneDockGrid.ColumnDefinitions[2].ActualWidth,photo=sceneSideGrid.RowDefinitions[0].ActualHeight,result=sceneSideGrid.RowDefinitions[2].ActualHeight,slots=scenePanes.Select(p=>Array.IndexOf(sceneDefaultSlots,p.Slot)).ToArray()}));}catch{}}
  void RestoreSceneLayout(){try{var file=Path.Combine(settingsFolder,"scene_layout.json");if(!File.Exists(file))return;var d=Json.Read(File.ReadAllText(file));double main=Json.Num(d,"main"),side=Json.Num(d,"side");if(main>100&&side>100){sceneDockGrid.ColumnDefinitions[0].Width=new GridLength(main,GridUnitType.Star);sceneDockGrid.ColumnDefinitions[2].Width=new GridLength(side,GridUnitType.Star);}double photo=Json.Num(d,"photo"),result=Json.Num(d,"result");if(photo>50&&result>50){sceneSideGrid.RowDefinitions[0].Height=new GridLength(photo,GridUnitType.Star);sceneSideGrid.RowDefinitions[2].Height=new GridLength(result,GridUnitType.Star);}var slots=Numbers(Json.Value(d,"slots"));if(slots.Length==3&&slots.Distinct().Count()==3&&slots.All(v=>v>=0&&v<3)){foreach(var pane in scenePanes)pane.Slot.Children.Remove(pane.Frame);for(int i=0;i<3;i++){scenePanes[i].Slot=sceneDefaultSlots[(int)slots[i]];scenePanes[i].Slot.Children.Add(scenePanes[i].Frame);}}}catch{}}
+ readonly Dictionary<TabItem,string> ioWorkspaceTabKeys=new Dictionary<TabItem,string>();
+ void RegisterIoWorkspaceTab(TabItem tab,string key,string title){
+  if(ioWorkspaceTabKeys.ContainsKey(tab))return;
+  RegisterWorkspacePane(key,title,()=>tab.Content as FrameworkElement,
+   ()=>{var popup=tab.Tag as Window;if(popup!=null)popup.Close();},tab);
+  ioWorkspaceTabKeys.Add(tab,key);
+ }
  void InitFlexibleWindows(){
   InitWindowUsability();
   // Whole IO pages can be detached without replacing controls, event handlers,
@@ -45,8 +52,7 @@ public partial class Tool {
    var item=tab;var menu=item.ContextMenu??new ContextMenu();
    var detach=new MenuItem{Header="在独立窗口打开（可移动、缩放）"};detach.Click+=(s,e)=>DetachIoPage(item);menu.Items.Add(detach);item.ContextMenu=menu;
    string title=Convert.ToString(item.Header);
-   if(title.Length>0)RegisterWorkspacePane("io_tab_"+title,"IO 页面 · "+title,()=>item.Content as FrameworkElement,
-    ()=>{var popup=item.Tag as Window;if(popup!=null)popup.Close();},item);
+   if(title.Length>0)RegisterIoWorkspaceTab(item,"io_tab_"+title,"IO 页面 · "+title);
   }
   AddPanelFloat(I<ItemsControl>("DoCards"),"数字输出 DO");AddPanelFloat(I<ItemsControl>("DiCards"),"数字输入 DI");InitIoPageLayout();
  }

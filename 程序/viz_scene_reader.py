@@ -336,7 +336,7 @@ class Reader:
     def robot_key(g,c):
         return json.dumps([c.get('robot_type'), c.get('current_tool_index'), c.get('tcp_in_flange'), len(g.get('links',[])), c.get('tools')],sort_keys=True)
 
-    def object_mesh(self,obj):
+    def object_mesh(self,obj,known_mesh_token=None):
         if not obj.get('model_name') and obj.get('3dobj_type') == '3dobj':return None
         item=dict(id='scene:'+obj['guid'],name=obj.get('name','场景物体'),pose=obj.get('pose_in_world',obj.get('pose')),color=obj.get('geometry_color','#969da8'),opacity=float(obj.get('model_transparency',1)))
         if obj.get('3dobj_type')=='cuboid' and obj.get('half_lengths'):
@@ -347,7 +347,8 @@ class Reader:
             raw=self.call('getSceneObjectMesh',{'guid':obj['guid']},timeout=30)
             shape={k:obj.get(k) for k in ('3dobj_type','model_name','model_scale','scale','geometry','half_lengths')}
             item['mesh_token']=mesh_token(raw.get('vertices',[]),raw.get('indices',[]),shape)
-            item['mesh']=display_mesh(raw)
+            if item['mesh_token']!=known_mesh_token:
+                item['mesh']=display_mesh(raw)
         return item
 
     def scene(self, on_mesh=None):

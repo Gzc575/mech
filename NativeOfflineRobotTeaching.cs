@@ -15,6 +15,7 @@ using System.Xml;
 namespace MechMindExportTool {
 public partial class Tool {
  Window offlineTeachingWindow;
+ string offlineTeachingBrand;
 
  ScrollViewer rlWorkspaceView;
  void ShowOfflineRobotTeaching(){
@@ -25,8 +26,14 @@ public partial class Tool {
   }
   CreateRobotTeaching(false);
  }
- void CreateRobotTeaching(bool dock){
-  if(!dock&&offlineTeachingWindow!=null){offlineTeachingWindow.Activate();return;}
+ void CreateRobotTeaching(bool dock,string brand=null){
+  if(!dock&&offlineTeachingWindow!=null){
+   if(offlineTeachingBrand!=brand){
+    MessageBox.Show(offlineTeachingWindow,"请先处理当前轨迹并关闭模型窗口，再打开另一品牌。","离线示教");
+    return;
+   }
+   offlineTeachingWindow.Activate();return;
+  }
   var body=new StackPanel();
   Func<Window> ownerWindow=()=>dock?Window.GetWindow(body):offlineTeachingWindow;
   var controls=new WrapPanel();
@@ -44,7 +51,8 @@ public partial class Tool {
   var toolModels=new Model3DGroup();
   world.Children.Add(environment);world.Children.Add(vizSnapshot);world.Children.Add(toolModels);
   var follow=new CheckBox{Content="跟随珞石六轴",Margin=new Thickness(6)};
-  int frame=0;
+  if(brand!=null)follow.Visibility=Visibility.Collapsed;
+  int frame=0, nextTeachingPose=0;
   bool applying=false;
   var playback=new System.Windows.Threading.DispatcherTimer{Interval=TimeSpan.FromMilliseconds(40)};
   var poses=new List<double[]>();
@@ -98,7 +106,7 @@ public partial class Tool {
    try{
     var loaded=await Task.Run(()=>OfflineArm.Open(path));
     if(ownerWindow()!=host||!host.IsVisible)return;
-    follow.IsChecked=false;playback.Stop();axisBar.IsEnabled=true;poses.Clear();frame=0;toolModels.Children.Clear();vizSnapshot.Children.Clear();
+    follow.IsChecked=false;playback.Stop();axisBar.IsEnabled=true;poses.Clear();frame=nextTeachingPose=0;toolModels.Children.Clear();vizSnapshot.Children.Clear();
     model=null;
     axes.Clear();axisBar.Children.Clear();arm.Children.Clear();visualJointIndices.Clear();
     foreach(var part in loaded.Segments){
@@ -233,10 +241,20 @@ public partial class Tool {
    if(segment>=poses.Count-1){endPlayback();status.Text="回放结束。";return;}
    double t=(frame%25+1)/25.0;t=t*t*(3-2*t);
    pose(poses[segment].Select((a,i)=>a+(poses[segment+1][i]-a)*t).ToArray());frame++;
+   nextTeachingPose=(frame+24)/25;
   };
   options.Children.Add(SLButton("加入轨迹",()=>{
    if(model==null||playback.IsEnabled||follow.IsChecked==true){status.Text="请在离线模型上选点。";return;}
    poses.Add(axes.Select(x=>x.Value).ToArray());status.Text="已记录 "+poses.Count+" 个离线轨迹点。";
+  }));
+  options.Children.Add(SLButton("单步轨迹",()=>{
+   if(poses.Count==0||follow.IsChecked==true){status.Text="请先在离线模式下记录轨迹点。";return;}
+   endPlayback();
+   int next=Math.Min(nextTeachingPose,poses.Count-1);
+   pose(poses[next]);
+   frame=next*25;
+   nextTeachingPose=next+1;
+   status.Text="离线轨迹点 "+(next+1)+" / "+poses.Count;
   }));
   options.Children.Add(SLButton("回放 / 暂停",()=>{
    if(playback.IsEnabled){endPlayback();status.Text="暂停回放";return;}
@@ -244,7 +262,7 @@ public partial class Tool {
    if(frame>=25*(poses.Count-1)||frame==0){frame=0;pose(poses[0]);}
    dragging=-1;axisBar.IsEnabled=false;status.Text="关节插值预览 · 不代表实际节拍或碰撞验证。";playback.Start();
   }));
-  options.Children.Add(SLButton("清空轨迹",()=>{endPlayback();poses.Clear();frame=0;status.Text="轨迹已清空。";}));
+  options.Children.Add(SLButton("清空轨迹",()=>{endPlayback();poses.Clear();frame=nextTeachingPose=0;status.Text="轨迹已清空。";}));
   var unit=new ComboBox{ItemsSource=new[]{"STL 毫米","STL 米"},SelectedIndex=0,MinWidth=95};
   var attach=new ComboBox{ItemsSource=new[]{"基座场景","末端夹具"},SelectedIndex=0,MinWidth=100};
   var offset=new TextBox{Text="0 0 0 0 0 0",Width=164,ToolTip="X Y Z (mm) Rx Ry Rz (°)，绕固定轴依次旋转"};
@@ -331,18 +349,20 @@ public partial class Tool {
    }catch(Exception ex){status.Text=ex.GetBaseException().Message;}finally{loading=false;}
   }));
   string builtin=Path.Combine(home,"离线机器人模型","GP12","gp12.urdf");
-  if(File.Exists(builtin))controls.Children.Insert(0,SLButton("内置 GP12",async ()=>await load(builtin)));
+  if(brand!="FANUC"&&File.Exists(builtin))controls.Children.Insert(0,SLButton("内置 GP12",async ()=>await load(builtin)));
   if(dock){
    rlWorkspaceView=new ScrollViewer{Content=BuildVizSimulation(body),HorizontalScrollBarVisibility=ScrollBarVisibility.Auto,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
    body.IsVisibleChanged+=(sender,args)=>{if(!body.IsVisible)playback.Stop();};
    return;
   }
-  offlineTeachingWindow=SceneDialog("模型与仿真 · 离线示教",body);
+  offlineTeachingBrand=brand;
+  offlineTeachingWindow=SceneDialog(brand=="FANUC"?"发那科 · URDF 关节轨迹":brand=="YASKAWA"?"安川 · URDF 关节轨迹":"模型与仿真 · 离线示教",body);
+  if(brand=="FANUC")status.Text="请选择与现场机型匹配的发那科 URDF，然后记录关节轨迹点。";
   offlineTeachingWindow.Width=980;
   offlineTeachingWindow.Height=790;
   offlineTeachingWindow.Closed+=(s,e)=>{playback.Stop();rlRenderAxes=null;offlineTeachingWindow=null;};
   offlineTeachingWindow.Show();
-  if(File.Exists(builtin)&&StandardTargetAdapter()=="yaskawa_hses")
+  if(File.Exists(builtin)&&(brand=="YASKAWA"||(brand==null&&StandardTargetAdapter()=="yaskawa_hses")))
    controls.Dispatcher.BeginInvoke(new Action(async ()=>await load(builtin)));
  }
 

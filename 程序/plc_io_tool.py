@@ -248,8 +248,9 @@ class OnlinePlcReadback:
     mode = '工作站在线 PLC · 实际位号 · 只读'
     read_only = True
 
-    def __init__(self, caller, kind, ip):
-        self.caller, self.kind, self.ip = caller, kind, ip
+    def __init__(self, caller, kind, ip, expected=None, identity=None):
+        self.caller, self.kind, self.ip, self.expected = caller, kind, ip, expected
+        self.identity = identity
 
     @staticmethod
     def discover(suite, data, config, verified_writes=False):
@@ -313,6 +314,13 @@ class OnlinePlcReadback:
         status = self.call('getPlcStatus')
         if not self.matches(status):
             raise ConnectionError('在线 PLC 地址、类型或连接状态已变化。')
+        if self.expected is not None:
+            from station_io_config import verify_plc_sample
+            verify_plc_sample(status, self.expected)
+        if self.identity is not None:
+            from station_io_config import center_service_sample
+            if center_service_sample(status) != self.identity:
+                raise ConnectionError('Center PLC 参数已变化，请重新读取和选择。')
         age=status.get('cache_age_ms')
         if status.get('cache_ok') is False or age is not None and age>1000:
             raise ConnectionError('工作站 PLC 读回已过期。')
@@ -333,7 +341,7 @@ class OnlinePlcReadback:
 
 class InstalledAdapter:
     """Reuse matching running Center service; otherwise explicitly connect its existing backend."""
-    def __init__(self, suite, config, caller=None):
+    def __init__(self, suite, config, caller=None, force_direct=False):
         src = Path(suite) / 'Communication Component/src'
         if not src.is_dir(): raise ValueError('找不到通信组件源目录，请检查软件安装位置。')
         sys.path.insert(0, str(src))
@@ -343,7 +351,7 @@ class InstalledAdapter:
         self.config, self.backend, self.caller = config, None, caller
         self.lock = threading.RLock()
         services = []
-        if self.caller is None:
+        if self.caller is None and not force_direct:
             try: services = HubCaller('127.0.0.1:5308').find_services_by_type('plc', timeout=2)
             except Exception: pass
         for service in services:
@@ -658,6 +666,61 @@ class Worker:
             if self.adapter: self.adapter.close(); self.adapter = None
         self.emit('disconnected', '已断开；未将 DO 自动清零。')
 
+    def connect_center_service(self, data):
+        from station_io_config import (hub_services, service_address, center_service_sample,
+                                       native_clients, solution, validate, read_config, match_plc)
+        from workstation_panel import WorkstationPanel, WorkstationPlcView
+
+        selected = data['center_pick']
+        endpoint, services, caller = hub_services(data['suite'], data)
+        matches = [row for row in services('plc') if row.get('name') == selected['name']
+                   and service_address(endpoint,row) == selected['address']]
+        if endpoint != selected['hub_address'] or len(matches) != 1:
+            raise ValueError('所选 PLC 服务已变化，请重新读取 Center。')
+        plc = OnlinePlcReadback(caller(matches[0]), selected['plc_type'], selected['ip'],
+                                identity=selected['identity'])
+        state = plc.snapshot()
+        mapping = dict(path='',segments=None,message='Center PLC · 实际位号 · 只读')
+        detail = '未核对原生 IO 映射'
+        panel = None
+        if data.get('scheme_root') and data.get('mapping_path'):
+            try:
+                _, path, _ = solution({'root':data['scheme_root']})
+                cfg = validate(read_config(path),data['suite'])
+                _, scheme_services, _ = native_clients(data['suite'],data,path)
+                status = plc.call('getPlcStatus')
+                if center_service_sample(status) != selected['identity'] or not match_plc(status,cfg):
+                    raise ValueError('所选 PLC 与当前方案参数不一致')
+                if cfg['service_name'] != selected['name'] or not any(
+                    row.get('name') == selected['name'] and service_address(endpoint,row) == selected['address']
+                    for row in scheme_services('plc')):
+                    raise ValueError('所选服务与当前方案不同')
+                meta = display_mapping(dict(data,path=str(path)),verify_live=True)
+                if meta.get('plc_service') != selected['name']:
+                    raise ValueError('IO 映射的 PLC 服务与所选服务不同')
+                panel = WorkstationPanel.discover(data['suite'], meta, cfg, strict_plc=True)
+                if panel is None:
+                    raise ValueError('未找到可用的原生 IO 映射')
+                state = panel.snapshot()
+                panel.assert_control_route(state)
+                mapping = panel.numbering(state)
+                self.config = cfg
+            except (ValueError, ConnectionError, OSError, TimeoutError) as exc:
+                if panel is not None:
+                    panel.close()
+                panel = None
+                detail = str(exc)
+                state = plc.snapshot()
+        if panel is None:
+            state['read_only_reason'] = detail
+        else:
+            self.panel_adapter = panel
+        self.adapter = WorkstationPlcView(panel) if panel else plc
+        self.numbering = mapping
+        self.emit('io_mapping', **mapping)
+        self.emit('connected','已复用 Center PLC · '+('实际位号只读' if panel is None else '已核对原生 IO 映射'),
+                  **state)
+
     def command(self, data):
         action = data.get('action')
         if action == 'config':
@@ -703,8 +766,43 @@ class Worker:
             self.emit('viz_exported', message, result=result)
         elif action == 'connect':
             if self.adapter: raise ValueError('已经连接，请先断开。')
+            if data.get('center_pick'):
+                with self.adapter_lock:
+                    self.connect_center_service(data)
+                return
+            if data.get('force_direct') is True:
+                from station_io_config import read_config, validate
+                config=validate(read_config(Path(data['path'])),data['suite'])
+                with self.adapter_lock:
+                    adapter=InstalledAdapter(data['suite'],config,force_direct=True)
+                    try:
+                        state=adapter.snapshot()
+                    except Exception:
+                        adapter.close()
+                        raise
+                    self.config=config
+                    self.adapter=adapter
+                    self.numbering=dict(path='',segments=None,message='PLC 直连 · 实际位号')
+                    self.emit('io_mapping', **self.numbering)
+                    self.emit('connected','PLC 直连已读回 · 输出保持锁定。',**state)
+                return
             self.config = load_io_config(data['path'], data['suite'])
             mapping_error = None
+            reuse = data.get('scheme_root')
+            plc_reader = None
+            if reuse:
+                from station_io_config import solution, native_clients, native_plc_service, validate, read_config
+                from workstation_panel import WorkstationPanel
+                _, scheme_path, _ = solution({'root': reuse})
+                if scheme_path.resolve() != Path(data['path']).resolve():
+                    raise ValueError('所选 PLC 文件不属于当前方案。')
+                self.config = validate(read_config(scheme_path),data['suite'])
+                endpoint = WorkstationPanel.endpoints(dict(config_path=str(scheme_path),hub_address=data.get('hub_address')))[0]
+                data = dict(data,hub_address=endpoint)
+                _, services, caller = native_clients(data['suite'],data,scheme_path)
+                row = native_plc_service(services,self.config)
+                kind = self.config['plc_type']
+                plc_reader = OnlinePlcReadback(caller(row),kind,self.config[kind]['ip'],expected=self.config)
             try:
                 numbering = display_mapping(data,verify_live=True)
             except ValueError as error:
@@ -715,20 +813,22 @@ class Worker:
                 try:
                     if not mapping_error:
                         try:
-                            self.panel_adapter=WorkstationPanel.discover(data['suite'],numbering,self.config)
+                            self.panel_adapter=WorkstationPanel.discover(data['suite'],numbering,self.config,strict_plc=bool(reuse))
                         except (ValueError,ConnectionError) as error:
                             mapping_error=error
                     if self.panel_adapter:self.adapter=WorkstationPlcView(self.panel_adapter)
                     else:
                         if numbering.get('plc_service')!=numbering.get('configured_service') and not mapping_error:
                             mapping_error=ValueError('IO 映射服务名称不同，在线路由尚未确认。')
-                        self.adapter=OnlinePlcReadback.discover(data['suite'],numbering,self.config,not mapping_error)
+                        self.adapter=plc_reader if reuse else OnlinePlcReadback.discover(data['suite'],numbering,self.config,not mapping_error)
                         if getattr(self.adapter,'read_only',False):
                             numbering=dict(path='',segments=None,message='在线 PLC 只读 · 显示实际位号。')
                         elif mapping_error:
                             raise mapping_error
                         elif self.adapter is None:
                             self.adapter=InstalledAdapter(data['suite'],self.config)
+                    if reuse and self.panel_adapter:
+                        plc_reader.snapshot()
                     state=self.panel_snapshot()
                     if state.get('read_only'):
                         state['read_only_reason']='PLC 有读回 · '+(str(mapping_error) if mapping_error else '未确认可写路由')

@@ -10,8 +10,8 @@ public partial class Tool {
     WrapPanel sceneViewTools, sceneVizActions;
     Grid sceneActionGroups;
     Button sceneImportCloudButton, sceneReuseMatchButton, sceneStopAction;
-    Button sceneChangeCaptureProject,sceneCaptureMenu,sceneSyncButton;
-    TextBlock sceneModelStep,sceneCaptureStep,sceneMatchStep;
+    Button sceneChangeCaptureProject,sceneCaptureMenu,sceneSyncButton,sceneThicknessButton,sceneNudgeButton;
+    TextBlock sceneModelStep,sceneCaptureStep,sceneMatchStep,sceneThicknessStatus;
 
     FrameworkElement BuildSceneAcquisitionActions() {
         sceneActionGroups=new Grid { Margin=new Thickness(0,0,0,8) };
@@ -20,12 +20,16 @@ public partial class Tool {
         sceneModelButton=SLButton("选择物体",SceneChooseObject);
         sceneModelButton.MaxWidth=275;
         sceneVizChooseButton=SLButton("选 Viz 物体",SceneShowVizObjects);
-        sceneModelStep=AddSceneActionGroup("1  选物体",sceneModelButton,sceneVizChooseButton,
-            SLButton("选面加厚",()=>ThicknessApp.Show(sceneStlPath.Text,sceneStlScale==.001?"mm":"m",file=>{
-              if(!String.Equals(file,sceneStlPath.Text,StringComparison.OrdinalIgnoreCase))return;
-              SceneInvalidate();SceneClearGeometry();
-              if(!sceneBusy)ScenePreview();
-          })));
+        sceneThicknessButton=SLButton("选面加厚",OpenSceneThickness);
+        sceneModelStep=AddSceneActionGroup("1  选物体",sceneModelButton,sceneVizChooseButton,sceneThicknessButton);
+        sceneThicknessStatus=SLText("");
+        sceneThicknessStatus.FontSize=12;
+        sceneThicknessStatus.TextWrapping=TextWrapping.Wrap;
+        sceneThicknessStatus.Margin=new Thickness(0,5,0,6);
+        sceneThicknessStatus.Visibility=Visibility.Collapsed;
+        ((Panel)sceneModelStep.Parent).Children.Add(sceneThicknessStatus);
+        DisabledHint(sceneThicknessButton,()=>sceneThicknessReading?"正在读取模型…":
+            SceneFollowingViz&&LiveSceneShown&&sceneFollowName.Length>0?"请在 Viz 点选具体子物体。":"先选中一个 STL 或一个 Viz 场景模型。");
 
         sceneSolutionButton=SLButton("选择拍照工程",SceneChooseSolution);
         sceneCaptureButton=SLButton("拍照",SceneCaptureAndLocate);
@@ -99,12 +103,14 @@ public partial class Tool {
         var options=new StackPanel { Margin=new Thickness(5) };
         Popup optionsPopup;
         var menu=SceneActionPopup("Viz 选项",options,out optionsPopup);
-        options.Children.Add(liveSceneFollow);
+        InitSceneVizFollow();
         options.Children.Add(SceneMenuButton(optionsPopup,"适应 Viz 场景",LiveFitScene));
-        options.Children.Add(SceneMenuButton(optionsPopup,"断开同步",LiveDisconnect));
+        options.Children.Add(SceneMenuButton(optionsPopup,"刷新所选模型",()=>RefreshSceneVizMesh()));
+        options.Children.Add(SceneMenuButton(optionsPopup,"关闭自动同步",()=>SetSceneVizFollow(false)));
         sceneSyncButton=SLButton("同步 Viz",SyncSceneViz);
         ConfigureWorkspaceButtonMotion(sceneSyncButton);
         sceneVizActions.Children.Add(sceneSyncButton);
+        sceneVizActions.Children.Add(sceneAutoViz);
         sceneVizActions.Children.Add(menu);
         liveSceneState.VerticalAlignment=VerticalAlignment.Center;
         liveSceneState.Margin=new Thickness(0,0,8,5);
@@ -115,7 +121,7 @@ public partial class Tool {
         if(liveBusy||liveLoading||sceneBusy||sceneRepeatRunning)return;
         bool same=String.IsNullOrWhiteSpace(sceneVizProject)||(!String.IsNullOrWhiteSpace(liveProject)&&
             SameConfigurationPath(sceneVizProject,liveProject));
-        liveSceneFollow.IsChecked=true;
+        SetSceneVizFollow(true);
         if(liveConnected&&!livePointsOnly&&liveScene!=null&&same) {
             LiveResumeViews();
             if(liveSceneVisual.Content!=null)LiveFitScene();
@@ -134,6 +140,9 @@ public partial class Tool {
         sceneShowCloud.Click+=(s,e)=>SceneVisibility();
         sceneTcpPick.Click+=(s,e)=>SceneBeginTcpPick();
         foreach (var control in new[]{sceneShowCad,sceneShowCloud,sceneMoveCad,sceneTcpPick}) sceneViewTools.Children.Add(control);
+        sceneNudgeButton=SLButton("位姿微调",SceneNudgeDialog);
+        sceneNudgeButton.Visibility=Visibility.Collapsed;
+        sceneViewTools.Children.Add(sceneNudgeButton);
         sceneViewTools.Children.Add(SLButton("适应画面",()=>SceneFit(true)));
         var modelTools=new StackPanel { Margin=new Thickness(8) };
         var modelPopup=new Popup { StaysOpen=false,AllowsTransparency=true,Placement=PlacementMode.Bottom,Child=SLCard(modelTools) };
@@ -167,10 +176,16 @@ public partial class Tool {
         bool busy=sceneBusy||sceneRepeatRunning,model=SceneModelReady(),cloud=SceneCloudReady();
         bool camera=sceneIp.Length>0;
         bool canStart=!busy&&!sceneVizPickView;
+        if(sceneNudgeButton!=null)sceneNudgeButton.Visibility=canStart&&sceneCad!=null&&sceneMoveCad.IsChecked==true?Visibility.Visible:Visibility.Collapsed;
         sceneActionGuide.Text=busy?"正在处理场景数据":!model?"选择定位物体":sceneConfirmed?"位置已确认":sceneResult!=null||sceneManualEdited?
             "检查叠加结果，确认位置":cloud?"选区并匹配":camera?"拍照或导入点云":"导入点云，或选择 Vision 工程后拍照";
         sceneActionGuide.Visibility=busy&&!sceneFocus?Visibility.Visible:Visibility.Collapsed;
-        sceneModelStep.Text=model?sceneEntry.name:"未选物体";
+        bool vizModel=SceneFollowingViz&&LiveSceneShown&&sceneFollowGuid.Length>0;
+        bool unresolvedViz=SceneFollowingViz&&LiveSceneShown&&sceneFollowName.Length>0&&!vizModel;
+        sceneModelStep.Text=sceneFollowName.Length>0?"Viz 选中 · "+sceneFollowName:model?"定位物体 · "+sceneEntry.name:"未选物体";
+        sceneModelStep.ToolTip=sceneModelStep.Text;
+        sceneThicknessButton.IsEnabled=!busy&&!sceneThicknessReading&&!unresolvedViz&&(vizModel||model);
+        sceneThicknessButton.ToolTip=sceneThicknessButton.IsEnabled?(vizModel?"加厚："+sceneFollowName:"加厚："+sceneEntry.name):sceneThicknessButton.ToolTip;
         sceneCaptureStep.Text=cloud?Path.GetFileName(sceneCloudPath.Text):camera?
             (sceneVisionName.Length>0?sceneVisionName:"相机已配置"):"可导入点云，拍照需先选工程";
         sceneMatchStep.Text=sceneConfirmed?"位置已确认":sceneResult!=null||sceneManualEdited?
@@ -188,7 +203,8 @@ public partial class Tool {
         sceneReuseMatchButton.IsEnabled=sceneRegisterButton.IsEnabled;
         sceneStopAction.Visibility=busy?Visibility.Visible:Visibility.Collapsed;
         ActionPriority(sceneSolutionButton,!camera&&model&&!cloud);
-        ActionPriority(sceneModelButton,!model);
+        ActionPriority(sceneModelButton,!model&&!vizModel);
+        ActionPriority(sceneThicknessButton,vizModel&&sceneThicknessButton.IsEnabled);
         ActionPriority(sceneCaptureButton,sceneCaptureButton.IsEnabled&&!cloud);
         ActionPriority(sceneImportCloudButton,sceneImportCloudButton.IsEnabled&&!cloud&&!camera);
         ActionPriority(sceneRegisterButton,sceneRegisterButton.IsEnabled&&sceneResult==null);

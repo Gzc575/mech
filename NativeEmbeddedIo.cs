@@ -28,6 +28,8 @@ public partial class Tool {
   while(footer!=null&&!(footer is Border))footer=LogicalTreeHelper.GetParent(footer);
   ioLegacyFooter=footer as Border;
   tabs.Items.Insert(0,ioBoardTab);
+  RegisterIoWorkspaceTab(ioBoardTab,"io_tab_board","IO 总表");
+  RegisterIoWorkspaceTab(ioLinkTab,"io_tab_联动","IO 联动");
   foreach(var tab in new[]{ioOverviewTab,allIoTab,directIoTab,ioBoardTab,ioLinkTab}){
    tab.Visibility=Visibility.Collapsed;
    tab.IsTabStop=false;
@@ -67,6 +69,7 @@ public partial class Tool {
    button.Padding=new Thickness(12,3,12,3);
   }
   left.Children.Add(ioTableButton);left.Children.Add(ioLinkButton);
+  left.Children.Add(BuildIoWorkspaceGrip(tabs));
   ioSourceChoice=new ComboBox{Tag="GlassSelect",Width=166,Height=38,VerticalContentAlignment=VerticalAlignment.Center,
    ItemsSource=new[]{"本机方案 IO","StationRobot","设备直连"},SelectedIndex=0};
   ioSourceChoice.ToolTip="默认读取配置区当前方案。切换来源前，请先断开当前连接。";ToolTipService.SetShowOnDisabled(ioSourceChoice,true);
@@ -96,6 +99,37 @@ public partial class Tool {
   ioBoardView.NavigationChanged=SyncIoNavigation;
   tabs.SelectionChanged+=(s,e)=>{if(e.OriginalSource==s)SyncIoNavigation();};
   tabs.SelectedItem=ioOverviewTab;SyncIoNavigation();
+ }
+ TextBlock BuildIoWorkspaceGrip(TabControl tabs){
+  var grip=SLText("⠿ 拖入调试工作区");
+  grip.Margin=new Thickness(8,0,8,0);
+  grip.VerticalAlignment=VerticalAlignment.Center;
+  grip.Background=Brushes.Transparent;
+  grip.Cursor=System.Windows.Input.Cursors.SizeAll;
+  grip.ToolTip="将当前 IO 页拖到已打开的调试工作区，也可右键加入。";
+  Func<string> current=()=>{
+   var tab=tabs.SelectedItem as TabItem;
+   string key;
+   return tab!=null&&ioWorkspaceTabKeys.TryGetValue(tab,out key)?key:null;
+  };
+  var menu=new ContextMenu();
+  var add=new MenuItem{Header="加入调试工作区"};
+  add.Click+=(s,e)=>{string key=current();if(key!=null)OpenDebugWorkspace().Add(key);};
+  menu.Items.Add(add);grip.ContextMenu=menu;
+  Point start=new Point();
+  string dragging=null;
+  grip.PreviewMouseLeftButtonDown+=(s,e)=>{dragging=current();start=e.GetPosition(grip);};
+  grip.PreviewMouseLeftButtonUp+=(s,e)=>dragging=null;
+  grip.MouseLeave+=(s,e)=>{if(System.Windows.Input.Mouse.LeftButton!=System.Windows.Input.MouseButtonState.Pressed)dragging=null;};
+  grip.MouseMove+=(s,e)=>{
+   if(e.LeftButton!=System.Windows.Input.MouseButtonState.Pressed){dragging=null;return;}
+   if(dragging==null)return;
+   var delta=e.GetPosition(grip)-start;
+   if(Math.Abs(delta.X)<SystemParameters.MinimumHorizontalDragDistance&&Math.Abs(delta.Y)<SystemParameters.MinimumVerticalDragDistance)return;
+   string key=dragging;dragging=null;
+   DragDrop.DoDragDrop(grip,new DataObject(GzcDebugWorkspace.DragFormat,key),DragDropEffects.Move);
+  };
+  return grip;
  }
  void RefreshIoSelectorLock(){
   if(ioSourceChoice==null)return;

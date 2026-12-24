@@ -164,8 +164,12 @@ def path_is(actual, expected):
     return bool(actual) and os.path.normcase(os.path.abspath(actual)) == os.path.normcase(str(expected))
 
 
-def native_clients(suite, request, path):
-    native_config(suite)
+def hub_services(suite, request, path=""):
+    """Read service registrations from the designated Mech-Mind Hub."""
+    source = Path(suite) / "Communication Component" / "src"
+    if not source.is_dir():
+        raise ValueError("当前 Mech-Mind 安装目录缺少通信组件。")
+    sys.path.insert(0, str(source))
     from unified_service.caller import HubCaller, ServiceCaller
     endpoint = WorkstationPanel.endpoints({"hub_address": request.get("hub_address"),
                                            "config_path": str(path)})[0]
@@ -175,12 +179,62 @@ def native_clients(suite, request, path):
         return call(hub, "serviceStatuses", {"filter": {"type": kind}}) or []
 
     def caller(row):
-        server = endpoint.rsplit(":", 1)[0]
-        address = row["ip"]
-        if address in ("127.0.0.1", "localhost", "0.0.0.0"):
-            address = server
-        return ServiceCaller(address=address + ":" + str(row["port"]))
+        return ServiceCaller(address=service_address(endpoint, row))
 
+    return endpoint, services, caller
+
+
+def service_address(endpoint, row):
+    server = endpoint.rsplit(":", 1)[0]
+    address = row["ip"]
+    if address in ("127.0.0.1", "localhost", "0.0.0.0", "::"):
+        address = server
+    return address + ":" + str(row["port"])
+
+
+def online_plc_identity(status):
+    kind = status.get("plc_type")
+    keys = ("ip", "di_tag", "do_tag", "heartbeat") if kind == "ab" else (
+        "ip", "rack", "slot", "db_number", "di_start_byte", "di_length",
+        "do_start_byte", "do_length", "heartbeat")
+    if kind not in ("ab", "siemens") or any(status.get(key) is None for key in keys):
+        raise ValueError("PLC 协议或在线参数不完整。")
+    ipaddress.IPv4Address(status["ip"])
+    return dict(plc_type=kind, **{key:status[key] for key in keys})
+
+
+def center_service_sample(status):
+    age = status.get("cache_age_ms")
+    if status.get("connected") is not True:
+        raise ValueError("PLC 服务未连接。")
+    if status.get("cache_ok") is not True or type(age) not in (int, float) or not 0 <= age <= 1000:
+        raise ValueError("PLC 没有有效读回或读回已过期。")
+    return online_plc_identity(status)
+
+
+def discover_center_plcs(suite, request):
+    endpoint, services, caller = hub_services(suite, request)
+    output = []
+    for row in services("plc"):
+        item = dict(name=row.get("name",""), address=service_address(endpoint,row),
+                    hub_address=endpoint, ready=False)
+        try:
+            status = call(caller(row), "getPlcStatus")
+            item.update(ip=status.get("ip"), plc_type=status.get("plc_type"),
+                        cache_age_ms=status.get("cache_age_ms"))
+            item.update(identity=center_service_sample(status),ready=True)
+        except (ValueError, ConnectionError, OSError, TimeoutError) as exc:
+            item["problem"] = str(exc)
+        output.append(item)
+    keys = [(item["name"],item["address"]) for item in output]
+    for item,key in zip(output,keys):
+        if not item["name"] or keys.count(key)!=1:
+            item.update(ready=False,problem="PLC 服务身份不唯一。")
+    return dict(hub=endpoint, devices=output)
+
+
+def native_clients(suite, request, path):
+    _, services, caller = hub_services(suite, request, path)
     centers = services("center_plc_io_config")
     if len(centers) != 1:
         raise ValueError("当前工作站未找到唯一的 Mech-Center PLC 配置服务。")
@@ -205,15 +259,22 @@ def match_plc(actual, expected):
     return actual.get("plc_type") == kind and all(actual.get(key) == value for key, value in target.items())
 
 
-def runtime_plc(services, caller, raw):
+def native_plc_service(services, raw):
     candidates = [row for row in services("plc") if row.get("name") == raw["service_name"]]
     if len(candidates) != 1:
-        raise ValueError("当前方案的 PLC 服务还未就绪，请重试。")
-    status = call(caller(candidates[0]), "getPlcStatus")
+        raise ValueError("未找到当前方案的唯一 PLC 服务，请核对 Mech-Center。")
+    return candidates[0]
+
+
+def runtime_plc(services, caller, raw):
+    return verify_plc_sample(call(caller(native_plc_service(services, raw)), "getPlcStatus"), raw)
+
+
+def verify_plc_sample(status, raw):
     if not match_plc(status, raw):
         raise ValueError("正在运行的 PLC 服务使用其他配置，请在 Mech-Center 核对。")
     age = status.get("cache_age_ms")
-    if not status.get("connected") or not status.get("cache_ok") or age is None or age > 1000:
+    if not status.get("connected") or not status.get("cache_ok") or type(age) not in (int, float) or not 0 <= age <= 1000:
         raise ValueError("PLC 服务已启动，尚无有效 IO 读回。")
     return status
 
@@ -317,8 +378,10 @@ def bind_viz(request, root, path, maps, suite, raw):
 
 
 def run(request):
-    root, path, maps = solution(request)
     action, suite = request["action"], request["suite"]
+    if action == "list_center_plcs":
+        return discover_center_plcs(suite, request)
+    root, path, maps = solution(request)
     if action == "inspect":
         raw = {}
         revision = ""
@@ -377,6 +440,15 @@ def run(request):
         return dict(message="已读取在线 PLC 参数 · 核对后保存",
                     config=dict(plc_type=kind, service_name=row["name"], **{kind: fields}))
     raw = validate(read_config(path), suite)
+    if action in ("status_native", "start_native"):
+        center, services, caller = native_clients(suite, request, path)
+        if action == "start_native":
+            status = connect_native(center, services, caller, raw)
+        else:
+            if not call(center, "getPlcServiceStatus").get("running"):
+                return dict(message="当前方案 PLC 服务未运行。")
+            status = runtime_plc(services, caller, raw)
+        return dict(message="当前方案 PLC 匹配 · {} · {} ms".format(status["ip"], status["cache_age_ms"]))
     if action == "bind":
         return bind_viz(request, root, path, maps, suite, raw)
     raise ValueError("未知的 IO 配置操作。")

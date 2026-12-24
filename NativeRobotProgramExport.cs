@@ -40,7 +40,7 @@ public partial class Tool {
    +"\n控制器目录 "+Json.Str(upload,"remote_folder");
  }
  void ShowRobotProgramExport(){ShowRobotProgramExport(false);}
- async void ShowRobotProgramExport(bool commissioning){
+ async void ShowRobotProgramExport(bool commissioning,string inspectedSource=null,string inspectedDigest=null){
   if(stationCommissionWindow!=null){stationCommissionWindow.Activate();return;}
   if(commissioning&&StandardTargetAdapter()=="rokae_xcore"){
    var monitor=new StackPanel();
@@ -52,9 +52,10 @@ public partial class Tool {
    stationCommissionWindow.Closed+=(sender,e)=>stationCommissionWindow=null;
    stationCommissionWindow.Show();return;
   }
-  string solution=E<TextBox>("Solution").Text.Trim();
+  string selectedSolution=E<TextBox>("Solution").Text.Trim();
+  string solution=inspectedSource==null?selectedSolution:"";
   if(commissioning&&solution.Length==0){Message("请先新建联调方案。");return;}
-  string source=solution.Length==0?PickFile("已保存的 Viz 工程 (*.viz;*.json)|*.viz;*.json"):solution;
+  string source=inspectedSource??(solution.Length==0?PickFile("已保存的 Viz 工程 (*.viz;*.json)|*.viz;*.json"):solution);
   if(source==null)return;
   var script=Quote(Path.Combine(home,"程序","robot_program_export.py"));
   var args="-I -X utf8 -B "+script;
@@ -65,8 +66,11 @@ public partial class Tool {
        (solution.Length==0?"":" --solution"));}
   catch(Exception ex){Message(ex.GetBaseException().Message);return;}
   if(stationCommissionWindow!=null){stationCommissionWindow.Activate();return;}
-  if(!String.Equals(solution,E<TextBox>("Solution").Text.Trim(),StringComparison.OrdinalIgnoreCase)){
+  if(!String.Equals(selectedSolution,E<TextBox>("Solution").Text.Trim(),StringComparison.OrdinalIgnoreCase)){
    Message("当前方案已切换，请重新打开机器人程序导出。");return;
+  }
+  if(inspectedDigest!=null&&inspectedDigest!=Json.Str(result,"source_sha256")){
+   Message("Viz 文件有新修改，请先回标准接口重新读取。");return;
   }
   source=Json.Str(result,"workflow");
   string robotModel=Json.Str(result,"robot_model");
@@ -119,7 +123,7 @@ public partial class Tool {
   var address=SLField(panel,"视觉工控机 IPv4","");
   var port=SLField(panel,"接口端口","50000");
   var execute=new CheckBox{Content="执行已确认全为关节运动的在线路径",Margin=new Thickness(0,4,0,8)};
-  if(!autoCapture)panel.Children.Add(execute);
+  if(!autoCapture&&inspectedSource==null)panel.Children.Add(execute);
   var tool=autoCapture?new TextBox():SLField(panel,"路径返回的工具编号","");
   var controllerToolLabel=SLText("控制器运动工具");
   if(!commissioning)panel.Children.Add(controllerToolLabel);
@@ -137,7 +141,7 @@ public partial class Tool {
   profiles.SelectionChanged+=(s,e)=>{
    var profile=selectedProfile();
    var native=Json.Str(profile,"output")=="native";
-   execute.IsEnabled=native&&!autoCapture;
+   execute.IsEnabled=native&&!autoCapture&&inspectedSource==null;
    if(!execute.IsEnabled)execute.IsChecked=false;
    string toolInput=Json.Str(profile,"tool_input");
    abbTool.IsEnabled=toolInput.Length>0;
@@ -225,7 +229,7 @@ public partial class Tool {
   Window dialog=null;
   Button save=null;
   save=SLButton("导出程序",async ()=>{
-   if(!String.Equals(solution,E<TextBox>("Solution").Text.Trim(),StringComparison.OrdinalIgnoreCase)){
+   if(!String.Equals(selectedSolution,E<TextBox>("Solution").Text.Trim(),StringComparison.OrdinalIgnoreCase)){
     status.Text="当前方案已切换，请重新打开导出窗口。";return;
    }
    var chosen=points.SelectedItem as ComboBoxItem;

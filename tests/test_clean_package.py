@@ -23,12 +23,19 @@ class CleanPackageTests(unittest.TestCase):
                 target.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(ROOT / name, target)
             (root / EXECUTABLE).write_bytes(b"test fixture")
+            manifest = "IoBoard/runtime-files.txt"
+            (root / manifest).parent.mkdir()
+            (root / manifest).write_text("runtime/pythonw.exe\n", encoding="utf-8")
+            io_runtime = root / "IO总表/runtime"
+            io_runtime.mkdir(parents=True)
+            (io_runtime / "pythonw.exe").write_bytes(b"IO runtime fixture")
             old_files = (
                 "settings.json", "io_settings.json", "station-setup.json",
                 "程序/settings.json", "界面/旧站.msoln", "程序/cache/private.py",
                 "旧方案/Viz-Workflow.viz", "旧方案/工件识别.vis",
                 "离线机器人模型/GP12/gp12.urdf", "model_library/夹具.stl",
                 "model_library/工件.obj", "logs/old.log", "data/history.json",
+                "界面/程序示教/fanuc/model.js", "界面/程序示教/fanuc/LR-Mate-200iD.model.json",
             )
             for name in old_files:
                 file = root / name
@@ -41,6 +48,7 @@ class CleanPackageTests(unittest.TestCase):
             with ZipFile(first) as release, ZipFile(second) as another:
                 self.assertTrue(set(old_files).isdisjoint(release.namelist()))
                 self.assertIn("程序/solution_transfer.py", release.namelist())
+                self.assertIn("界面/程序示教/fanuc/diagnostics.js", release.namelist())
                 html = release.read(TEACHING_PAGE).decode()
                 self.assertEqual(MODEL_ASSETS.search(html).group(),
                                  '<script id="model-assets" type="application/json">null</script>')

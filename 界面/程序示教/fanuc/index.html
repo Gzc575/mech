@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MECH-GZC · 发那科程序调试</title>
+<link rel="stylesheet" href="page.css">
+<script defer src="../rl-three.js"></script>
+<script defer src="diagnostics.js"></script>
+<script defer src="preview.js"></script>
+</head>
+<body>
+<header class="brand"><strong>MECH-GZC</strong><span>发那科 · 程序调试</span></header>
+<main>
+ <header class="toolbar">
+  <div class="actions">
+   <span class="identity">FANUC LR Mate 200iD</span>
+   <button id="step">单步仿真</button><button id="run" class="primary">运行仿真</button>
+   <button id="restart">重新运行</button><button id="stop" disabled>停止</button>
+  </div>
+  <div class="actions">
+   <span id="connection">控制柜未连接</span><span class="segments"><button aria-pressed="true">仿真</button><button disabled title="柜内接口尚未接入">实机</button></span>
+   <label class="button">打开 LS<input id="file" type="file" accept=".ls" hidden></label>
+   <label class="button">载入三维模型<input id="modelFile" type="file" accept=".json" hidden></label>
+   <button id="sample">打开示例</button><button id="readController" disabled title="柜内接口尚未接入">读取控制柜正文</button>
+  </div>
+ </header>
+ <div class="workspace">
+  <section class="panel editor" aria-label="LS 程序">
+   <header class="panelHead"><strong id="fileName">程序</strong><button id="copy">复制正文</button></header>
+   <div id="source" tabindex="0" aria-label="程序正文"></div>
+   <footer class="panelFoot"><span>FANUC LS</span><span id="programCount"></span></footer>
+  </section>
+  <section class="panel inspector">
+   <header class="panelHead"><h2>执行状态</h2></header>
+   <div class="inspectBody">
+    <div class="state" role="status"><strong id="state"></strong><span id="line"></span></div>
+    <p id="stepDetail"></p>
+    <div class="section"><h3>程序步骤</h3><ol id="steps"></ol></div>
+    <details class="section" id="teachPoints">
+     <summary>用保存点编排流程</summary>
+     <div class="pointSave"><input id="pointName" aria-label="点名称" maxlength="48" placeholder="点名称"><button id="savePoint" disabled>保存选中点</button></div>
+     <div id="pointRoles"></div>
+     <button id="assemble" disabled>生成预览程序</button>
+     <p id="pointsStatus" class="muted" role="status">点选程序里的移动步骤后可保存。</p>
+    </details>
+    <div class="section"><h3>夹具 IO</h3><div id="io"></div></div>
+    <div class="section"><h3>导入检查</h3><p id="issue"></p><p class="muted">本页预览 GP1 六轴 J / P / FINE 和虚拟 DO。离线速度为关节插值估算。</p></div>
+    <details class="section" id="diagnostics">
+     <summary>仿真记录</summary>
+     <div class="diagnosticFilters">
+      <label>批次<select id="logBatch" aria-label="日志批次"><option value="">全部</option></select></label>
+      <label>结果<select id="logResult" aria-label="日志结果"><option value="">全部</option><option value="已拦截">已拦截</option><option value="已停止">已停止</option><option value="完成">完成</option></select></label>
+     </div>
+     <ol id="logRows" aria-label="离线操作记录"></ol>
+     <details id="logExportPreview">
+      <summary>预览诊断导出</summary>
+      <p class="muted">包含当前筛选的批次、时间、操作、行号、虚拟 IO 和结果。</p>
+      <pre id="logPreview" aria-label="诊断 JSON 预览"></pre>
+      <button id="logDownload">导出 JSON</button>
+     </details>
+    </details>
+   </div>
+  </section>
+  <section class="panel simulator">
+   <header class="panelHead"><h2>三维仿真</h2><div class="actions"><button id="fit">适应</button><button id="path" aria-pressed="true">轨迹</button></div></header>
+   <div id="viewport">
+    <span class="viewNote">法兰轨迹 · 无自定义 TCP</span>
+    <span class="viewLegend"><i></i>计划 <i></i>已走</span>
+   </div>
+   <div class="readout"><span id="flange"></span><span id="axes"></span></div>
+   <footer class="panelFoot"><label for="rate">仿真 <output id="rateLabel">1.0×</output></label><input id="rate" type="range" min=".25" max="3" step=".25" value="1"></footer>
+  </section>
+ </div>
+</main>
+</body>
+</html>

@@ -95,6 +95,18 @@ def rpc_pose(r,guid,local):
     result=json.loads(raw) if raw else {}
     if result is False or isinstance(result,dict) and result.get('ok') is False:raise ValueError('Viz 拒绝本次位姿更新。')
 
+def source_stl(project, obj):
+    path=obj.get('model_path')
+    if not isinstance(path,str) or not path or Path(path).suffix.lower()!='.stl':
+        raise ValueError('该 Viz 物体未报告可核对的原始 STL。')
+    project=Path(project).resolve(strict=True)
+    if not project.is_dir():
+        project=project.parent
+    original=(project/path).resolve(strict=True)
+    if not original.is_relative_to(project) or not original.is_file():
+        raise ValueError('原始 STL 不在当前 Viz 工程内，不能原位替换。')
+    return original
+
 def execute(q,r=None,writer=None):
     r=r or Reader();writer=writer or rpc_pose
     try:
@@ -102,6 +114,23 @@ def execute(q,r=None,writer=None):
         attach(r,q.get('source') if action=='select' else binding.get('source'))
         if action=='apply':stopped(r)
         guid=q.get('guid') if action=='select' else binding.get('guid')
+        if action=='source_stl':
+            stopped(r)
+            _,obj=objects(r,guid)
+            if obj.get('name')!=binding.get('name'):
+                raise ValueError('Viz 物体标识已变化，请重新点选。')
+            original=source_stl(r.project,obj)
+            r.guard()
+            return dict(stl=str(original))
+        if action=='display_mesh':
+            _,obj=objects(r,guid)
+            if obj.get('name')!=binding.get('name'):
+                raise ValueError('Viz 物体标识已变化，请重新点选。')
+            item=r.object_mesh(obj,q.get('known_mesh_token'))
+            r.guard()
+            if item is None:
+                raise ValueError('所选物体没有可显示的网格。')
+            return dict(item=item)
         rows,obj=objects(r,guid);v,idx,digest,token=geometry(r,obj)
         if action=='select':
             path=Path(q['cache'])/(hashlib.sha256((normalized(r.project)+'|'+guid).encode()).hexdigest()[:16]+'_'+digest[:16]+'.stl')

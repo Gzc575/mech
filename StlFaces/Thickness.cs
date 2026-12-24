@@ -25,22 +25,29 @@ class ThicknessApp {
     readonly JavaScriptSerializer json=new JavaScriptSerializer();
     string path;
     bool busy,loaded,ready,closed,large;
+    bool canApplyOriginal=true;
 
     double yaw,pitch,width,radius;
     Point3D focus,center;
     Point down,previous;
     double[] bounds;
     bool dragged;
+    MouseButton? dragButton;
+    bool panGesture;
+    readonly Dictionary<int,int> triangleCounts=new Dictionary<int,int>();
     T Get<T>(string name) where T:class {return (T)win.FindName(name);}
     Button Btn(string n){return Get<Button>(n);}
     double Scale {get{return Get<ComboBox>("Units").SelectedIndex==0?1:1000;}}
     void Note(string msg){Get<TextBlock>("Status").Text=msg;}
     void State(){
-        Btn("Open").IsEnabled=!busy&&pending==0;
+        Btn("Open").IsEnabled=!busy&&pending==0&&verifyOriginal==null;
         Get<DockPanel>("Options").IsEnabled=!busy&&loaded&&pending==0;
-        Btn("Preview").IsEnabled=groups.Count>0;
-        Btn("Clear").IsEnabled=groups.Count>0;
-        Btn("Save").IsEnabled=Btn("Apply").IsEnabled=ready&&!busy&&pending==0;
+        bool idle=!busy&&pending==0;
+        Btn("Preview").IsEnabled=Btn("Clear").IsEnabled=loaded&&idle&&groups.Count>0;
+        Btn("Save").IsEnabled=ready&&idle;
+        Btn("Apply").IsEnabled=canApplyOriginal&&ready&&idle;
+        Get<CheckBox>("ShowOriginal").IsEnabled=ready&&idle;
+        if(!ready)Get<CheckBox>("ShowOriginal").IsChecked=false;
         win.Cursor=busy?Cursors.Wait:Cursors.Arrow;
     }
     void Start(){
@@ -95,7 +102,8 @@ class ThicknessApp {
         foreach(var g in groups)foreach(var model in g.members.Values)marks.Children.Add(model);
         Get<TextBlock>("Empty").Visibility=groups.Count==0?Visibility.Visible:Visibility.Collapsed;
         SelectGroup(active);
-        Note(groups.Count==0?"点选模型平面":"已选 "+groups.Count+" 组，共 "+FaceCount+" 个面");
+        int triangles=groups.SelectMany(group=>group.members.Keys).Sum(key=>triangleCounts[key]);
+        Note(groups.Count==0?"点选模型平面":"已选 "+groups.Count+" 组 / "+FaceCount+" 片平面 / "+triangles.ToString("N0")+" 个三角片");
         State();
     }
     void Remove(FaceGroup g){
@@ -159,9 +167,9 @@ class ThicknessApp {
         return res;
     }
     async Task Pick(Point p,bool preview){
-        if(!loaded||busy||closed)return;
+        if(!loaded||busy||closed||Get<RadioButton>("PanMode").IsChecked==true)return;
         int stamp=revision;
-        bool append=(Keyboard.Modifiers&ModifierKeys.Control)!=0;
+        bool append=Get<RadioButton>("AppendMode").IsChecked==true||(Keyboard.Modifiers&ModifierKeys.Control)!=0;
         var o=camera.Position+Offset(p);var d=camera.LookDirection;d.Normalize();
         if(preview)hovering=true;else {pending++;State();}
         await gate.WaitAsync();
@@ -169,6 +177,7 @@ class ThicknessApp {
             if(closed||preview&&(stamp!=revision||busy||pending>0))return;
             var res=await Request(new{op="pick",scale=Scale,origin=new[]{o.X,o.Y,o.Z},direction=new[]{d.X,d.Y,d.Z},known=cache.Keys.ToArray()});
             int key=(int)res["key"];
+            triangleCounts[key]=(int)res["triangles"];
             MeshGeometry3D geo;
             if(!cache.TryGetValue(key,out geo)){
                 geo=await Task.Run(()=>ReadGeometry());
@@ -184,10 +193,11 @@ class ThicknessApp {
     async Task Query(string op){
         if(busy||closed||pending>0)return;
         busy=true;ready=false;HideHover();
-        if(op!="preview"){Clear();cache.Clear();}
+        if(op!="preview"){Clear();cache.Clear();triangleCounts.Clear();}
         if(op=="load"){
             loaded=false;body.Geometry=null;
             Get<TextBlock>("FileName").Text=Path.GetFileName(path);
+            Get<TextBlock>("FileName").ToolTip=path;
             Get<TextBlock>("Size").Text="";Get<TextBlock>("Mode").Text="";
         }
         State();await gate.WaitAsync();
@@ -251,7 +261,8 @@ class ThicknessApp {
     void Dimensions(){
         Get<TextBlock>("Size").Text=string.Join(" × ",Enumerable.Range(0,3).Select(i=>((bounds[i+3]-bounds[i])*Scale).ToString("0.###")))+" mm";
     }
-    void Reset(){focus=center;yaw=-1.0;pitch=.55;width=radius*2.08*Math.Max(1,viewport.ActualWidth/Math.Max(viewport.ActualHeight,1));Update();}
+    void Reset(){yaw=-1.0;pitch=.55;FitView();}
+    void FitView(){focus=center;width=radius*2.08*Math.Max(1,viewport.ActualWidth/Math.Max(viewport.ActualHeight,1));Update();}
     void Update(){
         var v=new Vector3D(Math.Cos(yaw)*Math.Cos(pitch),Math.Sin(yaw)*Math.Cos(pitch),Math.Sin(pitch));
         camera.Position=focus+v*(radius*5);
@@ -295,6 +306,8 @@ class ThicknessApp {
         scene.Children.Add(body);
         var overlay=Get<Viewport3D>("Highlight");
         overlay.Camera=camera;
+        Get<CheckBox>("ShowOriginal").Checked+=(s,e)=>{overlay.Visibility=Visibility.Hidden;HideHover();};
+        Get<CheckBox>("ShowOriginal").Unchecked+=(s,e)=>overlay.Visibility=Visibility.Visible;
         var mark=new Model3DGroup();
         mark.Children.Add(new AmbientLight(Color.FromRgb(175,175,175)));
         mark.Children.Add(new DirectionalLight(Color.FromRgb(100,100,100),new Vector3D(-.4,.6,-1)));
@@ -302,22 +315,43 @@ class ThicknessApp {
         overlay.Children.Add(new ModelVisual3D{Content=mark});
         viewport.Children.Add(new ModelVisual3D{Content=scene});
         var pad=Get<Grid>("Pad");
-        pad.MouseDown+=(s,e)=>{if(!loaded)return;HideHover();down=previous=e.GetPosition(pad);dragged=false;pad.CaptureMouse();};
+        pad.MouseDown+=(s,e)=>{
+            if(!loaded||dragButton.HasValue)return;
+            if(e.ChangedButton!=MouseButton.Left&&e.ChangedButton!=MouseButton.Middle&&e.ChangedButton!=MouseButton.Right)return;
+            HideHover();down=previous=e.GetPosition(pad);dragged=false;dragButton=e.ChangedButton;
+            panGesture=dragButton!=MouseButton.Left||Get<RadioButton>("PanMode").IsChecked==true;
+            if(!pad.CaptureMouse())dragButton=null;
+        };
         pad.MouseMove+=(s,e)=>{
-            if(!pad.IsMouseCaptured){if(!busy&&loaded){pointer=e.GetPosition(pad);revision++;}return;}
+            if(!pad.IsMouseCaptured){if(!busy&&loaded&&Get<RadioButton>("PanMode").IsChecked!=true){pointer=e.GetPosition(pad);revision++;}return;}
             var p=e.GetPosition(pad);if(!dragged&&(p-down).Length<4)return;dragged=true;
-            if(e.LeftButton==MouseButtonState.Pressed){yaw-=(p.X-previous.X)*.009;pitch=Math.Max(-1.56,Math.Min(1.56,pitch+(p.Y-previous.Y)*.009));}
-            else focus+=Offset(previous)-Offset(p);
+            if(panGesture)focus+=Offset(previous)-Offset(p);
+            else{yaw-=(p.X-previous.X)*.009;pitch=Math.Max(-1.56,Math.Min(1.56,pitch+(p.Y-previous.Y)*.009));}
             previous=p;Update();
         };
-        pad.MouseUp+=async(s,e)=>{if(!pad.IsMouseCaptured)return;pad.ReleaseMouseCapture();if(!dragged&&e.ChangedButton==MouseButton.Left)await Pick(e.GetPosition(pad),false);};
+        pad.LostMouseCapture+=(s,e)=>dragButton=null;
+        pad.MouseUp+=async(s,e)=>{
+            if(!pad.IsMouseCaptured||e.ChangedButton!=dragButton)return;
+            bool select=!dragged&&!panGesture;
+            pad.ReleaseMouseCapture();
+            if(select)await Pick(e.GetPosition(pad),false);
+        };
         pad.MouseWheel+=(s,e)=>{if(!loaded)return;HideHover();var p=e.GetPosition(pad);var before=Offset(p);width=Math.Max(radius*.0001,Math.Min(radius*20,width*Math.Pow(.83,e.Delta/120.0)));focus+=before-Offset(p);Update();};
-        Btn("Fit").Click+=(s,e)=>{if(loaded){HideHover();Reset();}};
+        Btn("Fit").Click+=(s,e)=>{if(loaded){HideHover();FitView();}};
+        Btn("Front").Click+=(s,e)=>{if(loaded){HideHover();yaw=-Math.PI/2;pitch=0;FitView();}};
+        Btn("Top").Click+=(s,e)=>{if(loaded){HideHover();yaw=-Math.PI/2;pitch=1.55;FitView();}};
+        foreach(string mode in new[]{"PickMode","AppendMode","PanMode"})Get<RadioButton>(mode).Checked+=(s,e)=>{
+            HideHover();
+            Get<TextBlock>("PointerHelp").Text=mode=="PanMode"?"左键拖动平移 · 滚轮缩放 · 切回选面继续编辑":
+                mode=="AppendMode"?"单击添加或移除整片平面 · 左键拖动旋转 · 中键 / 右键平移":
+                "单击一片平面 · 左键拖动旋转 · 中键 / 右键平移 · 滚轮缩放";
+            pad.Cursor=mode=="PanMode"?Cursors.ScrollAll:Cursors.Arrow;
+        };
         Btn("Open").Click+=(s,e)=>{
             var dlg=new OpenFileDialog{Filter="STL 模型|*.stl"};
             if(dlg.ShowDialog()==true)Open(dlg.FileName);
         };
-        win.Drop+=(s,e)=>{var files=e.Data.GetData(DataFormats.FileDrop) as string[];if(files!=null&&files.Length==1)Open(files[0]);};
+        win.Drop+=(s,e)=>{var files=e.Data.GetData(DataFormats.FileDrop) as string[];if(verifyOriginal==null&&files!=null&&files.Length==1)Open(files[0]);};
         Btn("Apply").Click+=async(s,e)=>await ApplyOriginal();
         Btn("Save").Click+=(s,e)=>Save();
         Btn("Preview").Click+=async(s,e)=>await Query("preview");
@@ -349,14 +383,18 @@ class ThicknessApp {
         }finally{tool.CloseWorker();}
     }
     Action<string> applied;
+    Func<Task> verifyOriginal;
+    Func<MeshGeometry3D,MeshGeometry3D,string> refreshed;
     bool applying;
     async Task ApplyOriginal(){
-        if(!ready||busy||pending!=0)return;
+        if(!canApplyOriginal||!ready||busy||pending!=0)return;
         if(MessageBox.Show(win,"将先备份再替换原 STL，引用该文件的所有物体都会受影响。继续吗？\n"+path,
             "应用到原位置",MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
         applying=busy=true;State();await gate.WaitAsync();Note("正在备份并更新原 STL…");
+        var originalMesh=body.Geometry as MeshGeometry3D;
         string backup;
         try{
+            if(verifyOriginal!=null)await verifyOriginal();
             var result=await Request(new{op="apply",path,scale=Scale});
             backup=(string)result["backup"];
             ready=false;
@@ -367,13 +405,27 @@ class ThicknessApp {
         try{if(applied!=null)applied(path);}catch(Exception ex){warning="GZC 刷新失败 "+ex.Message+"。";}
         await Query("load");
         string status="原 STL 已更新。"+warning+"Viz 若仍显示旧模型，请重新加载。备份 "+backup;
+        if(loaded&&refreshed!=null){
+            try{status=refreshed(originalMesh,body.Geometry as MeshGeometry3D)+" 备份 "+backup;}
+            catch(Exception error){status+=" GZC 场景刷新失败："+error.Message;}
+        }
         Note(loaded?status:"原文件已更新，重新载入失败。备份 "+backup);
         Get<TextBlock>("Status").ToolTip=status;
     }
-    public static void Show(string file,string unit,Action<string> applied=null){
+    public static void Show(string file,string unit,Action<string> applied=null,bool canApplyOriginal=true,Func<Task> verifyOriginal=null,
+                            Func<MeshGeometry3D,MeshGeometry3D,string> refreshed=null){
         var tool=new ThicknessApp();
         tool.applied=applied;
+        tool.canApplyOriginal=canApplyOriginal;
+        tool.verifyOriginal=verifyOriginal;
+        tool.refreshed=refreshed;
         tool.Setup();
+        if(!canApplyOriginal){
+            tool.Btn("Apply").Visibility=Visibility.Collapsed;
+            var scope=tool.Get<TextBlock>("ApplyScope");
+            scope.Text="当前物体来自 Viz 定位缓存。请另存加厚副本；替换 Viz 模型请从原 STL 操作。";
+            scope.Visibility=Visibility.Visible;
+        }
         if(File.Exists(file)){
             tool.initialUnit=unit;
             tool.win.ContentRendered+=(s,e)=>{if(tool.path==null)tool.Open(file);};

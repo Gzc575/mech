@@ -139,7 +139,7 @@ public partial class Tool {
     }
     void EnsureIo(){if(ioProcess!=null && !ioProcess.HasExited)return;ioProcess=StartWorker("plc_io_tool.py","",IoEvent,code=>{ioProcess.Dispose();ioProcess=null;connected=false;running=false;FinishIoConfigurationRead("IO 配置读取未完成，进程已结束。");if(connectionIoPending){connectionIoPending=false;connectionIoError="IO通信进程已结束，请查看连接详情。";}ConnectionRefresh();SetIoState();I<TextBlock>("Connection").Text="未连接";if(closing)TryClose();});}
     void Send(object obj){ApplicationIoGuard(obj);if(ioProcess==null||ioProcess.HasExited)throw new Exception("通信进程未启动，请先读取配置或连接 PLC。");var bytes=Encoding.UTF8.GetBytes(Json.Write(obj)+"\n");ioProcess.StandardInput.BaseStream.Write(bytes,0,bytes.Length);ioProcess.StandardInput.BaseStream.Flush();}
-    object ConfigCommand(string action,string path){return new {action=action,path=path,suite=Suite,config_path=I<TextBox>("ConfigPath").Text,mapping_path=I<TextBox>("MappingPath").Text,hub_address=I<TextBox>("IoHubAddress").Text};}
+    object ConfigCommand(string action,string path,string schemeRoot=null){return new {action=action,path=path,suite=Suite,config_path=I<TextBox>("ConfigPath").Text,mapping_path=I<TextBox>("MappingPath").Text,hub_address=I<TextBox>("IoHubAddress").Text,scheme_root=schemeRoot};}
     void CommitRelations(){I<DataGrid>("Relations").CommitEdit(DataGridEditingUnit.Cell,true);I<DataGrid>("Relations").CommitEdit(DataGridEditingUnit.Row,true);}
     void SetIoState(){
         I<Button>("Connect").IsEnabled=!connected&&pendingIoConfiguration==null;I<Button>("Disconnect").IsEnabled=connected;
@@ -181,7 +181,7 @@ public partial class Tool {
         try{var d=Json.Read(File.ReadAllText(Path.Combine(settingsFolder,"io_settings.json")));if(Json.Str(d,"configPath").Length>0)I<TextBox>("ConfigPath").Text=Json.Str(d,"configPath");I<TextBox>("MappingPath").Text=Json.Str(d,"mappingPath");I<TextBox>("IoHubAddress").Text=Json.Str(d,"hubAddress");}catch{}
     }
     void Modes(){UpdateExportModeView();}
-    void ExportBusy(bool busy){foreach(string name in new[]{"ExportModeRow","SolutionProfileRow","Suite","BrowseSuite","ComponentsGrid","LogModeRow","IncludeSolution","Solution","BrowseSolution","Output","BrowseOutput","Start","DependencyReviewPanel","AllowMissingDependencies","OrdinaryDataSection"})E<UIElement>(name).IsEnabled=!busy;E<Button>("Cancel").IsEnabled=busy;}
+    void ExportBusy(bool busy){foreach(string name in new[]{"ExportModeRow","SolutionProfileRow","Suite","BrowseSuite","ComponentsGrid","LogModeRow","IncludeSolution","Solution","BrowseSolution","Output","BrowseOutput","Start","DependencyReviewPanel","OrdinaryDataSection"})E<UIElement>(name).IsEnabled=!busy;E<Button>("Cancel").IsEnabled=busy;}
     void ExportEvent(Dictionary<string,object> ev){
         if(ev.ContainsKey("percent")){E<ProgressBar>("Progress").Value=Json.Num(ev,"percent");E<TextBlock>("Percent").Text=((int)Json.Num(ev,"percent"))+"%";}
         var msg=Json.Str(ev,"message");if(msg.Length>0)Message(msg,true);var type=Json.Str(ev,"type");
@@ -210,7 +210,7 @@ public partial class Tool {
         if(selected.Count>0&&CurrentLogMode=="range"&&logFrom.Date>logThrough.Date)throw new Exception("结束日期不能早于起始日期。");
         ExportPython();if(selected.Count>0&&!Directory.Exists(Suite))throw new Exception("导出日志需要选择正确的软件安装目录。");SaveSettings();Directory.CreateDirectory(Path.Combine(cacheFolder,"runs"));
         string id=Guid.NewGuid().ToString("N");configFile=Path.Combine(cacheFolder,"runs",id+".json");cancelFile=Path.Combine(cacheFolder,"runs",id+".cancel");exportDecisionFile=Path.Combine(cacheFolder,"runs",id+".decision");
-        File.WriteAllText(configFile,Json.Write(new{suite=selected.Count>0?Suite:"",components=selected,solution=solution,solution_profile=CurrentSolutionProfile,selected_projects=SelectedVirtualProjects(),data_selection=SelectedOrdinaryData(),output=E<TextBox>("Output").Text.Trim().Trim('"'),log_mode=selected.Count>0?CurrentLogMode:"all",log_from=LogDateArgument(logFrom),log_through=LogDateArgument(logThrough),cleanup_html=Checked(E<CheckBox>("CleanupHtml")),allow_missing_dependencies=solution.Length>0&&Checked(E<CheckBox>("AllowMissingDependencies")),dependency_overrides=solution.Length>0?DependencyOverrides():new object[0],decision_file=exportDecisionFile}),new UTF8Encoding(false));
+        File.WriteAllText(configFile,Json.Write(new{suite=selected.Count>0?Suite:"",components=selected,solution=solution,solution_profile=CurrentSolutionProfile,selected_projects=SelectedVirtualProjects(),data_selection=SelectedOrdinaryData(),output=E<TextBox>("Output").Text.Trim().Trim('"'),log_mode=selected.Count>0?CurrentLogMode:"all",log_from=LogDateArgument(logFrom),log_through=LogDateArgument(logThrough),cleanup_html=Checked(E<CheckBox>("CleanupHtml")),dependency_overrides=solution.Length>0?DependencyOverrides():new object[0],decision_file=exportDecisionFile}),new UTF8Encoding(false));
         exportDone=false;exportFailureReason="";E<Button>("OpenOutput").IsEnabled=false;E<ProgressBar>("Progress").Value=0;E<TextBlock>("Percent").Text="0%";E<TextBlock>("Status").Text="正在检查并预估大小…";
         try {exportProcess=StartWorker("bundle_export.py","--config "+Quote(configFile)+" --cancel "+Quote(cancelFile),ExportEvent,code=>{exportProcess.Dispose();exportProcess=null;ExportBusy(false);if(!exportDone&&code!=3&&exportFailureReason.Length==0)E<TextBlock>("Status").Text="检查或导出未完成，请查看提示";foreach(var p in new[]{configFile,cancelFile,exportDecisionFile})if(File.Exists(p))File.Delete(p);if(closing)TryClose();});ExportBusy(true);}catch{if(File.Exists(configFile))File.Delete(configFile);throw;}
     }
@@ -275,11 +275,7 @@ public partial class Tool {
                 OpenIoConfiguration();
                 return;
             }
-            ConnectionIoBegin();
-            EnsureIo();
-            Send(ConfigCommand("connect",path));
-            SaveLocalIoConfiguration();
-            Message("正在连接 IO…");
+            ConnectStationPlc(path,true);
         });
         Click(io,"Disconnect",()=>Send(new{action="disconnect"}));Click(io,"AddStep",()=>AddManual(steps));Click(io,"EditStep",()=>EditSelected(I<DataGrid>("Steps"),steps));Click(io,"DeleteStep",()=>{var s=I<DataGrid>("Steps").SelectedItem as Step;if(s!=null)steps.Remove(s);});Click(io,"Up",()=>Move(I<DataGrid>("Steps"),steps,-1));Click(io,"Down",()=>Move(I<DataGrid>("Steps"),steps,1));Click(io,"SaveFlow",SaveFlow);Click(io,"LoadFlow",LoadFlow);
         I<Button>("ImportViz").Content="选择方案导入 Viz 配置";Click(io,"ImportViz",()=>ImportVizFromSolution("import_viz"));

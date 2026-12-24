@@ -136,6 +136,42 @@ public sealed class IoBoardView {
   if(arm==2){model.SelectedIndex=type;board.Text=slotId;first.Text=start;amount.Text=size;advancedOpen=true;}
   Source();Say("已带入机器人参数，核对后点击「一键连接」。");
  }
+ internal string FieldPlcStatus(MechMindExportTool.FieldProfile profile){
+  var snap=rlSnapshot;
+  if(!active||!ready||snap==null||snap.config==null)return "IO 总表未连接";
+  var c=snap.config;
+  bool station=profile.Adapter=="StationRobot";
+  bool compatible=station?c.mode==1&&c.port==profile.Port.ToString()&&snap.device==profile.StationPlc+" · "+profile.StationType:
+   c.mode==2&&c.brand==(profile.Adapter=="AB Logix"?0:1)&&c.plc==profile.Host&&
+   c.slot==profile.Slot.ToString()&&c.di==profile.Inputs&&c.@do==profile.Outputs;
+  if(compatible&&profile.Adapter=="Siemens S7")compatible=c.rack==profile.Rack.ToString()&&c.start==profile.Offset.ToString()&&c.length==profile.Count.ToString();
+  if(!compatible)return "当前 IO 总表连接参数与所选配置不同";
+  if(!embeddedShell.IsVisible&&!busy&&!polling&&!stopping&&
+     (DateTime.UtcNow-rlReceived).TotalMilliseconds>=Math.Max(500,profile.PollMs))Poll();
+  if(!snap.ready||!String.IsNullOrEmpty(snap.error)||snap.age<0)return "IO 无有效采样 · "+snap.error;
+  var now=DateTime.UtcNow;
+  double elapsed=Math.Max(0,(now-rlReceived).TotalMilliseconds)+snap.age;
+  if(elapsed>=Math.Min(profile.FreshMs,3000))return "IO 采样已过期 · "+(int)elapsed+" ms";
+  var rows=snap.rows==null?new string[0]:profile.Signals.Select(point=>{
+   var found=snap.rows.Where(r=>r.dev=="PLC"&&String.Equals(r.addr,point.Address,StringComparison.OrdinalIgnoreCase)).Take(2).ToArray();
+   return point.Name+"="+(point.Type=="BOOL"&&point.Direction!="写"&&found.Length==1&&!found[0].reserved&&found[0].value.HasValue?(found[0].value.Value?"1":"0"):"未知");
+  }).ToArray();
+  return "IO 总表只读采样 · "+now.AddMilliseconds(-elapsed).ToLocalTime().ToString("HH:mm:ss.fff")+" · "+String.Join(" · ",rows);
+ }
+ internal void UseFieldPlcProfile(MechMindExportTool.FieldProfile profile){
+  if(!initialized||!ready||busy||active||Dirty())throw new InvalidOperationException("请先断开 IO 总表并处理待保存的映射");
+  var c=Current();
+  if(profile.Adapter=="StationRobot"){
+   c.mode=1;c.port=profile.Port.ToString();
+  }else if(profile.Adapter=="AB Logix"||profile.Adapter=="Siemens S7"){
+   c.mode=2;c.arm=1;c.brand=profile.Adapter=="AB Logix"?0:1;
+   c.plc=profile.Host;c.slot=profile.Slot.ToString();
+   c.di=profile.Inputs;c.@do=profile.Outputs;
+   if(c.brand==1){c.rack=profile.Rack.ToString();c.start=profile.Offset.ToString();c.length=profile.Count.ToString();}
+  }else throw new InvalidOperationException("此配置没有可复用的现场驱动");
+  LoadConfig(c);
+  Say("已带入只读采集参数，核对后可在 IO 总表手动连接。");
+ }
  internal Grid Create(Window owner,bool testMode){
   w=owner;checking=testMode;Setup();return embeddedShell;
  }

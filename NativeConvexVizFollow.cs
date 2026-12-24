@@ -60,11 +60,12 @@ public partial class Tool {
         public bool library;
         public string Key {get{return pid+"|"+root+"|"+library+"|"+name;}}
     }
-    static CPFocus CPReadFocus(){
+    static CPFocus CPReadFocus(){return CPReadFocus(0);}
+    static CPFocus CPReadFocus(int pid){
         var processes=Process.GetProcessesByName("mmind_viz");
         try{
-            if(processes.Length!=1)return null;
-            var p=processes[0];
+            var p=pid>0?processes.FirstOrDefault(item=>item.Id==pid):processes.Length==1?processes[0]:null;
+            if(p==null)return null;
             if(p.MainWindowHandle==IntPtr.Zero)return null;
             var root=AutomationElement.FromHandle(p.MainWindowHandle);
             var tree=root.FindFirst(TreeScope.Descendants,new PropertyCondition(AutomationElement.ClassNameProperty,"mmind::ResourceTreeView"));
@@ -73,6 +74,9 @@ public partial class Tool {
             request.Add(AutomationElement.NameProperty);
             request.Add(AutomationElement.HasKeyboardFocusProperty);
             request.Add(AutomationElement.BoundingRectangleProperty);
+            request.Add(SelectionItemPattern.IsSelectedProperty);
+            CPFocus selected=null;
+            bool ambiguous=false;
             string project=null,group=null;
             double left=0;
             using(request.Activate()){
@@ -88,14 +92,18 @@ public partial class Tool {
                         if(name=="模型库"||name=="Model Library"){group="library";left=x;}
                         continue;
                     }
-                    if(!info.HasKeyboardFocus)continue;
-                    if(group=="library"&&(!name.EndsWith(".stl",StringComparison.OrdinalIgnoreCase)||Path.GetFileName(name)!=name))return null;
+                    bool focused=info.HasKeyboardFocus;
+                    if(!focused&&!Object.Equals(row.GetCachedPropertyValue(SelectionItemPattern.IsSelectedProperty,true),true))continue;
+                    if(group=="library"&&(!name.EndsWith(".stl",StringComparison.OrdinalIgnoreCase)||Path.GetFileName(name)!=name))continue;
                     string suite=Path.GetDirectoryName(Path.GetDirectoryName(p.MainModule.FileName));
-                    return new CPFocus{pid=p.Id,root=project,name=name,library=group=="library",
+                    var candidate=new CPFocus{pid=p.Id,root=project,name=name,library=group=="library",
                         python=Path.Combine(suite,"Communication Component","python","python.exe")};
+                    if(focused)return candidate;
+                    if(selected!=null)ambiguous=true;
+                    selected=candidate;
                 }
             }
-            return null;
+            return ambiguous?null:selected;
         }finally{foreach(var p in processes)p.Dispose();}
     }
     async Task CPRefreshViz(){

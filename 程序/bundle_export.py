@@ -281,9 +281,9 @@ def failure_summary(review):
     return '\n\n'.join(lines)
 
 
-def estimate_bundle(exporter, folders, log_mode, cancel_file=None, day=None, through=None):
+def estimate_bundle(exporter, folders, log_mode, cancel_file=None, day=None, through=None, *, report=None):
     if log_mode=='today' and day is None:day=dt.datetime.now().date()
-    review = exporter.report() if exporter else {}
+    review = report if report is not None else exporter.report() if exporter else {}
     groups = [dict(name='方案 / ' + name, bytes=size) for name,size in review.get('bytes_by_folder',{}).items()]
     logs_bytes = logs_count = 0
     fresh = []
@@ -350,8 +350,9 @@ def run(config, cancel_file=None):
         with contextlib.redirect_stdout(io.StringIO()):
             exporter = make_exporter(solution, config.get('solution_profile','full'), selected_projects=config.get('selected_projects'),data_selection=config.get('data_selection'),overrides=config.get('dependency_overrides'),tolerate_manifest_error=True).plan()
         review = exporter.report()
-        emit('dependencies','依赖检查已完成。',report=review)
-    estimate = estimate_bundle(exporter, folders, log_mode, cancel_file,log_from,log_through)
+        if not config.get('decision_file'):
+            emit('dependencies','依赖检查已完成。',report=review)
+    estimate = estimate_bundle(exporter, folders, log_mode, cancel_file,log_from,log_through,report=review)
     await_export_decision(config, estimate, cancel_file)
     if exporter:
         if review.get('problems'):
@@ -433,10 +434,10 @@ def run(config, cancel_file=None):
     if exporter:
         emit('phase', '正在复制方案和实际依赖，模型较大时请稍候…', percent=48)
         with contextlib.redirect_stdout(io.StringIO()):
-            exporter.export(partial / '便携方案', make_zip=False, allow_missing=bool(config.get('allow_missing_dependencies',False)),force_export=bool(config.get('force_export',False)),include_report=False)
+            exporter.export(partial / '便携方案', make_zip=False, allow_missing=bool(config.get('allow_missing_dependencies',False)),force_export=bool(config.get('force_export',False)),include_report=False,checked_report=review)
         check_cancel(cancel_file)
     from export_notes import write_notes
-    write_notes(partial,exporter.report() if exporter else {},dict(components=selected,log_mode=log_mode,
+    write_notes(partial,review,dict(components=selected,log_mode=log_mode,
         log_day=str(export_day),log_from=log_from,log_through=log_through,log_file_count=len(copied_files)))
     emit('phase', '正在打包 ZIP 并校验完整性…', percent=60)
     zip_partial = Path(str(archive) + '.partial')
@@ -452,6 +453,12 @@ def run(config, cancel_file=None):
             check_cancel(cancel_file)
             info = zipfile.ZipInfo.from_file(io_path(path), final.name + '/' + path.relative_to(norm_partial).as_posix(), strict_timestamps=False)
             info.compress_type = zipfile.ZIP_STORED if path.suffix.lower() in MODELS else zipfile.ZIP_DEFLATED
+            # ZipFile.open with a ZipInfo does not inherit the archive's compression level.
+            if info.compress_type == zipfile.ZIP_DEFLATED:
+                if hasattr(info, 'compress_level'):
+                    info.compress_level = 1
+                else:
+                    info._compresslevel = 1
             with open(io_path(path), 'rb') as src, z.open(info, 'w', force_zip64=True) as dest:
                 while True:
                     check_cancel(cancel_file)
@@ -477,7 +484,7 @@ def run(config, cancel_file=None):
     emit('done', '导出完成，ZIP 已通过完整性校验。', percent=100, folder=str(final), zip=str(archive), log_mode=log_mode,log_day=str(export_day) if log_mode=='today' else None,
          components=selected, files=len(copied_files), cleanup=cleanup,incomplete=incomplete,solution_profile=config.get('solution_profile','full'),
          data_bytes=review.get('data_bytes',0),data_file_count=review.get('data_file_count',0),data_excluded_ref_count=len(review.get('data_excluded_references',[])),
-         missing_count=len(exporter.report()['missing_dependencies']) if incomplete else 0,
+         missing_count=len(review['missing_dependencies']) if incomplete else 0,
          problem_count=len(review.get('problems',[])) if incomplete else 0,force_export=bool(config.get('force_export',False)))
     return final, archive
 

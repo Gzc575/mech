@@ -12,7 +12,7 @@ namespace MechMindExportTool {
 public partial class Tool {
  ScrollViewer standardInterfacePage,stationControlPage;
  const string EstunProgramAdapter="estun_rcs2";
- Button stationWorkspaceNav,standardNext,standardVisionCycle,standardConnectionSettings,standardRokaeModules;
+ Button stationWorkspaceNav,stationMainNav,standardNext,standardVisionCycle,standardConnectionSettings,standardRokaeModules;
  bool standardConnectPending,standardConnectFromDialog;
  string standardConnectError="";
  ContentControl standardOnlineHost,standardEstunHost;
@@ -43,6 +43,7 @@ public partial class Tool {
   foreach(var info in RobotControlProtocols)
    standardTarget.Items.Add(new ComboBoxItem{Tag=info[0],Content=info[1]});
   standardTarget.Items.Add(new ComboBoxItem{Tag=EstunProgramAdapter,Content="埃斯顿 · RCS2"});
+  standardTarget.Items.Add(new ComboBoxItem{Tag=FanucOfflineTarget,Content="发那科 · 离线"});
   standardTarget.SelectedItem=FindStandardTarget(Json.Str(stationRobotProfile,"adapter",controlAdapter))??FindStandardTarget(controlAdapter);
   targets.Children.Add(standardTarget);
   targets.Children.Add(SizeStationAction(SLButton("型号库",()=>ShowRobotModelCatalog(true))));
@@ -54,6 +55,13 @@ public partial class Tool {
   connection.Children.Add(standardController);
   standardRlRuntime=RokaeRuntimeLine();connection.Children.Add(standardRlRuntime);
   AddStandardInterfaceCard(body,connection);
+  AddStandardInterfaceCard(body,BuildStandardEntryGuide());
+  var plcActions=new WrapPanel();
+  plcActions.Children.Add(SizeStationAction(SLButton("读取 Mech-Center PLC",ShowCenterPlcPicker)));
+  plcActions.Children.Add(SizeStationAction(SLButton("PLC 直连 / 控制",ShowDirectPlcEntry)));
+  body.Children.Add(plcActions);
+  var field=new Expander{Header="安川 / 发那科与 PLC 现场操作",Content=BuildFieldOperation()};
+  body.Children.Add(field);
 
   var program=new StackPanel();
   program.Children.Add(SLText("机器人程序",true));
@@ -130,15 +138,13 @@ public partial class Tool {
   body.Children.Add(new Expander{Header="建站与试拍",Content=commissioning,Margin=new Thickness(0,4,0,0)});
 
   BuildStationControlPage();
-  stationWorkspaceNav=RegisterWorkspaceNav("NavStationWorkspace","标准接口",()=>{
-   if(stationWorkspaceIsMain)ShowStationControlWorkspace();
-   else ShowStandardInterfaceWorkspace();
-  });
+  stationWorkspaceNav=RegisterWorkspaceNav("NavStationWorkspace","标准接口",ShowStandardInterfaceWorkspace);
+  stationMainNav=RegisterWorkspaceNav("NavStationControl","主控",ShowStationControlWorkspace);
   foreach(string name in new[]{"NavExport","NavIo","NavSceneLocator","NavRobotPose","NavCollisionModel","NavCorrection"}){
    E<Button>(name).Click+=(s,e)=>{
     standardInterfacePage.Visibility=stationControlPage.Visibility=Visibility.Collapsed;
-    stationWorkspaceNav.Background=Brushes.Transparent;
-    stationWorkspaceNav.Tag="idle";
+    stationWorkspaceNav.Background=stationMainNav.Background=Brushes.Transparent;
+    stationWorkspaceNav.Tag=stationMainNav.Tag="idle";
    };
   }
   E<TextBox>("Solution").TextChanged+=(s,e)=>{
@@ -153,6 +159,13 @@ public partial class Tool {
  void BuildStationControlPage(){
   StackPanel body;
   stationControlPage=BuildStationWorkspace(true,out body);
+  AddStandardInterfaceCard(body,BuildMainControlLauncher());
+  var plc=SLCard(BuildStationMainPlc());
+  plc.Margin=new Thickness(0,2,0,12);
+  body.Children.Add(plc);
+  RegisterWorkspacePane("main_plc","主控 · PLC 连接",()=>plc,
+    grip:WorkspaceSourceGrip(plc,"PLC 连接 · 拖入调试工作区"),addButton:true);
+  var stationFeatures=new StackPanel();
   var stationRun=new StackPanel();
   stationRun.Children.Add(SLText("工件型号",true));
   standardStationModels=SLText("");
@@ -161,13 +174,12 @@ public partial class Tool {
   System.Windows.Automation.AutomationProperties.SetName(standardStationModel,"工件型号");
   var stationActions=new WrapPanel();
   stationActions.Children.Add(standardStationModel);
-  stationActions.Children.Add(SizeStationAction(SLButton("打开标准工作站",OpenStandardStation)));
   standardStationApply=SizeStationAction(SLButton("重新应用型号",ApplyStandardStationModel));
   stationActions.Children.Add(standardStationApply);
   stationRun.Children.Add(stationActions);
   stationRun.Children.Add(standardStationModels);
   standardStationModel.SelectionChanged+=(s,e)=>{if(!standardStationUpdating)ApplyStandardStationModel();};
-  AddStandardInterfaceCard(body,stationRun);
+  AddStandardInterfaceCard(stationFeatures,stationRun);
 
   var run=new StackPanel();
   run.Children.Add(SLText("运行模式",true));
@@ -188,7 +200,8 @@ public partial class Tool {
   run.Children.Add(runActions);
   standardSimulation.Checked+=(s,e)=>RefreshStandardStationButtons();
   standardProduction.Checked+=(s,e)=>RefreshStandardStationButtons();
-  AddStandardInterfaceCard(body,run);
+  AddStandardInterfaceCard(stationFeatures,run);
+  body.Children.Add(new Expander{Header="Mech-Viz Station 工件型号与运行",Content=stationFeatures});
  }
 
  T SizeStationAction<T>(T control) where T:Control{
@@ -221,9 +234,10 @@ public partial class Tool {
   var interfaceButton=StationModeTab("标准接口",ShowStandardInterfaceWorkspace,!station);
   toggle.Children.Add(stationButton);
   toggle.Children.Add(interfaceButton);
+  toggle.Children.Add(StationModeTab("全部页面",ShowAllWorkspacePages,false));
   DockPanel.SetDock(toggle,Dock.Right);
   header.Children.Add(toggle);
-  var title=SLText(station?"工作站主控":"标准接口",true);
+  var title=SLText(station?"主控":"标准接口",true);
   title.FontSize=24;
   title.Margin=new Thickness(0);
   title.VerticalAlignment=VerticalAlignment.Center;
@@ -283,6 +297,7 @@ public partial class Tool {
 
  void ShowStationControlWorkspace(){
   ShowStationWorkspace(stationControlPage,true);
+  RefreshMainControlProgram();
   RefreshStandardStationModels();
  }
 
@@ -294,14 +309,15 @@ public partial class Tool {
   page.Visibility=Visibility.Visible;
   stationWorkspaceIsMain=station;
   UpdateStationWorkspaceNav();
-  stationWorkspaceNav.Background=GzcTheme.Brush("Background","#233D5D");
-  stationWorkspaceNav.Tag="active";
  }
 
  void UpdateStationWorkspaceNav(){
-  string label=stationWorkspaceIsMain?"工作站主控":"标准接口";
-  SetWorkspaceNavIcon(stationWorkspaceNav,label,stationWorkspaceIsMain?"NavStationControl":"NavStandardInterface");
-  System.Windows.Automation.AutomationProperties.SetName(stationWorkspaceNav,label);
+  var selected=stationWorkspaceIsMain?stationMainNav:stationWorkspaceNav;
+  var other=stationWorkspaceIsMain?stationWorkspaceNav:stationMainNav;
+  selected.Background=GzcTheme.Brush("Background","#233D5D");
+  selected.Tag="active";
+  other.Background=Brushes.Transparent;
+  other.Tag="idle";
  }
 
  void RefreshStandardInterfaceSource(){
@@ -309,6 +325,7 @@ public partial class Tool {
   standardSource.Text=path.Length==0?"当前未选择方案":
    "当前方案 · "+Path.GetFileName(path.TrimEnd('\\','/'));
   standardSource.ToolTip=path.Length==0?null:path;
+  RefreshStandardEntryGuide();
  }
 
  ComboBoxItem FindStandardTarget(string adapter){
@@ -337,6 +354,7 @@ public partial class Tool {
  }
 
  void ToggleStandardProgramWorkspace(){
+  if(StandardTargetAdapter()==FanucOfflineTarget){OpenFanucOfflineProgram();return;}
   var host=StandardTargetAdapter()==EstunProgramAdapter?standardEstunHost:standardOnlineHost;
   if(host!=null&&host.Visibility==Visibility.Visible&&(StandardTargetAdapter()!="rokae_xcore"||controlConnected)){
    host.Visibility=Visibility.Collapsed;
@@ -358,11 +376,12 @@ public partial class Tool {
   bool offlineRokae=target=="rokae_xcore"&&!controlConnected;
   standardRokaeModules.Visibility=offlineRokae?Visibility.Visible:Visibility.Collapsed;
   standardRokaeModules.Content=opened?"收起柜内任务":"柜内任务管理";
-  standardNext.Content=opened&&!offlineRokae?"收起程序工作区":target==EstunProgramAdapter?"配置程序连接":
+  standardNext.Content=target==FanucOfflineTarget?"打开 LS 仿真":opened&&!offlineRokae?"收起程序工作区":target==EstunProgramAdapter?"配置程序连接":
    controlConnected?"打开程序工作区":"连接控制器";
  }
  void OpenStandardProgramOrConnection(){
   string target=StandardTargetAdapter();
+  if(target==FanucOfflineTarget){OpenFanucOfflineProgram();return;}
   if(target==EstunProgramAdapter){ShowEstunProgramSdk(standardEstunHost);UpdateStandardProgramWorkspace();return;}
   if(controlConnected){
    if(onlineProgramWindow!=null){onlineProgramWindow.Activate();return;}
@@ -470,8 +489,9 @@ public partial class Tool {
   PostStandardTeaching(new{kind="controller-connection",connected=controlConnected,rokae=rokae,rlStatus=rlMessage});
   standardController.Text=(target==standardModelAdapter?standardModelName+" · ":"")+state;
   UpdateStandardProgramWorkspace();
-  standardNext.IsEnabled=target.Length>0&&(controlConnected?hasEditor:estun||!controlBusy);
-  standardProgramStatus.Text=estun?"使用官方 SDK 加载、单步或运行柜内程序。执行能力由 SDK 和控制器模式决定。":
+  RefreshStandardEntryGuide();
+  standardNext.IsEnabled=target.Length>0&&(target==FanucOfflineTarget|| (controlConnected?hasEditor:estun||!controlBusy));
+  standardProgramStatus.Text=target==FanucOfflineTarget?"可预览 LS 和离线轨迹，柜内接口尚未接入。":estun?"使用官方 SDK 加载、单步或运行柜内程序。执行能力由 SDK 和控制器模式决定。":
    rokae?"珞石 xCore · 在机器人程序中编辑 RL、读取 Viz 场景和仿真。":
    !controlConnected?"连接后读取柜内程序和可用的提交功能。":
    controlAdapter=="abb_rws"?"RAPID · 读取、编辑和编译，提交后核对任务正文。":
@@ -503,7 +523,7 @@ public partial class Tool {
   standardStationUpdating=true;
   standardStationModel.Items.Clear();
   standardStationUpdating=false;
-  standardStationModels.Text=selected.Length==0?"打开 Station 后选择方案、工件型号和运行模式。":"正在读取方案中的 Station 工件型号…";
+  standardStationModels.Text=selected.Length==0?"此区用于 Mech-Viz Station。请选择对应方案后核对工件型号。":"正在读取方案中的 Station 工件型号…";
   RefreshStandardStationButtons();
   if(selected.Length==0)return;
   try{
@@ -627,12 +647,6 @@ public partial class Tool {
   finally{standardStationBusy=false;RefreshStandardStationButtons();}
  }
 
- void OpenStandardStation(){
-  string shortcut=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),"标准工作站.lnk");
-  if(!File.Exists(shortcut)){Message("桌面未找到「标准工作站」快捷方式。请从 Mech-Viz 的「工作站模式」打开。");return;}
-  Process.Start(new ProcessStartInfo(shortcut){UseShellExecute=true});
- }
-
  void ValidateStationWorkspace(){
   foreach(bool station in new[]{false,true}){
    var page=station?stationControlPage:standardInterfacePage;
@@ -654,7 +668,7 @@ public partial class Tool {
   SetupJump("NavStationWorkspace");
   var workspace=(StackPanel)((DockPanel)standardInterfacePage.Content).Children[1];
   var controllerRow=(WrapPanel)((StackPanel)((Border)workspace.Children[0]).Child).Children[2];
-  var commissioningRow=(WrapPanel)workspace.Children.OfType<Expander>().Single().Content;
+  var commissioningRow=workspace.Children.OfType<Expander>().Select(x=>x.Content).OfType<WrapPanel>().Single();
   if(!workspace.Children.OfType<Grid>().Any(grid=>grid.Children.Contains(standardTeachingHost)&&grid.Children.Contains(standardProgramDock)&&Grid.GetRow(standardTeachingHost)>Grid.GetRow(standardProgramDock)))
    throw new InvalidOperationException("程序编辑与示教视图未放在同一标准接口工作区。");
   double actionHeight=(double)Application.Current.Resources["Gzc.StationActionHeight"];
@@ -685,8 +699,8 @@ public partial class Tool {
   if(stationControlPage.Visibility!=Visibility.Visible||standardInterfacePage.Visibility!=Visibility.Collapsed||
      standardSimulation.IsEnabled||standardProduction.IsEnabled||standardStationStart.IsEnabled||
      sidebar.Children.IndexOf(stationWorkspaceNav)!=workspacePosition||
-     System.Windows.Automation.AutomationProperties.GetName(stationWorkspaceNav)!="工作站主控")
-   throw new InvalidOperationException("工作站主控初始状态未通过核验。");
+     stationMainNav.Tag as string!="active"||System.Windows.Automation.AutomationProperties.GetName(stationMainNav)!="主控")
+   throw new InvalidOperationException("主控初始状态未通过核验。");
   standardStationReceipt=new Dictionary<string,object>();
   RefreshStandardStationButtons();
   if(!standardSimulation.IsEnabled||standardStationStart.IsEnabled)
@@ -699,9 +713,12 @@ public partial class Tool {
   SetupJump("NavIo");
   if(standardInterfacePage.Visibility!=Visibility.Collapsed||stationControlPage.Visibility!=Visibility.Collapsed)
    throw new InvalidOperationException("操作区导航未通过核验。");
-  SetupJump("NavStationWorkspace");
-  if(stationControlPage.Visibility!=Visibility.Visible)
-   throw new InvalidOperationException("侧栏未返回上次选中的主控页面。");
+  SetupJump("NavStationControl");
+  if(stationControlPage.Visibility!=Visibility.Visible||standardInterfacePage.Visibility!=Visibility.Collapsed)
+   throw new InvalidOperationException("侧栏未直接打开主控页面。");
+  var entryButtons=WorkspaceEntryButtons();
+  if(entryButtons.Children.OfType<Button>().Count()!=3)
+   throw new InvalidOperationException("首页入口数量错误。");
   ShowStandardInterfaceWorkspace();
   if(standardInterfacePage.Visibility!=Visibility.Visible||stationControlPage.Visibility!=Visibility.Collapsed||
      sidebar.Children.IndexOf(stationWorkspaceNav)!=workspacePosition||

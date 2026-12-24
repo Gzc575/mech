@@ -32,6 +32,9 @@ RUNTIME_FILES = {
     "界面/程序示教/rl-board.html", "界面/程序示教/rl-view.js", "界面/程序示教/rl-project.js", "界面/程序示教/rl-program.js", "界面/程序示教/rl-three.js",
     TEACHING_PAGE, PROGRAM_PAGE, "界面/程序示教/records.js",
     "界面/程序示教/panel-sizes.js", "界面/程序示教/panel-positions.js", "界面/程序示教/WebView2-License.txt",
+    "界面/程序示教/fanuc/index.html", "界面/程序示教/fanuc/page.css",
+    "界面/程序示教/fanuc/diagnostics.js", "界面/程序示教/fanuc/preview.js",
+    "程序/cloud_teaching_viz.py", "程序/read_saved_point.py", "程序/standard_preview.py",
     "手机页面/app-icon.png", "手机页面/mobile.css", "手机页面/mobile.html", "手机页面/mobile.js", "手机页面/wallpaper.png",
 }
 

@@ -11,12 +11,16 @@ namespace MechMindExportTool {
 public partial class Tool {
  const string StandardTeachingUri="https://gzc-teaching.local/index.html";
  const string StandardProgramUri="https://gzc-teaching.local/program.html?desktopWindow=1";
+ const string FanucProgramUri="https://gzc-teaching.local/fanuc/index.html";
  Grid programSurface,rlEditorHost;
  Action<Dictionary<string,object>> rlMessage;
  bool pendingProgramOpen;
  void SwitchProgramEditor(){
   var view=standardProgramView;
   if(view==null||view.CoreWebView2==null)return;
+  bool fanuc=StandardTargetAdapter()==FanucOfflineTarget;
+  string targetUri=fanuc?FanucProgramUri:StandardProgramUri;
+  if(view.CoreWebView2.Source!=targetUri){view.CoreWebView2.Navigate(targetUri);return;}
   bool rl=StandardTargetAdapter()=="rokae_xcore";
   if(rl&&rlWorkspaceView==null){
    CreateRobotTeaching(true);
@@ -29,6 +33,7 @@ public partial class Tool {
    dest.Children.Add(view);
   }
   if(rlWorkspaceView!=null)rlWorkspaceView.Visibility=rl?Visibility.Visible:Visibility.Collapsed;
+  if(fanuc)return;
   view.CoreWebView2.PostWebMessageAsJson(Json.Write(new{kind="rl-mode",enabled=rl,language=StandardTargetAdapter()==EstunProgramAdapter?"estun":StandardTargetAdapter()=="yaskawa_hses"?"yask":""}));
   if(rl)rlMessage(new Dictionary<string,object>{{"op","refresh"}});
  }
@@ -118,6 +123,9 @@ public partial class Tool {
       if(pendingProgramWorkspace!=null||pendingProgramOpen){
        pendingProgramOpen=false;ShowStandardProgramWindow(env,folder);
       }
+     }else if(request=="gzc-cloud-viz-current-points"||request=="gzc-cloud-viz-points"||
+              request=="gzc-cloud-viz-read"||request=="gzc-cloud-viz-sync"){
+      view.Dispatcher.BeginInvoke(new Action(async()=>await TeachingCloudViz(request,data)));
      }else if(request=="teaching-pose-stop"){
       standardTeachingPoseRequested=false;
      }else if(request=="teaching-pose-tool"){
@@ -289,7 +297,7 @@ public partial class Tool {
    core.Settings.AreDefaultContextMenusEnabled=false;
    core.Settings.AreHostObjectsAllowed=false;
    core.Settings.IsZoomControlEnabled=false;
-   core.NavigationStarting+=(s,e)=>{if(e.Uri!=StandardProgramUri)e.Cancel=true;};
+   core.NavigationStarting+=(s,e)=>{if(e.Uri!=StandardProgramUri&&e.Uri!=FanucProgramUri)e.Cancel=true;};
    core.NewWindowRequested+=(s,e)=>e.Handled=true;
    core.SetVirtualHostNameToFolderMapping("gzc-teaching.local",folder,CoreWebView2HostResourceAccessKind.Deny);
    core.WebMessageReceived+=(s,e)=>{
@@ -312,7 +320,7 @@ public partial class Tool {
    };
    PostStandardTeaching(new{kind="program-window-visibility",visible=popup.IsVisible});
    core.NavigationCompleted+=(sender,args)=>{if(args.IsSuccess&&standardProgramView==view)SwitchProgramEditor();};
-   core.Navigate(StandardProgramUri);
+   core.Navigate(StandardTargetAdapter()==FanucOfflineTarget?FanucProgramUri:StandardProgramUri);
    AttachPendingDebugProgram();
   }catch(Exception error){
    discard=true;
@@ -326,6 +334,15 @@ public partial class Tool {
   pendingProgramWorkspace=target;pendingProgramPosition=position;
   if(standardTeachingReady&&standardTeachingEnvironment!=null){OpenPendingDebugProgram();return;}
   ShowStandardInterfaceWorkspace();
+ }
+
+ void OpenFanucOfflineProgram(){
+  if(standardTeachingReady&&standardTeachingEnvironment!=null){
+   ShowStandardProgramWindow(standardTeachingEnvironment,Path.Combine(home,"界面","程序示教"));
+   return;
+  }
+  pendingProgramOpen=true;
+  LoadStandardTeachingView();
  }
 
  void OpenPendingDebugProgram(){
