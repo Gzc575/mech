@@ -11,6 +11,7 @@
 <DockPanel Margin="20" Background="#F1F5FA">
 <DockPanel DockPanel.Dock="Top" Margin="0,0,0,16">
 <Button x:Name="Open" DockPanel.Dock="Right" Content="打开 STL…" Background="#156BCD" Foreground="White"/>
+<Button x:Name="EditGroups" DockPanel.Dock="Right" Content="编辑已存分组" Background="#136D69" Foreground="White" Margin="0,0,8,0" Visibility="Collapsed"/>
 <Button x:Name="History" DockPanel.Dock="Right" Content="加厚历史" Margin="0,0,8,0"/>
 <TextBlock Text="选面加厚" FontSize="24" FontWeight="Bold" VerticalAlignment="Center" Margin="0,0,20,0"/>
 <TextBlock x:Name="FileName" Foreground="#537089" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"/>
@@ -37,14 +38,14 @@
 <TextBlock Text="模型尺寸" FontWeight="Bold" FontSize="17"/>
 <DockPanel Margin="0,14,0,8"><TextBlock Text="STL 原始单位" VerticalAlignment="Center"/><ComboBox x:Name="Units" SelectedIndex="0" Width="104" Height="32" HorizontalAlignment="Right"><ComboBoxItem Content="毫米 mm"/><ComboBoxItem Content="米 m"/></ComboBox></DockPanel>
 <TextBlock x:Name="Size" FontSize="13" FontWeight="SemiBold" Margin="0,0,0,8"/>
-<TextBlock x:Name="Mode" Foreground="#536E84" FontSize="13" LineHeight="21" MinHeight="67"/>
-<Separator Margin="0,12"/>
+<TextBlock x:Name="Mode" Foreground="#536E84" FontSize="13" LineHeight="21" MinHeight="42"/>
+<Separator Margin="0,7"/>
 <DockPanel><TextBlock Text="分组厚度" FontSize="17" FontWeight="Bold" VerticalAlignment="Center"/><Button x:Name="Clear" Content="清空选面" Height="30" FontSize="13" Padding="10,0" HorizontalAlignment="Right"/></DockPanel>
 </StackPanel>
 <StackPanel DockPanel.Dock="Bottom" Margin="0,10,0,0">
 <CheckBox x:Name="Reverse" Content="反转薄片方向" VerticalContentAlignment="Center"/>
 <CheckBox x:Name="ShowOriginal" Content="查看加厚前原件" Margin="0,9,0,0" VerticalContentAlignment="Center"/>
-<Button x:Name="Preview" Content="预览加厚" Background="#156BCD" Foreground="White" Margin="0,20,0,10"/>
+<Button x:Name="Preview" Content="预览加厚" Background="#156BCD" Foreground="White" Margin="0,10,0,8"/>
 <Button x:Name="Apply" Content="应用到原位置" Margin="0,0,0,10"/>
 <Button x:Name="Save" Content="另存 STL 副本…"/>
 <TextBlock x:Name="ApplyScope" Foreground="#536E84" FontSize="12" Margin="0,7,0,0" Visibility="Collapsed"/>
@@ -53,10 +54,15 @@
 <StackPanel><TextBlock x:Name="Empty" Margin="0,14" Text="点击平面，自动选中连通的共面三角片。" Foreground="#536E84"/><StackPanel x:Name="Rows"/></StackPanel>
 </ScrollViewer></DockPanel></Grid></Border>
 <Border CornerRadius="16" Background="#DFEAF4"><Grid>
-<Grid x:Name="Pad" Background="Transparent"><Viewport3D x:Name="View" IsHitTestVisible="False"/><Viewport3D x:Name="Highlight" IsHitTestVisible="False"/></Grid>
+<Grid x:Name="Pad" Background="Transparent"><Viewport3D x:Name="View" IsHitTestVisible="False"/><Viewport3D x:Name="Highlight" IsHitTestVisible="False"/>
+<Canvas IsHitTestVisible="False"><Border x:Name="BoxRect" Visibility="Collapsed" BorderBrush="#008D89" BorderThickness="1.5" Background="#26009A96"/></Canvas></Grid>
 <WrapPanel x:Name="PointerTools" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="12" Background="#EAF9FCFF">
  <RadioButton x:Name="PickMode" GroupName="ThicknessPointer" Content="选面" IsChecked="True" Margin="9,8,6,8"/>
  <RadioButton x:Name="AppendMode" GroupName="ThicknessPointer" Content="追加 / 移除" Margin="6,8"/>
+ <RadioButton x:Name="BoxMode" GroupName="ThicknessPointer" Content="框选" Margin="6,8"/>
+ <RadioButton x:Name="HideMode" GroupName="ThicknessPointer" Content="隐藏面" Margin="6,8"/>
+ <CheckBox x:Name="Smart" Content="智能选面" ToolTip="放宽至约 2°、0.04 mm，仅合并连通且近似共面的三角片" Margin="6,8"/>
+ <Button x:Name="Unhide" Content="显示全部" FontSize="12" Height="32" Padding="8,0"/>
  <RadioButton x:Name="PanMode" GroupName="ThicknessPointer" Content="平移" Margin="6,8"/>
  <Button x:Name="Front" Content="正视" FontSize="12" Height="32" Padding="7,0"/>
  <Button x:Name="Top" Content="俯视" FontSize="12" Height="32" Padding="7,0"/>

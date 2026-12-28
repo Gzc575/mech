@@ -1,4 +1,4 @@
-import sys, json, struct, shutil
+import sys, json, struct, shutil, hashlib
 from pathlib import Path
 here=Path(__file__).resolve().parent
 sys.path[:0]=[str(here),str(Path(sys.executable).parent.parent/'程序')]
@@ -27,7 +27,9 @@ def write_display(tri):
 
 def load(path, view_only=False):
     global cache, face_ids, planes, reach, src, fingerprint, raw, mesh, tri, ray, groups, scale, large
+    global base_file,base_key,recipe,preview_hash
     src=Path(path)
+    base_file,base_key,recipe,preview_hash=src,None,None,None
     if src.suffix.lower()!='.stl': raise ValueError('请选择 STL 文件')
     fingerprint=source_hash(src)
     with src.open('rb') as f: header=f.read(84)
@@ -62,37 +64,56 @@ def load(path, view_only=False):
             normal/=np.maximum(np.linalg.norm(normal,axis=1,keepdims=True),1e-30)
             planes[:3,start:start+len(t)]=normal.T
             planes[3,start:start+len(t)]=np.einsum('ij,ij->i',t[:,0]-pivot,normal)
-        ray=o3d.t.geometry.RaycastingScene()
-        ray.add_triangles(o3d.core.Tensor(tri.reshape(-1,3)),o3d.core.Tensor(np.arange(tri.size//3,dtype='uint32').reshape(-1,3)))
-        ray.cast_rays(o3d.core.Tensor([[0.,0.,0.,0.,0.,1.]],dtype=o3d.core.Dtype.Float32))
+        set_visible(np.ones(len(tri),dtype=bool))
     # Reduce display geometry only; precise picking still uses all triangles.
     write_display(tri)
     if source_hash(src)!=fingerprint:raise ValueError('文件已变化，请重开')
     return dict(count=len(tri),bounds=[*lo.tolist(),*hi.tolist()],large=large)
 
-def pick(origin,direction):
+def set_visible(mask):
+    global ray, visible, mapping
+    ids=np.flatnonzero(mask)
+    if not len(ids):raise ValueError('不能隐藏全部模型')
+    scene=o3d.t.geometry.RaycastingScene()
+    points=tri if len(ids)==len(tri) else tri[ids]
+    scene.add_triangles(o3d.core.Tensor(points.reshape(-1,3)),o3d.core.Tensor(np.arange(len(ids)*3,dtype='uint32').reshape(-1,3)))
+    scene.cast_rays(o3d.core.Tensor([[0.,0.,0.,0.,0.,1.]],dtype=o3d.core.Dtype.Float32))
+    ray,visible,mapping=scene,mask,ids
+
+def show_faces(hidden):
+    mask=np.ones(len(tri),dtype=bool)
+    for key in hidden:mask[cache[key]]=False
+    if not mask.any():raise ValueError('不能隐藏全部模型')
+    write_display(tri[mask])
+    set_visible(mask)
+    return {}
+
+def pick(origin,direction,smart=False):
     hit=ray.cast_rays(o3d.core.Tensor([origin+direction],dtype=o3d.core.Dtype.Float32))
-    seed=int(hit['primitive_ids'].numpy()[0])
-    if seed>=len(tri):raise ValueError('未点中原始表面，请放大后重试')
+    index=int(hit['primitive_ids'].numpy()[0])
+    if index>=len(mapping):raise ValueError('未点中原始表面，请放大后重试')
+    return region(mapping[index],smart)
+
+def region(seed,smart):
     if face_ids[seed]>=0:
         return int(face_ids[seed])
     a,b,c=tri[seed].astype(float)
     n=np.cross(b-a,c-a)
     n/=np.linalg.norm(n)
     # Use physical tolerance so tiny facets do not fragment an otherwise planar sheet.
-    tol=.02/scale
-    # Bound normal deviation from the original 0.99999 cosine test.
+    tol=(.04 if smart else .02)/scale
+    angle=.035 if smart else .00448
     axis=np.argmax(abs(n))
-    mask=np.abs(planes[axis]-n[axis])<.00448
-    mask &= np.abs(planes[3]-np.dot(a-pivot,n)) < reach*.00448+tol
-    mask &= face_ids<0
+    mask=np.abs(planes[axis]-n[axis])<angle
+    mask &= np.abs(planes[3]-np.dot(a-pivot,n)) < reach*angle+tol
+    mask &= (face_ids<0)&visible
     ids=np.flatnonzero(mask)
-    ids=ids[(n@planes[:3,ids])>.999989]
+    ids=ids[(n@planes[:3,ids])>(.999389 if smart else .999989)]
     t=tri[ids].astype(float)
     ids=ids[np.max(abs((t-a)@n),axis=1)<=tol]
     t=tri[ids].astype(float)
     normals=np.cross(t[:,1]-t[:,0],t[:,2]-t[:,0])
-    ids=ids[(normals@n)>np.linalg.norm(normals,axis=1)*.99999]
+    ids=ids[(normals@n)>np.linalg.norm(normals,axis=1)*(.99939 if smart else .99999)]
     if seed not in ids:raise ValueError('无法识别平面')
     patch=compact(tri[ids])
     labels=np.asarray(patch.cluster_connected_triangles()[0])
@@ -100,7 +121,6 @@ def pick(origin,direction):
     key=int(group.min())
     cache[key]=group
     face_ids[group]=key
-    write_display(tri[group])
     return key
 
 def compact(t):
@@ -133,7 +153,7 @@ def preview(amount,reverse):
     with out.open('wb') as f:
         f.write(b'GZC STL'.ljust(80)+struct.pack('<I',len(tri)+len(added) if raw else len(result)))
         if large and raw is not None:
-            with src.open('rb') as original:
+            with base_file.open('rb') as original:
                 original.seek(84)
                 shutil.copyfileobj(original,f)
             result=added
@@ -148,9 +168,73 @@ def preview(amount,reverse):
     write_view(added)
     return dict(open=remains)
 
-def backup_root():
-    root=src.parent/'GZC_STL_backup'
-    if root.resolve()!=src.parent.resolve()/root.name:raise ValueError('备份目录指向外部位置')
+def box(q):
+    # Ray test in the current orthographic camera; never select through a wall.
+    origin,u,v,d=(np.asarray(q[k],dtype=float) for k in ('origin','u','v','direction'))
+    w,h=q['size']
+    centers=tri[mapping].mean(axis=1)-origin
+    x,y=centers@u,centers@v
+    inside=np.flatnonzero((x>=0)&(x<=w)&(y>=0)&(y<=h))
+    # A small rectangle can lie entirely inside a large triangle.
+    sx,sy=np.meshgrid(np.linspace(.05*w,.95*w,12),np.linspace(.05*h,.95*h,12))
+    xx=np.r_[x[inside],sx.ravel()]
+    yy=np.r_[y[inside],sy.ravel()]
+    starts=origin+xx[:,None]*u+yy[:,None]*v
+    rays=np.column_stack((starts,np.broadcast_to(d,starts.shape)))
+    hits=ray.cast_rays(o3d.core.Tensor(rays,dtype=o3d.core.Dtype.Float32))['primitive_ids'].numpy()
+    keys=set()
+    for seed in mapping[np.unique(hits[hits<len(mapping)])]:
+        if face_ids[seed]<0 and len(keys)>=128:raise ValueError('单次最多框选 128 片平面，请缩小范围')
+        keys.add(region(seed,q.get('smart',False)))
+    if not keys:raise ValueError('框内未命中可见面')
+    return dict(keys=sorted(keys))
+
+def mesh_id():
+    return hashlib.sha256(memoryview(tri).cast('B')).hexdigest()
+
+def recipe_key():
+    try:
+        for row in versions():
+            if row.get('after')==fingerprint and (backup_root()/row['key']/'groups.json').is_file():
+                return row['key']
+    except (OSError,ValueError):
+        pass
+    return None
+
+def reopen(key):
+    global src,fingerprint,base_file,base_key,scale
+    if key!=recipe_key() or source_hash(src)!=fingerprint:raise ValueError('源文件已变化，请重新打开')
+    folder=backup_root()/key
+    meta=json.loads((folder/'history.json').read_text(encoding='utf8'))
+    if source_hash(folder/'groups.json')!=meta.get('groupsHash'):raise ValueError('分组记录已损坏，请使用加厚历史')
+    data=json.loads((folder/'groups.json').read_text(encoding='utf8'))
+    if data['base'] not in {r['key'] for r in versions()}:raise ValueError('缺少分组原件，请保留完整备份目录')
+    original=backup_root()/data['base']/(src.name+'.bak')
+    copy=here/'base.stl'
+    shutil.copyfile(original,copy)
+    if source_hash(copy)!=data['hash']:raise ValueError('原件校验失败，不能复用分组')
+    current,identity=src,fingerprint
+    try:
+        result=load(copy)
+    finally:
+        src,fingerprint=current,identity
+    if mesh_id()!=data['mesh']:raise ValueError('网格顺序变化，无法复用分组')
+    base_file,base_key,scale=copy,data['base'],data['scale']
+    keys=[]
+    for ids in data['faces']:
+        group=np.asarray(ids,dtype=np.int64)
+        if group.ndim!=1 or not len(group) or group.min()<0 or group.max()>=len(tri) or (face_ids[group]>=0).any():
+            raise ValueError('分组面索引异常')
+        k=int(group.min())
+        face_ids[group]=k
+        cache[k]=group
+        keys.append(k)
+    return dict(result,keys=keys,numbers=data['numbers'],depths=data['depths'],reverse=data['reverse'],scale=scale)
+
+def backup_root(model=None):
+    parent=(model or src).parent
+    root=parent/'GZC_STL_backup'
+    if root.resolve()!=parent.resolve()/root.name:raise ValueError('备份目录指向外部位置')
     return root
 
 def versions():
@@ -201,6 +285,43 @@ def inspect_version(key):
     selected=(key,digest)
     return dict(same=digest==fingerprint)
 
+def save_groups(folder,meta,base):
+    record=dict(recipe,base=base)
+    file=folder/'groups.json'
+    file.write_text(json.dumps(record,separators=(',',':')),encoding='utf8')
+    meta['groupsHash']=source_hash(file)
+
+def save_copy(path):
+    import os,time,uuid
+    from datetime import datetime
+    output=here/'copy.stl'
+    target=Path(path)
+    if target.suffix.lower()!='.stl' or target.exists():raise ValueError('请使用新的 STL 文件名')
+    if not preview_hash or source_hash(output)!=preview_hash:raise ValueError('请重新预览')
+    if recipe:
+        key=datetime.now().strftime('%Y%m%d_%H%M%S_')+uuid.uuid4().hex[:8]
+        folder=backup_root(target)/key
+        folder.mkdir(parents=True,exist_ok=False)
+        tmp=folder/'base.pending'
+        shutil.copyfile(base_file,tmp)
+        if source_hash(tmp)!=recipe['hash']:raise ValueError('原件已变化，请重新打开')
+        meta=dict(before=recipe['hash'],after=preview_hash,order=time.time_ns(),kind='加厚前')
+        save_groups(folder,meta,key)
+        (folder/'history.json').write_text(json.dumps(meta),encoding='utf8')
+        tmp.rename(folder/(target.name+'.bak'))
+    created=False
+    try:
+        with output.open('rb') as inp,target.open('xb') as out:
+            created=True
+            shutil.copyfileobj(inp,out)
+            out.flush()
+            os.fsync(out.fileno())
+        if source_hash(target)!=preview_hash:raise ValueError('副本校验失败')
+    except Exception:
+        if created:target.unlink(missing_ok=True)
+        raise
+    return {}
+
 def apply_original(path,restore=None):
     import os, tempfile, uuid, time
     from datetime import datetime
@@ -227,6 +348,10 @@ def apply_original(path,restore=None):
         os.fsync(dest.fileno())
     if source_hash(saved)!=fingerprint:raise ValueError('备份校验失败，未更新原文件')
     meta=dict(before=fingerprint,after=expected,order=time.time_ns(),kind='恢复前' if restore else '加厚前')
+    if restore is None and recipe:
+        if base_key and source_hash(backup_root()/base_key/(src.name+'.bak'))!=recipe['hash']:
+            raise ValueError('分组原件已变化，请重新打开')
+        save_groups(backup.parent,meta,base_key or key)
     (backup.parent/'history.json').write_text(json.dumps(meta),encoding='utf8')
     saved.rename(backup)
     staged=None
@@ -248,12 +373,30 @@ def apply_original(path,restore=None):
 preview_hash=None
 
 def dispatch(q):
-    global scale, groups, preview_hash, selected
+    global scale, groups, preview_hash, selected, recipe, base_key, base_file
     op=q['op']
     if op in ('load','preview','clear','view'):preview_hash=None
     if op=='load':selected=None
     scale=q['scale']
-    if op in ('load','view'):return load(q['path'],op=='view')
+    if op=='view':return load(q['path'],True)
+    if op=='load':
+        result=load(q['path'])
+        base_file,base_key,recipe=src,None,None
+        return dict(result,edit=recipe_key())
+    if op=='edit':
+        preview_hash=None
+        return reopen(q['key'])
+    if op=='visible':return show_faces(q['hidden'])
+    if op=='box':return box(q)
+    if op=='face':
+        part=tri[cache[q['key']]]
+        write_display(part)
+        return dict(triangles=len(part))
+    if op=='reset_regions':
+        for k in set(cache)-set(q['keep']):
+            face_ids[cache.pop(k)]=-1
+        return {}
+    if op=='save':return save_copy(q['path'])
     if op=='history':return history()
     if op=='inspect':return inspect_version(q['key'])
     if op=='restore':return apply_original(q['path'],q['key'])
@@ -264,15 +407,23 @@ def dispatch(q):
         return {}
     if op=='preview':
         groups=[cache[k] for k in q['ids']]
-        if len(np.unique(np.concatenate(groups)))!=sum(map(len,groups)):
+        if groups and len(np.unique(np.concatenate(groups)))!=sum(map(len,groups)):
             raise ValueError('选面重叠，请重新选择')
-        result=preview(q['amount'],q['reverse'])
+        if not groups and base_key:
+            shutil.copyfile(base_file,here/'copy.stl')
+            write_display(tri)
+            result=dict(open=False)
+            recipe=None
+        else:
+            result=preview(q['amount'],q['reverse'])
+            recipe=dict(hash=source_hash(base_file),mesh=mesh_id(),scale=scale,reverse=q['reverse'],
+                        numbers=q.get('numbers',list(range(1,len(groups)+1))),depths=q['amount'],
+                        faces=[g.tolist() for g in groups])
         preview_hash=source_hash(here/'copy.stl')
         return result
     if op=='pick':
-        before=len(cache)
-        key=pick(q['origin'],q['direction'])
-        if len(cache)==before and key not in q['known']:
+        key=pick(q['origin'],q['direction'],q.get('smart',False))
+        if key not in q['known']:
             write_display(tri[cache[key]])
         return dict(key=key,triangles=len(cache[key]))
     raise ValueError('未知动作')
