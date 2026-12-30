@@ -24,6 +24,13 @@ def tcp_pose(fields):
             ca*sb*cc+sa*cb*sc,ca*cb*sc-sa*sb*cc]
 
 
+def journal(session, source, kind, detail, reference=''):
+    # Extra messages are opt-in. They never consume the pending step reply.
+    if getattr(session,'journal_enabled',False):
+        print(json.dumps(dict(type='journal',source=source,kind=kind,
+                              detail=detail,reference=str(reference))),flush=True)
+
+
 class Vision:
     def __init__(self, q):
         ip=ipaddress.IPv4Address(q['ip'])
@@ -37,16 +44,32 @@ class Vision:
         if len(set(self.jobs.values()))!=len(self.jobs) or not all(1<=i<=999 for i in self.jobs.values()):
             raise ValueError('Vision 工程编号无效或重复')
         self.endpoint=(str(ip),port)
+        self.requests={}
+        self.sequence=0
         self.sock=None
         self.fresh={}
 
     def exchange(self, cmd, *fields):
+        source='Vision' if cmd in (101,102) else 'Viz'
+        job=str(fields[0]) if source=='Vision' else '规划'
+        if cmd in (101,201):
+            self.sequence+=1
+            self.requests[job]=self.sequence
+        ref=job+' · 本机批次 '+str(self.requests.get(job,'未知'))
+        try:
+            return self._exchange(cmd,source,ref,*fields)
+        except Exception as exc:
+            journal(self,source,'通信异常',str(cmd)+' · '+str(exc),ref)
+            raise
+
+    def _exchange(self, cmd, source, ref, *fields):
         if self.sock is None:
             self.sock=socket.create_connection(self.endpoint,timeout=min(8,self.timeout))
             self.stream=self.sock.makefile('rb')
         data=','.join(map(str,(cmd,*fields)))+'\r'
         self.sock.settimeout(self.timeout)
         self.sock.sendall(data.encode('ascii'))
+        journal(self,source,'已发送',str(cmd)+(' · 出口 '+str(fields[-1]) if cmd==203 else ''),ref)
         buf=bytearray()
         deadline=time.monotonic()+self.timeout
         while len(buf)<65536:
@@ -67,6 +90,7 @@ class Vision:
         row=buf.decode('ascii').strip().rstrip(',').split(',')
         if len(row)<2 or int(row[0])!=cmd:
             raise ValueError('Vision 应答指令不匹配')
+        journal(self,source,'收到应答',str(cmd)+' · 状态 '+row[1],ref)
         return row
 
     def start_viz(self):
@@ -101,6 +125,8 @@ class Vision:
             if last:
                 if len(poses)!=len(expected):
                     raise ValueError(f'205 路径不完整，期望 {len(expected)} 点，收到 {len(poses)} 点')
+                journal(self,'Viz','规划路径完整',str(len(poses))+' 点 · 分支 '+str(port),
+                        '本机批次 '+str(getattr(self,'requests',{}).get('规划','未知')))
                 self.fresh={'Viz':poses}
                 return dict(zip(expected,poses))
         raise ValueError('205 分包未结束')
@@ -130,6 +156,8 @@ class Vision:
                 break
         else:
             raise ValueError('Vision 分包超限')
+        journal(self,'Vision','取点完成' if poses else '无点',service+' · '+str(len(poses))+' 点',
+                str(self.jobs[service])+' · 本机批次 '+str(getattr(self,'requests',{}).get(str(self.jobs[service]),'未知')))
         self.fresh[service]=poses
         return poses
 
@@ -301,6 +329,7 @@ class LocalVision:
             future=client.async_call('run',dict(wait_for='Finished',requestId=request))
             # ServiceCaller closes its gRPC channel on destruction, even after exposure.
             self.pending[service]=(future,name,request,self.wait_seconds,self.step,client)
+            journal(self,'Vision','本机请求已提交',name+' · 登记号 '+str(self.mapping.get(name,'—')),request)
             self.capture=name+' · 已触发，按需取结果'
             if watch:
                 deadline=time.monotonic()+self.wait_seconds
@@ -314,6 +343,7 @@ class LocalVision:
                         raise ValueError(name+' · 等待曝光超时')
                 else:
                     self.capture=name+' · 曝光完成'
+                    journal(self,'Vision','曝光完成',name,request)
         finally:
             if watch:
                 watch.close()
@@ -327,12 +357,14 @@ class LocalVision:
             reply=json.loads(raw)
             poses=local_result(reply,name,request)
         except Exception as exc:
+            journal(self,'Vision','识别异常',name+' · '+str(exc),request)
             self.step,self.kind=origin,'visual_look'
             if isinstance(exc,ValueError):
                 raise
             future.cancel()
             raise ValueError(name+' · Vision 未返回，检查虚拟图像确认弹窗或通信超时 · '+type(exc).__name__) from exc
         detail=f"{name} · 任务 {reply.get('job_id','—')} · {len(poses)} 点"
+        journal(self,'Vision','识别完成' if poses else '无点',detail,request)
         self.pending[service]=(None,poses,detail,timeout,origin,None)
 
     def poll(self):
@@ -393,6 +425,7 @@ def serve():
             if source!='vision' and not q['ip']:
                 raise ValueError('请先配置 Viz 标准接口 IP 和端口')
             session=Vision(q) if q['ip'] else LocalVision(q)
+            session.journal_enabled=q.get('journal') is True
             session.layout=None if source=='vision' else viz_layout(graph,source)
             session.options=q.get("captures") or {}
             flow=flow_steps(graph,[],'live',session)

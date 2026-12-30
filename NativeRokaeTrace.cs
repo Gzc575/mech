@@ -78,6 +78,7 @@ public partial class Tool {
   rlObservers.Add(new WeakReference(update));return update;
  }
  void RecordRl(string text){
+  runJournal.Add("机器人","珞石反馈",text,controlSession);
   string line=DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff")+"  "+text;
   rlHistory.Add(line);if(rlHistory.Count>500)rlHistory.RemoveAt(0);
   try{

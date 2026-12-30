@@ -19,13 +19,15 @@ public partial class Tool {
         body.Children.Add(stationMainPlcStatus);
         var actions=new WrapPanel();
         stationMainPlcConnect=SLButton("连接方案 PLC",()=>I<Button>("Connect").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)),true);
-        actions.Children.Add(SLButton("读取 Mech-Center",ShowCenterPlcPicker,true));
+        actions.Children.Add(SLButton("复用 PLC · 只读",()=>ShowCenterPlcPicker(true),true));
         actions.Children.Add(SLButton("PLC 直连 / 控制",ShowDirectPlcEntry));
         actions.Children.Add(SLButton("查看 IO 总表",OpenActivePlcControls));
         actions.Children.Add(stationMainPlcConnect);
         actions.Children.Add(SLButton("连接配置",OpenIoConfiguration));
         actions.Children.Add(SLButton("连接详情",ShowStationDiagnostics));
+        actions.Children.Add(SLButton("统一运行记录",ShowRunJournal));
         body.Children.Add(actions);
+        AddStationWaitPanel(body);
         RefreshStationIoCard();
         return body;
     }

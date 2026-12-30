@@ -698,13 +698,21 @@ public partial class Tool {
   bool? lastLinked=null;
   boardEvent=async msg=>{
    string op=Json.Str(msg,"op");
+   if(op=="journal"){ShowRunJournal();return;}
+   if(op=="sim-event"){
+    runJournal.Add("Viz","离线动作",Json.Str(msg,"detail"),Json.Str(msg,"project")+" · "+Json.Str(msg,"mode"));
+    return;
+   }
    if(op=="device"){switchDevice(msg);return;}
    if(boardControls!=null&&op!="stop-live")return;
    if(op=="stop-live"){session.Stop();return;}
    if(op=="reload"||op=="pose"||op=="next"){
     if(!boardActive)return;
     double token=Json.Num(msg,"token");
-    Action<string> fail=reason=>BoardPost(new{kind="rl-reply",token=token,op=op,error=reason});
+    Action<string> fail=reason=>{
+     runJournal.Add("Viz","调试异常",op+" · "+reason,session.JournalId);
+     BoardPost(new{kind="rl-reply",token=token,op=op,error=reason});
+    };
     try{
      if(op=="reload"){
       if(Process.GetProcessesByName("mmind_viz").Length==0)throw new Exception("Viz 未打开，保留本机场景。");
@@ -728,6 +736,7 @@ public partial class Tool {
         axes=axes,before=vizBaseline,tcp=cfg["tcp_in_flange"],tool=cfg["current_tool_index"],basePose=geo["robot_base_pose"]});
        if(generation!=liveEpoch)throw new Exception("Viz 已切换，请重新读取。");
        vizBaseline=Numbers(res["axes"]);
+       runJournal.Add("Viz","同步显示","已读取显示轴角反馈",project);
        BoardPost(new{kind="rl-reply",token=token,pose=true});
       }finally{applying=false;}
       return;
@@ -752,17 +761,22 @@ public partial class Tool {
       throw new Exception("未启动实时 Vision。");
      var options=Numbers(msg["locks"]);
      if(options.Length!=3||options.Any(x=>x<0||x>2||x!=(int)x))throw new Exception("关节约束参数无效。");
-     var req=new{source=pathMode,route=input,signal=Json.Str(msg,"signal"),scheme=Json.Str(msg,"scheme"),graph=session.Started?null:batch["graph"],digest=batch["digest"],axes=axes,ip=host,port=port,captures=Json.Value(msg,"captures"),timeout=Json.Num(msg,"timeout"),job=msg["job"],
+     if(Json.Str(msg,"signal")=="io")
+      runJournal.Add(panelPortSpace=="workstation"?"工作站 IO":"PLC","分支输入","DI"+Json.Str(msg,"a")+"="+((int)input&1)+" · DI"+Json.Str(msg,"b")+"="+(((int)input>>1)&1),"调试请求 "+token);
+     var req=new{journal=true,source=pathMode,route=input,signal=Json.Str(msg,"signal"),scheme=Json.Str(msg,"scheme"),graph=session.Started?null:batch["graph"],digest=batch["digest"],axes=axes,ip=host,port=port,captures=Json.Value(msg,"captures"),timeout=Json.Num(msg,"timeout"),job=msg["job"],
       jobs=Json.Rows(batch["jobs"]).Select(j=>new{name=Json.Str(j,"name"),job=Json.Num(j,"job")}).ToArray()};
      session.Step(req,row=>{
       try{
        if(Json.Str(row,"type")!="result"){
+        runJournal.Add("Viz","流程异常","步骤 "+Json.Num(row,"step")+" · "+Json.Str(row,"motion")+" · "+Json.Str(row,"message"),session.JournalId);
         session.Stop();
         BoardPost(new{kind="rl-reply",token=token,op=op,error=Json.Str(row,"message"),step=Json.Num(row,"step"),motion=Json.Str(row,"motion")});
         return;
        }
        if(!same()||!boardActive)throw new Exception("场景已变化。");
        var nodes=Json.Rows(row["flow"]);
+       foreach(var node in nodes)runJournal.Add("Viz","流程返回","步骤 "+Json.Str(node,"id")+" · "+Json.Str(node,"name")+" · "+Json.Str(node,"kind")+" "+Json.Str(node,"detail"),session.JournalId+" · "+pathMode+" · 调试请求 "+token);
+       if(nodes.Count==0)runJournal.Add("Viz","流程结束","没有后续步骤",session.JournalId);
        var seq=new List<object>();
        if(nodes.Count>0){
         row["digest"]=batch["digest"];

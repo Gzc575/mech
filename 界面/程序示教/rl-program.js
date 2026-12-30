@@ -443,6 +443,7 @@ function tick(now){
   pos++;anim=null;
   $('tag').textContent=(held?'已持件':'空夹具')+'　'+Object.entries(outputs).map(([k,v])=>k+'='+v).join('  ');
   log(fmt(actual)+' · '+x.name);
+  if(!embedded)tell('sim-event',{detail:fmt(actual)+' · '+x.name+' · '+(held?'持件':'空夹具'),mode,project:DATA.project});
   const more=pos+1<steps.length||repeat>=0||mode==='live';
   if(continuous&&more)advance();else{stop();$('state').textContent=more?'已到位':'已完成';say(progress()+' · '+x.name+' · '+(held?'已持件':'空夹具'))}
  }
